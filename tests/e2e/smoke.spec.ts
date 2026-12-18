@@ -41,6 +41,29 @@ test("mobile landing keeps the primary actions visible", async ({ page }) => {
   }
 });
 
+test("the landing page keeps readable type and actions on large desktops", async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const heading = page.getByRole("heading", { level: 1 });
+  const start = page.getByRole("link", { name: "Start a beta", exact: true });
+  await expect(heading).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, height] of [[1440, 900], [1920, 960], [2560, 1280]]) {
+    await page.setViewportSize({ width, height });
+    await expect(start).toBeInViewport();
+    expect(await heading.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeLessThanOrEqual(120);
+    expect(await start.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeLessThanOrEqual(22);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (width === 2560) await page.getByRole("button", { name: "Switch to dark theme" }).click();
+    await page.locator(".home-hero-art").evaluate(async el => {
+      const artwork = new Image();
+      artwork.src = getComputedStyle(el).backgroundImage.slice(5, -2);
+      await artwork.decode();
+    });
+    await page.screenshot({ path: testInfo.outputPath(`desktop-${width}.png`) });
+  }
+});
+
 test("the interactive walkthrough never sends a real invite or feedback", async ({ page }) => {
   await page.goto("/");
   const mutations: string[] = [];

@@ -216,6 +216,8 @@ test("builder adds private app images and an invited tester can return to feedba
     expect(await prisma.projectMedia.count({ where: { projectId: project.id, kind: "ICON", status: "READY" } })).toBe(1);
     await manager.getByRole("button", { name: "Remove screenshot 2", exact: true }).click();
     await expect(manager.getByRole("status")).toHaveText("Image removed.");
+    await manager.locator('input[type="file"][aria-label="Add screenshot"]').setInputFiles({ name: "landscape.png", mimeType: "image/png", buffer: image });
+    await expect(manager.getByRole("status")).toHaveText("Screenshot saved.");
     await page.goto(`${baseUrl}/builder/apps/${project.slug}`);
     await expect(page.getByRole("img", { name: "Orbit Notes icon" }).first()).toBeVisible();
     await expectImagesReady(page);
@@ -236,8 +238,22 @@ test("builder adds private app images and an invited tester can return to feedba
       versionName: "0.8.4", versionCode: 84, changelog: "Try a private build.",
       accessPolicy: { create: { requireInviteAcceptance: true, requireLinkedWallet: true, requireVerifiedSeeker: true } } } });
     const gatedToken = randomBytes(24).toString("base64url");
-    await prisma.inviteLink.create({ data: { projectId: project.id, releaseId: gated.id, createdById: owner.id,
+    const gatedInvite = await prisma.inviteLink.create({ data: { projectId: project.id, releaseId: gated.id, createdById: owner.id,
       tokenHash: createHash("sha256").update(gatedToken).digest("hex"), label: "SGT testers" } });
+    const crawler = { headers: { "User-Agent": "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)" } };
+    const inviteUrl = `${baseUrl}/invite/${gatedToken}`;
+    const head = (await (await outsider.request.get(inviteUrl, crawler)).text()).split("</head>")[0];
+    expect(head).toContain('property="og:title" content="Orbit Notes v0.8.4 | Android beta"');
+    expect(head).toMatch(/property="og:description" content="[^"]*Orbit Labs[^"]*SGT/);
+    expect(head).toContain('name="twitter:card" content="summary_large_image"');
+    const imageUrl = head.match(/property="og:image" content="([^"]+)"/)?.[1];
+    expect(imageUrl).toContain(`${baseUrl}/api/invite-images/`);
+    expect(imageUrl).not.toContain(gatedToken);
+    const preview = await outsider.request.get(imageUrl!);
+    expect(preview.status()).toBe(200);
+    expect(preview.headers()["cache-control"]).toContain("no-store");
+    expect(await sharp(await preview.body()).metadata()).toMatchObject({ format: "jpeg", width: 1200, height: 600 });
+    expect(await prisma.inviteClaim.count({ where: { inviteLinkId: gatedInvite.id } })).toBe(0);
     await guest.goto(`${baseUrl}/invite/${gatedToken}`);
     await expect(guest.getByRole("heading", { name: "Seeker Genesis Token required" })).toBeVisible();
     await expect(guest.getByRole("button", { name: /as guest/ })).toHaveCount(0);
@@ -245,6 +261,18 @@ test("builder adds private app images and an invited tester can return to feedba
     await waitForWorkspaceAppearance(guest);
     expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await guest.screenshot({ path: testInfo.outputPath("invite-sgt-mobile.png") });
+    const gallery = guest.getByRole("region", { name: "App screenshots" });
+    await expect(gallery.getByRole("img")).toHaveCount(2);
+    await expect(gallery.getByRole("button", { name: "Previous screenshots" })).toBeDisabled();
+    await gallery.getByRole("button", { name: "Next screenshots" }).click();
+    await expect(gallery.getByRole("button", { name: "Previous screenshots" })).toBeEnabled();
+    await expect(gallery.getByRole("img", { name: "App screenshot 2" })).toBeInViewport({ ratio: 0.95 });
+    expect((await gallery.boundingBox())!.y).toBeLessThan((await guest.getByText("Invitation details").boundingBox())!.y);
+    await guest.screenshot({ path: testInfo.outputPath("invite-gallery-mobile.png"), fullPage: true });
+    await prisma.inviteLink.update({ where: { id: gatedInvite.id }, data: { revokedAt: new Date() } });
+    expect((await outsider.request.get(imageUrl!)).status()).toBe(404);
+    const revoked = await outsider.request.get(inviteUrl, crawler);
+    expect((await revoked.text()).split("</head>")[0]).not.toMatch(/Orbit Notes|og:image|0\.8\.4/);
     await guest.goto(`${baseUrl}/invite/${token}`);
     await guest.getByRole("button", { name: "Open beta access as guest", exact: true }).click();
     await expect(guest).toHaveURL(new RegExp(`/tester/releases/${release.id}`));

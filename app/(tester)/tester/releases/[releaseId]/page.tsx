@@ -67,9 +67,7 @@ export default async function TesterReleaseDetailPage({ params }: { params: Prom
               </div>}
             </div>
           </details>
-          {media.some(item => item.kind === "SCREENSHOT") && <section className="border-t border-border py-5">
-            <h2 className="mb-3 text-lg font-bold">App screenshots</h2><AppScreenshots media={media} className="gap-2.5" />
-          </section>}
+          <AppScreenshots media={media} />
           <div className="border-t border-border py-5 text-sm leading-6 text-muted-foreground">
             <h2 className="mb-1 font-bold text-foreground">Coming back later?</h2>
             <p>Find this build in <Link className="font-semibold underline" href="/tester">My apps</Link> and track replies in <Link className="font-semibold underline" href="/tester/feedback">Feedback</Link>.</p>

@@ -192,11 +192,15 @@ export async function getReleaseForOwner(slug: string, releaseId: string, userId
   };
 }
 
-export async function getInvitePreview(token: string, userId?: string) {
+export function getInvitePreview(token: string, userId?: string) {
+  return findInvitePreview({ tokenHash: hashInviteToken(token) }, userId);
+}
+
+async function findInvitePreview(identity: { tokenHash: string } | { id: string }, userId?: string) {
   const policyPreview = { select: { requireLinkedWallet: true, requireVerifiedSeeker: true, _count: { select: { walletEntries: true } } } } as const;
   const invite = await prisma.inviteLink.findFirst({
     where: {
-      tokenHash: hashInviteToken(token),
+      ...identity,
       revokedAt: null,
       AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }],
       project: { deletedAt: null },
@@ -210,14 +214,15 @@ export async function getInvitePreview(token: string, userId?: string) {
       } : {}),
     },
     select: {
-      expiresAt: true, maxUses: true,
+      id: true, expiresAt: true, maxUses: true,
       _count: { select: { inviteClaims: { where: { grantedAt: { not: null } } } } },
       inviteClaims: userId ? { where: { userId, grantedAt: { not: null }, revokedAt: null }, select: { grantedAt: true }, take: 1 } : false,
       project: { select: {
         id: true, name: true, description: true, publisherName: true,
         releases: { where: { status: "PUBLISHED", deletedAt: null }, select: { accessPolicy: policyPreview } },
       } },
-      release: { select: { id: true, projectId: true, versionName: true, status: true, accessPolicy: policyPreview } },
+      release: { select: { id: true, projectId: true, versionName: true, status: true, accessPolicy: policyPreview,
+        buildAsset: { select: { fileSizeBytes: true } } } },
       testerGroup: { select: { projectId: true } },
     },
   });
@@ -231,7 +236,21 @@ export async function getInvitePreview(token: string, userId?: string) {
       destination: existingAccess ? (invite.release ? `/tester/releases/${invite.release.id}` : "/tester") : null,
     };
   }
-  return { isFull: false as const, expiresAt: invite.expiresAt, project: invite.project, release: invite.release };
+  return { isFull: false as const, id: invite.id, expiresAt: invite.expiresAt, project: invite.project, release: invite.release };
+}
+
+// Only called after verifying the image-specific signature. Recheck the invite
+// on each new fetch, including capacity and release/project ownership.
+export async function getInviteArtwork(inviteId: string, mediaId: string) {
+  const invite = await findInvitePreview({ id: inviteId });
+  if (!invite || invite.isFull) return null;
+  return prisma.projectMedia.findFirst({
+    where: {
+      id: mediaId, projectId: invite.project.id, status: "READY", deletedAt: null,
+      kind: { in: ["ICON", "BANNER"] }, project: { deletedAt: null },
+    },
+    select: { storageKey: true, fileSizeBytes: true },
+  });
 }
 
 export async function getAccessibleReleasesForUser(userId: string) {

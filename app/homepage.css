@@ -3,8 +3,9 @@
   --ink: #14101b;
   --headline: #ed440e;
   --flight: url('/images/flight.webp');
-  --gutter: clamp(1.25rem, 3.5vw, 6rem);
-  --nav-height: clamp(4rem, 4.9vw, 6.5rem);
+  --gutter: clamp(1.25rem, 3.5vw, 3.75rem);
+  --nav-height: clamp(4rem, 4.9vw, 4.75rem);
+  --poster-width: 104rem;
   background: var(--paper);
   color: var(--ink);
 }
@@ -28,15 +29,16 @@
   position: relative;
   z-index: 1;
   height: var(--nav-height);
-  padding: 0 0.6vw;
-  margin: 0 2.8vw;
+  padding: 0 min(0.6vw, 0.65rem);
+  max-width: min(94.4%, var(--poster-width) - 6rem);
+  margin: 0 auto;
   border-bottom: 2px solid currentColor;
 }
 .home .brand-lockup { background-color: var(--paper); }
-.home-header .brand-lockup { font-size: clamp(1.7rem, 2.72vw, 3.75rem); }
+.home-header .brand-lockup { font-size: clamp(1.7rem, 2.72vw, 2.125rem); }
 .home-header nav, .home-footer nav {
-  gap: clamp(1rem, 2vw, 2.75rem);
-  font-size: clamp(1rem, 1.4vw, 1.875rem);
+  gap: clamp(1rem, 2vw, 2rem);
+  font-size: clamp(1rem, 1.4vw, 1.125rem);
   font-weight: 750;
   letter-spacing: -0.035em;
 }
@@ -54,7 +56,7 @@
   transition: transform 160ms ease;
 }
 .home-sign, .home-primary { background: var(--ink); color: var(--paper); }
-.home-sign { padding: 0.53em 1.05em; border-radius: 2em; }
+.home-sign { min-height: 2.625rem; padding: 0.53em 1.05em; border-radius: 2em; }
 .home-sign svg, .home-primary svg { width: 1em; height: 1em; }
 .home-primary { padding: 0.66em 1.35em; border-radius: 0.8em; }
 .home-secondary {
@@ -68,10 +70,12 @@
 .home-sign:hover, .home-primary:hover, .home-secondary:hover { transform: translateY(-2px); }
 .aster-icon { background: #15369f url(/images/aster-valley.svg) 62% center / cover; }
 
-/* The illustration leaves the left half clear. Scale its text and gutters together. */
+/* Keep the 3:2 artwork and its type together without scaling the UI indefinitely. */
 .home-hero {
   position: relative;
-  min-height: calc(clamp(60vw, 100svh, 66.667vw) - var(--nav-height));
+  max-width: var(--poster-width);
+  margin-inline: auto;
+  min-height: calc(min(clamp(60vw, 100svh, 66.667vw), var(--poster-width) * 2 / 3) - var(--nav-height));
   isolation: isolate;
 }
 .home-hero-art {
@@ -80,20 +84,20 @@
   z-index: -2;
   background: var(--flight) center calc(-1 * var(--nav-height)) / 100% auto no-repeat;
 }
-.home-copy { padding: 3.55vw var(--gutter) 3vw; }
+.home-copy { padding: min(3.55vw, 4.5rem) var(--gutter) min(3vw, 3rem); }
 .home-kicker {
   display: flex;
   align-items: center;
   gap: 0.8em;
-  font-size: max(0.78rem, 1.39vw);
+  font-size: clamp(0.78rem, 1.39vw, 1.0625rem);
   letter-spacing: 0.22em;
   font-weight: 900;
   text-transform: uppercase;
 }
 .home-kicker .brand-sun { font-size: 2.38em; }
 .home-copy h1 {
-  margin: 1.25vw 0 3.1vw -0.015em;
-  font-size: 7.9vw;
+  margin: 0.16em 0 0.39em -0.015em;
+  font-size: min(7.9vw, 7.25rem);
   font-weight: 885;
   letter-spacing: -0.026em;
   word-spacing: 0.015em;
@@ -110,14 +114,14 @@
 }
 :root[data-theme="dark"] .home-copy em::after { filter: invert(1); }
 .home-copy > p {
-  max-width: 34.8vw;
-  font-size: max(1rem, 1.86vw);
+  max-width: min(34.8vw, 21em);
+  font-size: clamp(1rem, 1.86vw, 1.5rem);
   line-height: 1.25;
   font-weight: 550;
   letter-spacing: -0.018em;
 }
-.home-actions { margin-top: 2vw; justify-content: flex-start; gap: 2.25vw; font-size: max(1rem, 1.8vw); }
-.home-workflow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4vw; padding: clamp(3rem, 6vw, 7rem) 0; }
+.home-actions { margin-top: min(2vw, 2rem); justify-content: flex-start; gap: min(2.25vw, 2rem); font-size: clamp(1rem, 1.8vw, 1.25rem); }
+.home-workflow { display: grid; grid-template-columns: repeat(3, 1fr); gap: min(4vw, 4rem); padding: clamp(3rem, 6vw, 7rem) 0; }
 .home-workflow article { display: flex; align-items: baseline; gap: 1.25rem; }
 .home-index { color: var(--brand); font-family: var(--font-plex-mono), monospace; font-weight: 500; }
 .home-workflow h2, .home-faq h2 { font-weight: 850; font-size: clamp(2rem, 3vw, 3.25rem); line-height: 1.02; letter-spacing: -0.055em; }
@@ -132,6 +136,9 @@
 .home-footer { border-top: 1px solid var(--border); padding: 2rem 0; gap: 1.5rem; flex-wrap: wrap; }
 .home-footer nav { font-size: 0.95rem; flex-wrap: wrap; }
 
+@media (min-width: 104rem) {
+  .home-hero-art { border-radius: 0 0 1.75rem 1.75rem; }
+}
 @media (min-width: 801px) and (max-width: 1200px) {
   .home-copy { padding-top: 2.6vw; }
   .home-hero { min-height: 62vw; }

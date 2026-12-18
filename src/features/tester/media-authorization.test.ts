@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("server-only", () => ({}));
+
 const mocks = vi.hoisted(() => ({
   getAccessibleReleasesForUser: vi.fn(), getTesterIdentity: vi.fn(), getTesterRelease: vi.fn(),
   getInvitePreview: vi.fn(), getProjectMedia: vi.fn(),

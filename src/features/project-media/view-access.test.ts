@@ -45,9 +45,18 @@ describe("expired image renewal reauthorizes instead of creating public media", 
     const token = "valid-bearer-token-1234567890";
     const valid = request({ referer: `https://app.example/invite/${token}` });
     await expect(authorizeMediaRenewal(valid, "m")).rejects.toMatchObject({ status: 404 });
-    mocks.invite.mockResolvedValueOnce({ id: "valid-invite" });
+    const invite = { id: "valid-invite", project: { id: "p" }, maxUses: null, _count: { inviteClaims: 1 } };
+    mocks.invite.mockResolvedValueOnce(invite);
     await expect(authorizeMediaRenewal(valid, "m")).resolves.toBe("private/key");
-    expect(mocks.invite).toHaveBeenLastCalledWith({ where: expect.objectContaining({ projectId: "p", tokenHash: "hashed-token", revokedAt: null, project: { deletedAt: null }, AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: expect.any(Date) } }] }], OR: [{ releaseId: null }, { release: { deletedAt: null } }] }), select: { id: true } });
+    expect(mocks.invite.mock.lastCall?.[0].where).toMatchObject({
+      tokenHash: "hashed-token", revokedAt: null, project: { deletedAt: null },
+      AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: expect.any(Date) } }] }],
+      OR: [{ releaseId: null }, { release: { deletedAt: null, status: "PUBLISHED" } }],
+    });
+    mocks.invite.mockResolvedValueOnce({ ...invite, project: { id: "other" } });
+    await expect(authorizeMediaRenewal(valid, "m")).rejects.toMatchObject({ status: 404 });
+    mocks.invite.mockResolvedValueOnce({ ...invite, maxUses: 1 });
+    await expect(authorizeMediaRenewal(valid, "m")).rejects.toMatchObject({ status: 404 });
     const calls = mocks.invite.mock.calls.length;
     await expect(authorizeMediaRenewal(request({ referer: `https://evil.example/invite/${token}` }), "m")).rejects.toMatchObject({ status: 404 });
     expect(mocks.invite).toHaveBeenCalledTimes(calls);

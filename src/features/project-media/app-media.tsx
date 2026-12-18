@@ -3,6 +3,7 @@ import { AppWindow } from "lucide-react";
 import { cn } from "@/src/lib/utils";
 import type { ProjectMediaItem } from "./types";
 import { PrivateMediaImage } from "./private-media-image";
+import { ScreenshotRail } from "./screenshot-rail";
 
 export function AppIcon({ media, name, className }: { media: ProjectMediaItem[]; name: string; className?: string }) {
   const icon = media.find((item) => item.kind === "ICON");
@@ -21,11 +22,11 @@ export function AppBanner({ media, className }: { media: ProjectMediaItem[]; cla
   </div>;
 }
 
-export function AppScreenshots({ media, className }: { media: ProjectMediaItem[]; className?: string }) {
+export function AppScreenshots({ media }: { media: ProjectMediaItem[] }) {
   const screenshots = media.filter((item) => item.kind === "SCREENSHOT").sort((a, b) => a.position - b.position);
   if (!screenshots.length) return null;
-  return <div className={cn("flex snap-x gap-4 overflow-x-auto pb-3", className)} aria-label="App screenshots">
+  return <ScreenshotRail>
     {screenshots.map((item, index) => <PrivateMediaImage key={`${item.id}:${item.url}`} id={item.id} src={item.url} alt={`App screenshot ${index + 1}`} width={item.width} height={item.height}
-      className="h-64 w-auto max-w-[85%] shrink-0 snap-start rounded-xl border border-border object-contain" />)}
-  </div>;
+      className="h-56 w-auto max-w-[min(100cqw,80vw)] shrink-0 snap-start rounded-xl border border-border bg-surface object-contain sm:h-64" />)}
+  </ScreenshotRail>;
 }

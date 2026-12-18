@@ -8,9 +8,16 @@ It returns serializable `ProjectMediaItem[]` (no keys or BigInts) and always
 excludes pending/deleting media and soft-deleted projects. Do not cache its result
 across users or persist the signed URLs. No public listing endpoint exists.
 
-`AppIcon`, `AppBanner`, `AppScreenshots` in `app-media.tsx` are passive renderers.
+`AppIcon`, `AppBanner`, `AppScreenshots` in `app-media.tsx` render authorized media.
 The banner fallback is `/images/workspace-atmosphere.png`; no fake screenshots
-are rendered. The icon fallback is a Lucide app-window symbol.
+are rendered. The icon fallback is a Lucide app-window symbol. Invite and release
+pages share the scrollable screenshot strip.
+
+An open invitation also supplies link metadata and a signed, image-only URL
+for its banner or icon. The image route checks invitation validity and available
+places again before returning a no-store JPEG. No APK, screenshot, claim token
+or private storage URL is included in the social card. Chat services may retain
+a preview they have already fetched even after the invite is revoked.
 
 `ProjectMediaManager({ projectId, initialMedia })` is an isolated client component,
 intended outside the settings form. It handles uploads, replacements, removals,

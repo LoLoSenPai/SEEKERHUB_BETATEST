@@ -3,7 +3,7 @@ import { auth } from "@/src/lib/auth";
 import { evaluateReleaseAccess } from "@/src/lib/access";
 import { AppError } from "@/src/lib/errors";
 import { getServerEnv } from "@/src/lib/env";
-import { hashInviteToken } from "@/src/lib/invite";
+import { getInvitePreview } from "@/src/features/projects/queries";
 import { consumeRateLimit } from "@/src/lib/rate-limit";
 
 async function testerCanViewMedia(userId: string, projectId: string) {
@@ -59,12 +59,8 @@ export async function authorizeMediaRenewal(request: Request, id: string) {
     if (referrer.origin === appOrigin && match) token = match[1];
   } catch { /* No usable invite credential. */ }
   if (token) {
-    const invite = await prisma.inviteLink.findFirst({ where: {
-      projectId: media.projectId, tokenHash: hashInviteToken(token), revokedAt: null,
-      AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }],
-      project: { deletedAt: null }, OR: [{ releaseId: null }, { release: { deletedAt: null } }],
-    }, select: { id: true } });
-    if (invite) return media.storageKey;
+    const invite = await getInvitePreview(token, session?.user.id);
+    if (invite && !invite.isFull && invite.project.id === media.projectId) return media.storageKey;
   }
   throw denied();
 }

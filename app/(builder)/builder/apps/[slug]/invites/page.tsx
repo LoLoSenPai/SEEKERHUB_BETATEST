@@ -7,12 +7,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src
 import { FieldLabel } from "@/src/components/ui/field-help";
 import { Input } from "@/src/components/ui/input";
 import { PendingSubmitButton } from "@/src/components/ui/pending-submit-button";
-import { Select } from "@/src/components/ui/select";
-import { InviteLinkCopyButton } from "@/src/features/invites/invite-link-copy-button";
+import { InviteScope } from "@/src/features/invites/invite-scope";
+import { ShareControls } from "@/src/features/invites/share-controls";
 import { InviteExpiryField } from "@/src/features/invites/invite-expiry-field";
 import { createInviteLinkAction, revokeInviteLinkAction } from "@/src/features/invites/actions";
 import { getProjectForOwner } from "@/src/features/projects/queries";
-import { buildInviteShareUrl, decryptInviteToken } from "@/src/lib/invite";
+import { inviteStatus, inviteUrl } from "@/src/features/invites/share";
 import { requireBuilderSession } from "@/src/lib/session";
 
 export default async function InvitesPage({
@@ -33,33 +33,16 @@ export default async function InvitesPage({
   const publishedReleases = project.releases.filter((release) => release.status === "PUBLISHED");
   const selectedRelease = publishedReleases.find((release) => release.id === releaseId);
 
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  const now = new Date();
   const inviteLinks = project.inviteLinks.map((invite) => {
-    let shareUrl: string | null = null;
-    const acceptedClaims = invite.inviteClaims.length;
-    const grantedSeats = invite.inviteClaims.filter((claim) => Boolean(claim.grantedAt)).length;
-    const hasReachedMaxUses = invite.maxUses ? grantedSeats >= invite.maxUses : false;
-    const isExpired = Boolean(invite.expiresAt && invite.expiresAt < new Date());
-    const isRevoked = Boolean(invite.revokedAt);
-    const status = isRevoked ? "revoked" : hasReachedMaxUses ? "consumed" : isExpired ? "expired" : "active";
-
-    if (invite.tokenCiphertext) {
-      try {
-        shareUrl = buildInviteShareUrl(decryptInviteToken(invite.tokenCiphertext), appUrl);
-      } catch {
-        shareUrl = null;
-      }
-    }
-
+    const status = inviteStatus(invite, publishedReleases, now);
     return {
       ...invite,
-      acceptedClaims,
-      grantedSeats,
-      hasReachedMaxUses,
-      isExpired,
-      isRevoked,
+      acceptedClaims: invite.inviteClaims.length,
+      grantedSeats: invite._count.inviteClaims,
+      isRevoked: status === "revoked",
       status,
-      shareUrl,
+      shareUrl: status === "active" ? inviteUrl(invite) : null,
     };
   });
   const generatedLink = created ? inviteLinks.find((invite) => invite.id === created)?.shareUrl ?? null : null;
@@ -77,20 +60,13 @@ export default async function InvitesPage({
         current="invite"
         releaseCount={project.releases.length}
         inviteCount={project.inviteLinks.length}
-        downloadCount={project.releases.reduce((total, release) => total + release.downloadEvents.length, 0)}
+        downloadCount={project.releases.reduce((total, release) => total + release._count.downloadEvents, 0)}
       />
-      <Card className="mb-6 rounded-[1.75rem] border-brand/25 bg-brand/5">
-        <CardContent className="grid gap-4 p-5 md:grid-cols-3">
-          <div><div className="font-semibold">Limited tester link</div><p className="mt-1 text-sm leading-6 text-muted-foreground">Set a Tester limit. Only eligible claims consume one of those places.</p></div>
-          <div><div className="font-semibold">One release only</div><p className="mt-1 text-sm leading-6 text-muted-foreground">Select a release when the link must not unlock later builds.</p></div>
-          <div><div className="font-semibold">Controlled cohort</div><p className="mt-1 text-sm leading-6 text-muted-foreground">Select a tester group when access should follow a reusable team.</p></div>
-        </CardContent>
-      </Card>
-      <div className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
         <Card className="rounded-[1.75rem]">
           <CardHeader>
             <CardTitle>Create invite link</CardTitle>
-            <CardDescription>Choose what the link unlocks, how many eligible testers it accepts, and when it expires.</CardDescription>
+            <CardDescription>Only eligible testers use a place. Closing the link stops new claims, not existing access.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
             {generatedLink ? (
@@ -112,29 +88,17 @@ export default async function InvitesPage({
                 <FieldLabel htmlFor="label" helpTitle="Internal label" help="Only builders see this name. Use it to recognize where the link was shared.">Internal label</FieldLabel>
                 <Input id="label" name="label" placeholder="Core QA wave" required />
               </div>
-              <div className="grid gap-2">
-                <FieldLabel htmlFor="releaseId" helpTitle="Release scope" help="Project-wide links can grant access to current and future eligible releases. Select one release for a single-build campaign.">Release scope</FieldLabel>
-                <Select id="releaseId" name="releaseId" defaultValue={selectedRelease?.id ?? ""}>
-                  <option value="">Project-wide: current and future eligible releases</option>
-                  {publishedReleases.map((release) => (
-                    <option key={release.id} value={release.id}>
-                      {release.versionName} ({release.versionCode})
-                    </option>
-                  ))}
-                </Select>
-                <p className="text-xs text-muted-foreground">Project-wide access can include current and future eligible releases. Select a published release to limit this link to one build.</p>
-              </div>
-              <div className="grid gap-2">
-                <FieldLabel htmlFor="testerGroupId" helpTitle="Tester group" help="Optional. The tester receives a membership in this reusable cohort only after all release requirements are satisfied.">Tester group</FieldLabel>
-                <Select id="testerGroupId" name="testerGroupId" defaultValue={selectedRelease?.accessPolicy?.testerGroupId ?? ""}>
-                  <option value="">No tester group</option>
-                  {project.testerGroups.map((group) => (
-                    <option key={group.id} value={group.id}>
-                      {group.name}
-                    </option>
-                  ))}
-                </Select>
-              </div>
+              <InviteScope
+                key={selectedRelease?.id ?? "latest"}
+                initialId={selectedRelease?.id ?? publishedReleases[0]?.id ?? ""}
+                releases={publishedReleases.map(release => ({
+                  id: release.id,
+                  label: `${release.versionName} (${release.versionCode})`,
+                  groupId: release.accessPolicy?.testerGroupId ?? null,
+                  includesOlder: Boolean(release.accessPolicy?.allowPreviousReleases),
+                }))}
+                groups={project.testerGroups.map(({ id, name }) => ({ id, name }))}
+              />
               <div className="grid gap-5 lg:grid-cols-2">
                 <div className="grid gap-2">
                   <FieldLabel
@@ -163,7 +127,7 @@ export default async function InvitesPage({
               inviteLinks.map((invite) => (
                 <div key={invite.id} className="rounded-[1.4rem] border border-border bg-card p-4">
                   <div className="flex flex-wrap items-center gap-3">
-                    <div className="text-lg font-semibold">{invite.label}</div>
+                    <div className="min-w-0 break-words text-lg font-semibold">{invite.label}</div>
                     <Badge variant="brand">{invite.release?.versionName ?? "Project-wide"}</Badge>
                     <Badge>{invite.testerGroup?.name ?? "No group"}</Badge>
                     <Badge
@@ -180,16 +144,17 @@ export default async function InvitesPage({
                   </div>
                   <div className="mt-4 rounded-[1rem] border border-border/70 bg-muted/40 p-3">
                     {invite.shareUrl ? (
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex min-w-0 flex-col gap-3">
                         <div className="min-w-0 flex-1">
                           <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Share URL</div>
                           <div className="mt-1 break-all font-mono text-xs text-foreground">{invite.shareUrl}</div>
                         </div>
-                        <InviteLinkCopyButton url={invite.shareUrl} />
+                        <ShareControls url={invite.shareUrl} />
                       </div>
                     ) : (
                       <div className="text-sm text-muted-foreground">
-                        This invite was created before reusable link storage was enabled. Create a replacement invite if you need a shareable URL from the dashboard.
+                        {invite.status === "active" ? "The original link cannot be recovered. Create a new invitation." :
+                          invite.status === "no matching build" ? "No published build matches this link and group." : "This link is closed to new testers."}
                       </div>
                     )}
                   </div>

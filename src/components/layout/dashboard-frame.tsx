@@ -17,52 +17,55 @@ const testerItems = [
 ];
 
 export function DashboardFrame({ kind, currentPath, title, subtitle, isGuest = false,
-  identityLabel = "Signed in", identityWalletAddress, projectLinks = [], compactHeader = false, children,
+  identityLabel = "Signed in", identityWalletAddress, projectLinks = [], compactHeader = false, customHeader, children,
 }: {
   kind: "builder" | "tester"; currentPath: string; title: string; subtitle: string;
   canBuild?: boolean; isGuest?: boolean; identityLabel?: string; identityWalletAddress?: string;
+  customHeader?: React.ReactNode;
   projectLinks?: Array<{ slug: string; name: string }>; compactHeader?: boolean; children: React.ReactNode;
 }) {
   const items = kind === "builder" ? builderItems : testerItems;
+  const immersiveRelease = kind === "tester" && compactHeader;
   const active = (href: string) => currentPath === href ||
     (href === "/builder" && currentPath.startsWith("/builder/apps/")) ||
     (href === "/tester" && currentPath.startsWith("/tester/releases/")) ||
     (href === "/tester/account" && currentPath === "/tester/upgrade");
   const account = <AccountMenu kind={kind} isGuest={isGuest} identityLabel={identityLabel} walletAddress={identityWalletAddress} />;
   return (
-    <div className="workspace min-h-screen min-w-0 bg-background">
+    <div className="workspace min-h-screen min-w-0 bg-background [--rail:clamp(15rem,20.5vw,19.75rem)]">
       <a href="#workspace-content" className="sr-only z-[80] rounded-lg bg-primary p-3 text-primary-foreground focus:not-sr-only focus:fixed focus:left-4 focus:top-4">Skip to content</a>
-      <aside className="workspace-sidebar fixed inset-y-0 left-0 z-40 hidden w-60 flex-col px-4 py-7 lg:flex">
-        <Link href="/dashboard" className="mb-7 flex items-center gap-2.5 px-3 text-2xl font-bold tracking-tight"><BrandIcon size={28} />SeekerHub</Link>
-        <WorkspaceSwitcher current={kind === "builder" ? "publishing" : "testing"} dark />
-        <p className="mt-7 px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/60">{kind === "builder" ? "Publishing workspace" : "Your beta library"}</p>
-        <nav aria-label="Workspace" className="mt-4 grid gap-1.5">
-          {items.map(({ href, label, icon: Icon }) => <Link key={href} href={href} aria-current={active(href) ? "page" : undefined} className={cn("sidebar-link flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold", active(href) && "sidebar-link-active")}><Icon className="size-5" aria-hidden="true" />{label}</Link>)}
+      <aside className="workspace-sidebar fixed inset-y-0 left-0 z-40 hidden w-[var(--rail)] flex-col px-4 pt-8 lg:flex">
+        <Link href="/dashboard" className="brand-lockup mb-8 self-center text-[clamp(1.7rem,2.4vw,2.35rem)]"><BrandIcon size={64} />SeekerHub</Link>
+        <WorkspaceSwitcher current={kind === "builder" ? "publishing" : "testing"} />
+        <nav aria-label="Workspace" className="mt-7 grid gap-1.5">
+          {items.map(({ href, label, icon: Icon }) => <Link key={href} href={href} aria-current={active(href) ? "page" : undefined} className={cn("sidebar-link flex items-center gap-3.5 rounded-xl px-4 py-3 font-semibold xl:text-lg", active(href) && "sidebar-link-active")}><Icon className="size-[1.25em]" aria-hidden="true" />{label}</Link>)}
         </nav>
-        {kind === "builder" ? <Link href="/builder/apps/new" className="sidebar-link mt-4 flex items-center gap-3 rounded-xl border border-white/20 px-4 py-3 text-sm font-semibold"><Plus className="size-5" aria-hidden="true" />New app</Link> : null}
-        {projectLinks.length ? <div className="mt-7 min-h-0 overflow-y-auto border-t border-white/15 pt-6"><p className="px-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-white/60">My apps</p><div className="mt-3 grid gap-1">{projectLinks.map(project => <Link key={project.slug} href={`/builder/apps/${project.slug}`} className="sidebar-link flex min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm"><Grid2X2 className="size-4 shrink-0" aria-hidden="true" /><span className="truncate">{project.name}</span></Link>)}</div></div> : null}
-        <div className="mt-auto space-y-4 pt-8">
+        {kind === "builder" ? <div className="mt-3 border-t border-border pt-3"><Link href="/builder/apps/new" className="sidebar-link flex items-center gap-3.5 rounded-xl px-4 py-3 font-semibold xl:text-lg"><Plus className="size-[1.25em]" aria-hidden="true" />New app</Link></div> : null}
+        {projectLinks.length ? <div className="mt-3 min-h-0 shrink overflow-y-auto border-t border-border pt-4"><p className="px-3 text-xs font-semibold uppercase tracking-widest text-muted-foreground">My apps</p><div className="mt-2 grid gap-1">{projectLinks.map(project => <Link key={project.slug} href={`/builder/apps/${project.slug}`} className="sidebar-link flex min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm"><Grid2X2 className="size-4 shrink-0" aria-hidden="true" /><span className="truncate">{project.name}</span></Link>)}</div></div> : null}
+        <div aria-hidden="true" className="sidebar-scene" />
+        <div className="shrink-0 border-t border-border py-3">
           {account}
         </div>
       </aside>
-      <div className="lg:pl-60">
-        <header className="min-w-0 space-y-3 border-b border-border bg-card px-4 py-3 lg:hidden">
-          <div className="flex items-center justify-between gap-4"><Link href="/dashboard" className="flex items-center gap-2 font-bold tracking-tight"><BrandIcon size={24} />SeekerHub</Link>{account}</div>
-          <WorkspaceSwitcher current={kind === "builder" ? "publishing" : "testing"} />
+      <div className="lg:pl-[var(--rail)]">
+        <header className="min-w-0 space-y-2 border-b border-border bg-panel px-4 py-1.5 lg:hidden">
+          <div className="flex items-center justify-between gap-4"><Link href="/dashboard" className="brand-lockup"><BrandIcon size={64} />SeekerHub</Link>{account}</div>
+          {!immersiveRelease && <WorkspaceSwitcher current={kind === "builder" ? "publishing" : "testing"} />}
         </header>
-        <div className="mx-auto w-full min-w-0 max-w-[1500px] px-4 pb-28 pt-6 sm:px-7 lg:px-10 lg:pb-12 lg:pt-8">
+        <div className={cn("mx-auto w-full min-w-0 max-w-[1500px] px-4 pb-28 sm:px-7 lg:px-8 lg:pb-12 lg:pt-8", immersiveRelease ? "sm:pt-5" : "pt-6")}>
           <main id="workspace-content" tabIndex={-1} className="min-w-0 outline-none">
-          <div className={cn("min-w-0", compactHeader ? "hidden lg:mb-4 lg:block" : "mb-6")}>
-            <p className="mb-2 hidden text-xs font-medium text-muted-foreground lg:block">{kind === "builder" ? "Publishing workspace" : "Testing"}<span className="mx-2" aria-hidden="true">/</span>{title}</p>
-            {!compactHeader ? <h1 className="break-words text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1> : null}
-            {!compactHeader && subtitle ? <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{subtitle}</p> : null}
-          </div>
+          {customHeader ?? (!compactHeader && <div className="mb-6 min-w-0">
+            <h1 className="flex items-center gap-3 text-3xl font-extrabold tracking-tight sm:text-4xl xl:text-[2.75rem]">
+              <span className="brand-sun" aria-hidden="true" /><span className="min-w-0 [overflow-wrap:anywhere]">{title}</span>
+            </h1>
+            {subtitle && <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">{subtitle}</p>}
+          </div>)}
           {children}
           </main>
         </div>
       </div>
-      <nav aria-label="Mobile workspace" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 gap-2 border-t border-border bg-card px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden">
-        {items.map(({ href, label, icon: Icon }) => <Link key={href} href={href} aria-current={active(href) ? "page" : undefined} className={cn("flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-semibold", active(href) ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}><Icon className="size-5" aria-hidden="true" />{label}</Link>)}
+      <nav aria-label="Mobile workspace" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 gap-2 border-t border-border bg-surface px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden">
+        {items.map(({ href, label, icon: Icon }) => <Link key={href} href={href} aria-current={active(href) ? "page" : undefined} className={cn("flex min-h-14 flex-col items-center justify-center gap-1 text-xs", active(href) ? "font-extrabold text-brand" : "font-semibold hover:text-brand")}><Icon className="size-6" aria-hidden="true" />{label}</Link>)}
       </nav>
     </div>
   );

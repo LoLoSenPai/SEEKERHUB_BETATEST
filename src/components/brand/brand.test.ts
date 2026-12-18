@@ -15,13 +15,14 @@ describe("brand surfaces", () => {
     expect(BrandIcon({ size: 28 }).props).toMatchObject({ src: BRAND_ICON_PATH, alt: "", "aria-hidden": "true", width: 28, height: 28 });
   });
 
-  it("replaces the homepage placeholders and hero S without changing the entry URL", async () => {
+  it("shows a sample build and starts publishing without an intermediate role choice", async () => {
     const markup = renderToStaticMarkup(await Home());
     expect(markup).toContain(encodeURIComponent(BRAND_ICON_PATH));
     expect(markup).not.toContain("lucide-square");
     expect(markup).not.toMatch(/class="home-art-mark">S/);
-    expect(markup).toMatch(/class="home-art-mark"><img[^>]+data-nimg="fill"/);
-    expect(markup).toContain('href="/sign-in?returnTo=%2Fdashboard"');
+    expect(markup).toContain("Aster Trails");
+    expect(markup).toContain("Try the demo");
+    expect(markup).toContain('href="/sign-in?returnTo=%2Fbuilder"');
     expect(markup.match(/<h1\b/g)).toHaveLength(1);
   });
 

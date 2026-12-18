@@ -3,6 +3,7 @@ import { auth } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/db";
 import { getTesterRelease } from "@/src/features/projects/queries";
 import { feedbackInputSchema } from "@/src/lib/validation";
+import { reportDetails } from "@/src/features/feedback/feedback";
 import { apiError, AppError } from "@/src/lib/errors";
 import { consumeRateLimit, RATE_LIMITS } from "@/src/lib/rate-limit";
 
@@ -14,7 +15,7 @@ export async function POST(request: Request) {
       throw new AppError("Authentication required.", 401, "AUTH_REQUIRED");
     }
 
-    const body = feedbackInputSchema.parse(await request.json());
+    const body = feedbackInputSchema.parse(await request.json().catch(() => null));
     await consumeRateLimit({
       request,
       action: "feedback.submit",
@@ -46,9 +47,9 @@ export async function POST(request: Request) {
         releaseId: body.releaseId,
         userId: session.user.id,
         deviceProfileId: body.deviceProfileId,
-        title: body.title,
+        ...reportDetails(body),
         description: body.description,
-        severity: body.severity,
+        sentiment: body.sentiment,
         deviceContextJson: body.deviceProfileId
           ? {
               source: "persisted-device-profile",

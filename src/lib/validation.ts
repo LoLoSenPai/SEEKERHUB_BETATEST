@@ -37,6 +37,7 @@ function normalizeOptionalDateTimeInput(value: unknown) {
 
 export const projectInputSchema = z.object({
   name: z.string().min(2).max(80),
+  publisherName: z.string().trim().max(64).optional(),
   description: z.string().max(500).optional().or(z.literal("")),
 });
 
@@ -76,9 +77,11 @@ export const inviteInputSchema = z.object({
 
 export const feedbackInputSchema = z.object({
   releaseId: z.string().cuid(),
-  title: z.string().min(3).max(120),
-  description: z.string().min(10).max(5_000),
-  severity: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]),
+  type: z.enum(["BUG", "IDEA", "INSTALLATION", "GENERAL"]).optional(),
+  sentiment: z.enum(["POSITIVE", "NEUTRAL", "NEGATIVE"]).nullish(),
+  title: z.string().trim().max(120).nullish(),
+  description: z.string().trim().min(1).max(5_000),
+  severity: z.enum(["NONE", "LOW", "MEDIUM", "HIGH", "CRITICAL"]).nullish(),
   deviceProfileId: z.string().cuid().optional().nullable(),
   deviceContext: z
     .object({

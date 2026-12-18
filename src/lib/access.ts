@@ -4,6 +4,7 @@ export type AccessReasonCode =
   | "TESTER_REVOKED"
   | "INVITE_REQUIRED"
   | "INVITE_PENDING_ELIGIBILITY"
+  | "INVITE_FULL"
   | "GROUP_REQUIRED"
   | "WALLET_REQUIRED"
   | "WALLET_NOT_ALLOWLISTED"
@@ -25,7 +26,10 @@ type EvaluateReleaseAccessInput = {
     revokedAt?: Date | null;
     inviteLink: {
       projectId: string;
+      testerGroupId?: string | null;
       releaseId: string | null;
+      maxUses?: number | null;
+      _count?: { inviteClaims: number };
       revokedAt?: Date | null;
       expiresAt?: Date | null;
       release?: {
@@ -63,9 +67,15 @@ export function evaluateReleaseAccess(input: EvaluateReleaseAccessInput): Access
   const reasons: AccessReason[] = [];
   const { policy, testerMemberships, inviteClaims, wallets, deviceProfile, releaseId, projectId } = input;
   const now = input.now ?? new Date();
+  const removedGroups = new Set(testerMemberships
+    .filter((entry) => entry.projectId === projectId && entry.revokedAt)
+    .map((entry) => entry.testerGroupId));
   const matchingClaims = inviteClaims.filter(
     (claim) => {
       if (claim.revokedAt || claim.inviteLink.projectId !== projectId) return false;
+      if (claim.inviteLink.testerGroupId && removedGroups.has(claim.inviteLink.testerGroupId)) return false;
+      if (!claim.grantedAt && (claim.inviteLink.revokedAt ||
+        (claim.inviteLink.expiresAt && claim.inviteLink.expiresAt <= now))) return false;
       if (claim.inviteLink.releaseId === null || claim.inviteLink.releaseId === releaseId) return true;
 
       const sourceRelease = claim.inviteLink.release;
@@ -82,6 +92,12 @@ export function evaluateReleaseAccess(input: EvaluateReleaseAccessInput): Access
 
   if (policy.requireInviteAcceptance && !hasClaim) {
     reasons.push({ code: "INVITE_REQUIRED", message: "Accept an invitation to access this release.", blocking: true });
+  } else if (policy.requireInviteAcceptance && !hasGrantedClaim && matchingClaims.every(({ inviteLink }) =>
+    inviteLink.maxUses != null && (inviteLink._count?.inviteClaims ?? 0) >= inviteLink.maxUses)) {
+    return {
+      canViewMetadata: true, canDownload: false, canSubmitFeedback: false,
+      reasons: [{ code: "INVITE_FULL", message: "All places were taken before your access was confirmed. Ask the publisher for a new link.", blocking: true }],
+    };
   } else if (policy.requireInviteAcceptance && !hasGrantedClaim) {
     reasons.push({
       code: "INVITE_PENDING_ELIGIBILITY",
@@ -134,7 +150,7 @@ export function evaluateReleaseAccess(input: EvaluateReleaseAccessInput): Access
 
   const hasBlockingReason = reasons.some((reason) => reason.blocking);
   // A claimed invitation exposes requirements, not a download entitlement.
-  const canViewMetadata = policy.requireInviteAcceptance ? hasClaim : !reasons.some(
+  const canViewMetadata = policy.requireInviteAcceptance ? hasClaim && !(policy.testerGroupId && removedGroups.has(policy.testerGroupId)) : !reasons.some(
     (reason) => reason.code === "WALLET_NOT_ALLOWLISTED" || reason.code === "GROUP_REQUIRED",
   );
 

@@ -7,6 +7,7 @@ import { toSlug } from "@/src/lib/utils";
 export async function createProjectWithinQuota(input: {
   userId: string;
   name: string;
+  publisherName?: string | null;
   description: string | null;
 }) {
   const baseSlug = toSlug(input.name);
@@ -32,6 +33,7 @@ export async function createProjectWithinQuota(input: {
               ownerId: input.userId,
               slug,
               name: input.name,
+              publisherName: input.publisherName,
               description: input.description,
             },
           });

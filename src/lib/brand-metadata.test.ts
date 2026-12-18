@@ -3,7 +3,8 @@ import { metadata } from "@/app/layout";
 import { BRAND_ICON_PATH, BRAND_NAME } from "./brand";
 
 vi.mock("next/font/google", () => ({
-  Manrope: () => ({ variable: "font-manrope" }),
+  DM_Sans: () => ({ variable: "font-body" }),
+  Outfit: () => ({ variable: "font-display" }),
   IBM_Plex_Mono: () => ({ variable: "font-plex-mono" }),
 }));
 vi.mock("@/app/providers", () => ({ Providers: () => null }));

@@ -1,5 +1,6 @@
 import { prisma } from "@/src/lib/db";
 import { hashInviteToken } from "@/src/lib/invite";
+import { shareInviteSelect } from "@/src/features/invites/share";
 import { evaluateReleaseAccess } from "@/src/lib/access";
 import type { Prisma } from "@prisma/client";
 import { releaseAnalyticsClaimScope, summarizeClaims, summarizeIdentities } from "@/src/lib/analytics";
@@ -21,16 +22,12 @@ export async function getBuilderDashboard(userId: string) {
         releases: {
           where: { deletedAt: null },
           include: {
-            downloadEvents: true,
-            feedbackReports: true,
-            inviteLinks: {
-              include: {
-                inviteClaims: true,
-              },
-            },
+            accessPolicy: { select: { requireInviteAcceptance: true, testerGroupId: true, allowPreviousReleases: true } },
+            _count: { select: { downloadEvents: true, feedbackReports: true } },
           },
-          orderBy: { publishedAt: "desc" },
+          orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
         },
+        inviteLinks: { select: shareInviteSelect, where: { revokedAt: null }, orderBy: { createdAt: "desc" } },
       },
       orderBy: { updatedAt: "desc" },
     }),
@@ -101,35 +98,36 @@ export async function getProjectForOwner(slug: string, userId: string) {
         include: {
           memberships: {
             where: { revokedAt: null },
-            include: { user: true },
+            include: { user: { select: { email: true } } },
           },
         },
         orderBy: { name: "asc" },
       },
       inviteLinks: {
-        include: {
-          release: true,
-          testerGroup: true,
-          inviteClaims: true,
+        select: {
+          ...shareInviteSelect,
+          release: { select: { versionName: true } },
+          testerGroup: { select: { name: true } },
+          inviteClaims: { select: { grantedAt: true } },
         },
         orderBy: { createdAt: "desc" },
       },
       testerAccesses: {
-        include: { user: true },
+        include: { user: { select: { email: true } } },
         orderBy: { updatedAt: "desc" },
       },
       releases: {
         where: { deletedAt: null },
-        include: {
-          buildAsset: true,
-          accessPolicy: {
-            include: {
-              walletEntries: true,
-              testerGroup: true,
-            },
+        select: {
+          id: true, versionName: true, versionCode: true, createdAt: true, status: true, deletedAt: true, projectId: true,
+          buildAsset: { select: { fileSizeBytes: true } },
+          accessPolicy: { select: { requireInviteAcceptance: true, testerGroupId: true, allowPreviousReleases: true } },
+          feedbackReports: {
+            select: { id: true, title: true, description: true, status: true, createdAt: true },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            take: 3,
           },
-          feedbackReports: true,
-          downloadEvents: true,
+          _count: { select: { feedbackReports: true, downloadEvents: true } },
         },
         orderBy: { publishedAt: "desc" },
       },
@@ -153,7 +151,7 @@ export async function getReleaseForOwner(slug: string, releaseId: string, userId
         include: {
           testerGroups: { orderBy: { name: "asc" } },
           releases: { where: { deletedAt: null }, select: { id: true } },
-          inviteLinks: { select: { id: true } },
+          inviteLinks: { select: shareInviteSelect, orderBy: { createdAt: "desc" } },
         },
       },
       buildAsset: true,
@@ -194,23 +192,46 @@ export async function getReleaseForOwner(slug: string, releaseId: string, userId
   };
 }
 
-export async function getInvitePreview(token: string) {
+export async function getInvitePreview(token: string, userId?: string) {
   const policyPreview = { select: { requireLinkedWallet: true, requireVerifiedSeeker: true, _count: { select: { walletEntries: true } } } } as const;
-  return prisma.inviteLink.findFirst({
+  const invite = await prisma.inviteLink.findFirst({
     where: {
       tokenHash: hashInviteToken(token),
       revokedAt: null,
       AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }],
       project: { deletedAt: null },
-      OR: [{ releaseId: null }, { release: { deletedAt: null } }],
+      OR: [{ releaseId: null }, { release: { deletedAt: null, status: "PUBLISHED" } }],
+      ...(userId ? {
+        NOT: [
+          { project: { testerAccesses: { some: { userId, revokedAt: { not: null } } } } },
+          { testerGroup: { memberships: { some: { userId, revokedAt: { not: null } } } } },
+          { inviteClaims: { some: { userId, revokedAt: { not: null } } } },
+        ],
+      } : {}),
     },
-    include: {
-      project: { include: { releases: { where: { status: "PUBLISHED", deletedAt: null }, select: { accessPolicy: policyPreview } } } },
-      release: { include: { accessPolicy: policyPreview } },
-      testerGroup: true,
-      inviteClaims: true,
+    select: {
+      expiresAt: true, maxUses: true,
+      _count: { select: { inviteClaims: { where: { grantedAt: { not: null } } } } },
+      inviteClaims: userId ? { where: { userId, grantedAt: { not: null }, revokedAt: null }, select: { grantedAt: true }, take: 1 } : false,
+      project: { select: {
+        id: true, name: true, description: true, publisherName: true,
+        releases: { where: { status: "PUBLISHED", deletedAt: null }, select: { accessPolicy: policyPreview } },
+      } },
+      release: { select: { id: true, projectId: true, versionName: true, status: true, accessPolicy: policyPreview } },
+      testerGroup: { select: { projectId: true } },
     },
   });
+  if (!invite || (invite.release && invite.release.projectId !== invite.project.id) ||
+    (invite.testerGroup && invite.testerGroup.projectId !== invite.project.id)) return null;
+
+  if (invite.maxUses !== null && invite._count.inviteClaims >= invite.maxUses) {
+    const existingAccess = userId && invite.inviteClaims?.length;
+    return {
+      isFull: true as const,
+      destination: existingAccess ? (invite.release ? `/tester/releases/${invite.release.id}` : "/tester") : null,
+    };
+  }
+  return { isFull: false as const, expiresAt: invite.expiresAt, project: invite.project, release: invite.release };
 }
 
 export async function getAccessibleReleasesForUser(userId: string) {
@@ -222,7 +243,7 @@ export async function getAccessibleReleasesForUser(userId: string) {
       testerAccesses: true,
       inviteClaims: {
         include: {
-          inviteLink: { include: { release: { include: { accessPolicy: true } } } },
+          inviteLink: { include: { _count: shareInviteSelect._count, release: { include: { accessPolicy: true } } } },
         },
       },
       deviceProfiles: {
@@ -330,7 +351,7 @@ export async function getTesterRelease(releaseId: string, userId: string) {
         testerAccesses: true,
         inviteClaims: {
           include: {
-            inviteLink: { include: { release: { include: { accessPolicy: true } } } },
+            inviteLink: { include: { _count: shareInviteSelect._count, release: { include: { accessPolicy: true } } } },
           },
         },
         deviceProfiles: {

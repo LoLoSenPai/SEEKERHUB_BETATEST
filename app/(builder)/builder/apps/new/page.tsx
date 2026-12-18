@@ -11,13 +11,13 @@ export default async function NewAppProjectPage() {
       kind="builder"
       currentPath="/builder/apps/new"
       title="Create app project"
-      subtitle="Model the Android app before the first beta release so every upload, tester group, invite, and metric has a stable home."
+      subtitle="Tell testers what they’ll be installing. You can add images and upload your first APK next."
       identityLabel={session.user.email}
     >
-      <Card className="rounded-[1.75rem]">
+      <Card className="max-w-2xl">
         <CardHeader>
           <CardTitle>App details</CardTitle>
-          <CardDescription>Keep the model simple in v1: one project per Android app, then add releases over time.</CardDescription>
+          <CardDescription className="mb-5">Use one project per app. Publish future updates here too.</CardDescription>
         </CardHeader>
         <CardContent>
           <ProjectForm />

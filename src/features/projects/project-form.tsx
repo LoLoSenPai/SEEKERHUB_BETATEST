@@ -9,7 +9,7 @@ import { Textarea } from "@/src/components/ui/textarea";
 import { createProjectAction, updateProjectAction } from "./actions";
 
 export function ProjectForm({ project }: {
-  project?: { id: string; name: string; description: string | null };
+  project?: { id: string; name: string; description: string | null; publisherName?: string | null };
 }) {
   const router = useRouter();
   const inFlight = useRef(false);
@@ -46,11 +46,16 @@ export function ProjectForm({ project }: {
     <fieldset disabled={busy} className="grid gap-5">
       <div className="grid gap-2">
         <Label htmlFor="name">App name</Label>
-        <Input id="name" name="name" defaultValue={project?.name ?? ""} placeholder="Seeker Notes" required />
+        <Input id="name" name="name" defaultValue={project?.name ?? ""} placeholder="Seeker Notes" minLength={2} maxLength={80} required />
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor="publisherName">Publisher name (optional)</Label>
+        <Input id="publisherName" name="publisherName" defaultValue={project?.publisherName ?? ""} placeholder="Your studio or public alias" maxLength={64} aria-describedby="publisher-help" />
+        <p id="publisher-help" className="text-xs text-muted-foreground">Shown to testers. We never fill this with your account email.</p>
       </div>
       <div className="grid gap-2">
         <Label htmlFor="description">Description</Label>
-        <Textarea id="description" name="description" defaultValue={project?.description ?? ""} placeholder="What builders and testers should know about this project." />
+        <Textarea id="description" name="description" maxLength={500} defaultValue={project?.description ?? ""} placeholder="What does your app do?" />
       </div>
       <Button type="submit" disabled={busy}>{busy ? project ? "Saving project..." : "Creating project..." : project ? "Save project" : "Create project"}</Button>
     </fieldset>

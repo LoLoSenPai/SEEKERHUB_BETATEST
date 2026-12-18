@@ -20,6 +20,28 @@ enum FeedbackSeverity {
   MEDIUM
   HIGH
   CRITICAL
+  NONE
+}
+
+enum FeedbackType {
+  BUG
+  IDEA
+  INSTALLATION
+  GENERAL
+}
+
+enum FeedbackSentiment {
+  POSITIVE
+  NEUTRAL
+  NEGATIVE
+}
+
+enum FeedbackStatus {
+  NEW
+  IN_PROGRESS
+  READY_TO_RETEST
+  FIXED
+  CLOSED
 }
 
 enum MembershipSource {
@@ -180,6 +202,7 @@ model AppProject {
   slug               String                 @unique
   name               String
   description        String?
+  publisherName      String?
   androidPackageName String?
   deletedAt          DateTime?
   purgeAfter         DateTime?
@@ -465,6 +488,13 @@ model FeedbackReport {
   title             String
   description       String
   severity          FeedbackSeverity
+  type              FeedbackType       @default(GENERAL)
+  sentiment         FeedbackSentiment?
+  status            FeedbackStatus     @default(NEW)
+  builderReply      String?
+  targetVersion     String?
+  repliedAt         DateTime?
+  replyReadAt       DateTime?
   deviceContextJson Json?
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt

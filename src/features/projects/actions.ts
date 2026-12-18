@@ -16,12 +16,14 @@ export async function createProjectAction(formData: FormData) {
   const session = await requireBuilderSession();
   const parsed = projectInputSchema.parse({
     name: formData.get("name"),
+    publisherName: asOptionalString(formData.get("publisherName")),
     description: asOptionalString(formData.get("description")),
   });
 
   const project = await createProjectWithinQuota({
     userId: session.user.id,
     name: parsed.name,
+    publisherName: parsed.publisherName || null,
     description: parsed.description || null,
   });
 
@@ -33,6 +35,7 @@ export async function updateProjectAction(formData: FormData) {
   const projectId = String(formData.get("projectId"));
   const parsed = projectInputSchema.parse({
     name: formData.get("name"),
+    publisherName: asOptionalString(formData.get("publisherName")),
     description: asOptionalString(formData.get("description")),
   });
 
@@ -48,7 +51,8 @@ export async function updateProjectAction(formData: FormData) {
   await prisma.$transaction(async (tx) => {
     await tx.appProject.update({
       where: { id: project.id },
-      data: { name: parsed.name, description: parsed.description || null },
+      data: { name: parsed.name, description: parsed.description || null,
+        publisherName: formData.has("publisherName") ? parsed.publisherName || null : undefined },
     });
     await tx.auditLog.create({
       data: { actorUserId: session.user.id, action: "project.updated", targetType: "AppProject", targetId: project.id },

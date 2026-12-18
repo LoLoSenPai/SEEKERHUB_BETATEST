@@ -26,7 +26,7 @@ export default async function DashboardPage() {
   if (destination) redirect(destination);
   const wallet = user?.wallets.find(entry => entry.isPrimary) ?? user?.wallets[0];
   return <main className="mx-auto min-h-screen max-w-5xl px-5 py-6 sm:px-8">
-    <header className="flex items-center justify-between gap-4"><Link href="/" className="flex items-center gap-2.5 text-xl font-bold tracking-tight"><BrandIcon size={28} />SeekerHub</Link><AccountMenu kind="tester" isGuest={false} identityLabel={getTesterIdentityLabel({ ...session.user, wallets: user?.wallets })} walletAddress={wallet?.address} /></header>
+    <header className="flex items-center justify-between gap-4"><Link href="/" className="brand-lockup"><BrandIcon size={48} />SeekerHub</Link><AccountMenu kind="tester" isGuest={false} identityLabel={getTesterIdentityLabel({ ...session.user, wallets: user?.wallets })} walletAddress={wallet?.address} /></header>
     <section className="py-12 sm:py-20">
       <p className="section-eyebrow">Your account is ready</p>
       <h1 className="mt-4 text-4xl font-bold tracking-tight sm:text-5xl">One account. Both sides of a beta.</h1>

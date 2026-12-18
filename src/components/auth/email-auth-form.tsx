@@ -7,7 +7,7 @@ import { AlertCircle } from "lucide-react";
 import { authClient } from "@/src/lib/auth-client";
 import { getAuthReturnTo, getEmailAuthMethod, type EmailAuthMethod } from "@/src/lib/auth-navigation";
 import { Button } from "@/src/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader } from "@/src/components/ui/card";
 import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
 import { PasswordInput } from "@/src/components/ui/password-input";
@@ -31,16 +31,14 @@ export function EmailAuthForm({
   const returnTo = getAuthReturnTo({ returnTo: requestedReturnTo });
 
   return (
-    <Card className="w-full max-w-lg rounded-[2rem] border-border bg-surface shadow-[0_24px_90px_rgba(15,23,42,0.08)]">
-      <CardHeader className="space-y-4">
-        <div className="section-eyebrow">{mode === "sign-up" ? "Your SeekerHub account" : "Continue with email"}</div>
-        <CardTitle className="text-2xl">{mode === "sign-up" ? "Create account" : isMagicLink ? "Email me a sign-in link" : "Sign in with password"}</CardTitle>
+    <Card className="w-full max-w-lg rounded-3xl shadow-sm">
+      <CardHeader className="mb-4">
         <CardDescription>
           {mode === "sign-up"
             ? "Use your name, email and a password. Verify your email to finish setting up your account."
             : isMagicLink
-              ? "No password needed. Sign in or create an account with a secure email link. Open it in this browser to keep your guest access."
-              : "For existing accounts with a password. Use the email already linked to your account."}
+              ? "Sign in or create an account by email. Open the link in this browser to keep guest access."
+              : "Enter the email and password for your account."}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -107,18 +105,18 @@ export function EmailAuthForm({
               <PasswordInput id="password" name="password" autoComplete={mode === "sign-in" ? "current-password" : "new-password"} minLength={8} required disabled={loading} />
             </div>
           ) : null}
-          <div aria-live="polite">
+          <div aria-live="polite" className="empty:hidden">
             {error ? (
               <div className="flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
                 <AlertCircle className="size-4" />{error}
               </div>
             ) : null}
           </div>
-          <Button type="submit" className="mt-2" disabled={loading}>
+          <Button type="submit" disabled={loading}>
             {loading ? (isMagicLink ? "Sending link..." : mode === "sign-in" ? "Signing in..." : "Creating account...") : isMagicLink ? "Send magic link" : mode === "sign-in" ? "Sign in" : "Create account"}
           </Button>
           {mode === "sign-in" ? (
-            <Button type="button" variant="ghost" disabled={loading} onClick={() => {
+            <Button type="button" variant="ghost" className="h-8 text-brand" disabled={loading} onClick={() => {
               setMethod(isMagicLink ? "password" : "magic");
               setError(null);
             }}>
@@ -126,7 +124,7 @@ export function EmailAuthForm({
             </Button>
           ) : null}
           <div className="text-center text-sm text-muted-foreground">
-            {mode === "sign-in" ? "Prefer email and password? " : "Already have an account? "}
+            {mode === "sign-in" ? "New here? " : "Already have an account? "}
             <Link href={`${mode === "sign-in" ? "/sign-up" : "/sign-in"}?returnTo=${encodeURIComponent(returnTo)}`} className="font-medium text-foreground hover:underline">
               {mode === "sign-in" ? "Create account" : "Sign in"}
             </Link>

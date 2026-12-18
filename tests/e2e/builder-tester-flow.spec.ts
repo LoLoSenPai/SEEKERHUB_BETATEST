@@ -40,13 +40,14 @@ function reviewDatabase() {
   return { databaseUrl, baseUrl: server.origin, storageOrigin: storage.origin, bucket };
 }
 
-test("uploads a synthetic APK through the UI and serves the exact bytes to a guest", async ({ browser }) => {
+test("uploads a synthetic APK through the UI and serves the exact bytes to a guest", async ({ browser }, testInfo) => {
   test.setTimeout(120_000);
   const { databaseUrl, baseUrl, storageOrigin } = reviewDatabase();
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
   const extraHTTPHeaders = reviewClientHeaders();
-  const builderContext = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"], extraHTTPHeaders });
-  const guestContext = await browser.newContext({ extraHTTPHeaders });
+  const mobile = { width: 390, height: 844 };
+  const builderContext = await browser.newContext({ viewport: mobile, permissions: ["clipboard-read", "clipboard-write"], extraHTTPHeaders });
+  const guestContext = await browser.newContext({ viewport: mobile, extraHTTPHeaders });
   const pageErrors: string[] = [];
   for (const context of [builderContext, guestContext]) context.on("page", (page) => {
     page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -62,7 +63,7 @@ test("uploads a synthetic APK through the UI and serves the exact bytes to a gue
   try {
     const builder = await prisma.user.create({ data: { name: "E2E Upload Builder", email, emailVerified: true, builderProfile: { create: { maxApkBytes: 10000, maxStorageBytes: 10000 } } } });
     await prisma.account.create({ data: { userId: builder.id, accountId: builder.id, providerId: "credential", password: await hashPassword(password) } });
-    const project = await prisma.appProject.create({ data: { ownerId: builder.id, name: `Upload test ${id}`, slug } });
+    const project = await prisma.appProject.create({ data: { ownerId: builder.id, name: "Aster Trails", publisherName: "Aster Labs", slug } });
     const page = await builderContext.newPage();
     const projectUrl = `/builder/apps/${slug}`;
     await page.goto(`${baseUrl}/sign-in?method=password&returnTo=${encodeURIComponent(projectUrl)}`);
@@ -72,21 +73,36 @@ test("uploads a synthetic APK through the UI and serves the exact bytes to a gue
     await expect(page).toHaveURL(new RegExp(`/builder/apps/${slug}`), { timeout: 30_000 });
     await page.getByRole("link", { name: "Upload release" }).click();
     await page.getByLabel("Choose a signed Android APK").setInputFiles({ name: "synthetic-fixture.apk", mimeType: "application/vnd.android.package-archive", buffer: apk });
-    await page.getByRole("button", { name: "Upload and check APK" }).click();
-    await expect(page.getByText("Prepare your release")).toBeVisible({ timeout: 60_000 });
-    const draft = await prisma.release.findFirstOrThrow({ where: { projectId: project.id }, include: { buildAsset: true, project: true } });
-    expect(draft).toMatchObject({ status: "DRAFT", versionName: "1.2.3", versionCode: 42, project: { androidPackageName: "com.example.beta" } });
-    expect(draft.buildAsset?.validatedAt).not.toBeNull();
-    expect(draft.buildAsset?.hasApkSignature).toBe(true);
-    expect(draft.buildAsset?.fileSizeBytes).toBe(BigInt(apk.length));
-    await page.getByLabel(/What should testers try/).fill("Please test the synthetic upload fixture.");
+    await page.getByRole("button", { name: "Continue" }).click();
+    const notes = "Try the new offline map. Reopen it after saving your route.";
+    await page.getByLabel("What to test", { exact: true }).fill(notes);
+    await page.getByRole("button", { name: "Add test task" }).click();
+    await expect(page.getByLabel("What to test", { exact: true })).toBeFocused();
+    await page.keyboard.insertText("Save a hiking route");
+    await expect(page.getByLabel("What to test", { exact: true })).toHaveValue(notes + "\n- [ ] Save a hiking route");
     await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("radio", { name: /Private invite link/ }).check();
+    await expect(page.getByRole("heading", { name: "Choose who can test" })).toBeVisible();
+    await checkAccessibility(page, testInfo.outputPath("publisher-audience-dark-mobile.png"));
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByRole("heading", { name: "Review before publishing" })).toBeFocused();
-    expect((await prisma.release.findUniqueOrThrow({ where: { id: draft.id } })).status).toBe("DRAFT");
-    await page.getByRole("button", { name: "Publish and create link" }).click();
-    await expect(page.getByText("Your release is published")).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Tester preview" })).toContainText("Save a hiking route");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("publisher-review-mobile.png"), fullPage: true });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: testInfo.outputPath("publisher-review.png"), animations: "disabled" });
+    expect(await prisma.releaseUploadSession.count({ where: { projectId: project.id } })).toBe(0);
+    await page.getByRole("button", { name: "Upload and publish" }).click();
+    await expect(page.getByText("Your release is published")).toBeVisible({ timeout: 60_000 });
+    const release = await prisma.release.findFirstOrThrow({ where: { projectId: project.id }, include: { buildAsset: true, project: true } });
+    expect(release).toMatchObject({ status: "PUBLISHED", versionName: "1.2.3", versionCode: 42, project: { androidPackageName: "com.example.beta" } });
+    expect(release.buildAsset?.validatedAt).not.toBeNull();
+    expect(release.buildAsset?.hasApkSignature).toBe(true);
+    expect(release.buildAsset?.fileSizeBytes).toBe(BigInt(apk.length));
+    await page.getByRole("button", { name: "QR code" }).click();
+    await expect(page.getByRole("dialog").locator("canvas")).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Copy invite link" }).click();
     await expect(page.getByRole("button", { name: "Invite link copied" })).toBeVisible();
     const inviteUrl = await page.evaluate(() => navigator.clipboard.readText());
@@ -95,6 +111,13 @@ test("uploads a synthetic APK through the UI and serves the exact bytes to a gue
     await guestPage.goto(inviteUrl);
     await claimGuestInvite(guestPage);
     await expect(guestPage.getByRole("link", { name: "Download APK" })).toBeVisible();
+    const task = guestPage.getByRole("checkbox", { name: "Save a hiking route" });
+    await expect(task).toBeVisible();
+    await task.check();
+    await guestPage.reload();
+    await expect(guestPage.getByRole("checkbox", { name: "Save a hiking route" })).toBeChecked();
+    await expect(guestPage.getByText("By Aster Labs")).toBeVisible();
+    await guestPage.screenshot({ path: testInfo.outputPath("tester-checklist.png"), animations: "disabled" });
     const downloadPromise = guestPage.waitForEvent("download");
     await guestPage.getByRole("link", { name: "Download APK" }).click();
     const download = await downloadPromise;
@@ -103,6 +126,19 @@ test("uploads a synthetic APK through the UI and serves the exact bytes to a gue
     const downloadPath = await download.path();
     expect(downloadPath).not.toBeNull();
     expect(await readFile(downloadPath!)).toEqual(apk);
+
+    await test.step("changing invite scope never inherits another version's required group", async () => {
+      const group = await prisma.testerGroup.create({ data: { projectId: project.id, name: "Trail team" } });
+      await prisma.accessPolicy.update({ where: { releaseId: release.id }, data: { testerGroupId: group.id } });
+      await page.goto(`${baseUrl}${projectUrl}/invites?releaseId=${release.id}`);
+      const scope = page.locator('select[name="releaseId"]');
+      const audience = page.locator('select[name="testerGroupId"]');
+      await expect(audience).toHaveValue(group.id);
+      await scope.selectOption("");
+      await expect(audience).toHaveValue("");
+      await scope.selectOption(release.id);
+      await expect(audience).toHaveValue(group.id);
+    });
   } finally {
     expect.soft(pageErrors, "Unexpected browser page errors").toEqual([]);
     await builderContext.close();
@@ -251,7 +287,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
       expect(location.origin).toBe(storageOrigin);
       expect(location.pathname).toContain(`/e2e/${id}/fixture.apk`);
 
-      await guestPage.getByText("After your test: leave feedback", { exact: true }).click();
+      await guestPage.getByRole("button", { name: "Give feedback" }).click();
+      await guestPage.getByRole("radio", { name: "Bug" }).check();
       await guestPage.getByLabel("Title", { exact: true }).fill(feedbackTitle);
       await guestPage.getByLabel("Severity").selectOption("HIGH");
       await guestPage.getByLabel("Description", { exact: true }).fill("The test feature is blocked after opening the app.");
@@ -265,6 +302,17 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
       expect(feedback.severity).toBe("HIGH");
       await builderPage.reload();
       await expect(builderPage.getByText(feedbackTitle)).toBeVisible();
+      await builderPage.getByRole("link", { name: "Review and reply in Feedback" }).click();
+      await builderPage.getByText("Reply or update status").click();
+      await builderPage.getByLabel("Status", { exact: true }).selectOption("IN_PROGRESS");
+      await builderPage.getByLabel("Reply to tester").fill("Thanks! We are working on this.");
+      await builderPage.getByRole("button", { name: "Save update" }).click();
+      await expect(builderPage.getByText("Update saved.")).toBeVisible();
+      await guestPage.goto("/tester");
+      await guestPage.getByRole("link", { name: "1 unread builder reply" }).click();
+      await expect(guestPage.getByText("Thanks! We are working on this.")).toBeVisible();
+      await guestPage.getByRole("button", { name: "Mark as read" }).click();
+      await expect(guestPage.getByText("New builder reply")).toHaveCount(0);
     } finally {
       expect.soft(pageErrors, "Unexpected browser page errors").toEqual([]);
       await builderContext.close();

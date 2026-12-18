@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/src/lib/db";
 import { AppError } from "@/src/lib/errors";
 import { isTransactionConflict } from "@/src/lib/prisma-errors";
+import { activeUploadFilter, uploadCapacity } from "@/src/lib/upload-capacity";
 
 export const DEFAULT_MAX_APK_BYTES = 250 * 1024 * 1024;
 export const UPLOAD_STAGING_CLEANUP_GRACE_MS = 60 * 60_000;
@@ -57,7 +58,7 @@ export async function reserveUploadQuota(input: {
             throw new AppError("This APK exceeds your per-build upload limit.", 413, "APK_QUOTA_EXCEEDED");
           }
 
-          if (profile.usedStorageBytes + profile.reservedStorageBytes + reservedBytes > profile.maxStorageBytes) {
+          if (bytes > uploadCapacity(profile).effectiveBytes) {
             throw new AppError(
               "This upload needs temporary capacity for two APK copies (upload and inspected build). Free storage or choose a smaller APK before uploading.",
               413, "STORAGE_QUOTA_EXCEEDED",
@@ -68,12 +69,7 @@ export async function reserveUploadQuota(input: {
             where: { project: { ownerId: input.userId } },
           });
           const activeUploadCount = await tx.releaseUploadSession.count({
-            where: {
-              userId: input.userId,
-              completedAt: null,
-              reservationReleasedAt: null,
-              expiresAt: { gt: new Date() },
-            },
+            where: activeUploadFilter(input.userId),
           });
           if (releaseCount + activeUploadCount >= profile.maxStoredReleases) {
             throw new AppError("Archive and purge a release before uploading another build.", 409, "RELEASE_QUOTA_EXCEEDED");

@@ -10,8 +10,9 @@ import { Textarea } from "@/src/components/ui/textarea";
 import { cn } from "@/src/lib/utils";
 import { isPolicyAudienceBroadened } from "@/src/lib/access";
 import { updateReleasePolicyAction, type ReleasePolicyFormState } from "@/src/features/releases/actions";
+import { policyFor, selectPreset, type Audience } from "./release-wizard";
 
-type AccessPreset = "invite" | "group" | "wallet" | "seeker" | "custom";
+type AccessPreset = Audience["preset"];
 
 type PolicyDefaults = {
   requireInviteAcceptance?: boolean;
@@ -38,7 +39,7 @@ const presets: Array<{
   {
     id: "group",
     title: "Tester group",
-    description: "The invite grants access only through a reusable QA or community cohort.",
+    description: "Invite testers into a group you can use again for future builds.",
     icon: Users,
   },
   {
@@ -79,28 +80,33 @@ export type AccessPolicyFieldsProps = {
 };
 
 export function AccessPolicyFields({ groups, defaults = {}, confirmBroaderAudience = true }: AccessPolicyFieldsProps) {
-  const [preset, setPreset] = useState<AccessPreset>(() => inferPreset(defaults));
-  const [requireInvite, setRequireInvite] = useState(defaults.requireInviteAcceptance ?? true);
-  const [groupId, setGroupId] = useState(defaults.testerGroupId ?? "");
-  const [requireWallet, setRequireWallet] = useState(Boolean(defaults.requireLinkedWallet || defaults.requireVerifiedSeeker || defaults.walletAllowlist?.trim()));
-  const [requireSeeker, setRequireSeeker] = useState(defaults.requireVerifiedSeeker ?? false);
-  const [recommendMobile, setRecommendMobile] = useState(defaults.requireSolanaMobile ?? true);
-  const [allowPrevious, setAllowPrevious] = useState(defaults.allowPreviousReleases ?? false);
-  const [allowlist, setAllowlist] = useState(defaults.walletAllowlist ?? "");
+  const [value, setValue] = useState<Audience>(() => ({
+    preset: inferPreset(defaults),
+    requireInvite: defaults.requireInviteAcceptance ?? true,
+    groupId: defaults.testerGroupId ?? "",
+    requireWallet: Boolean(defaults.requireLinkedWallet || defaults.requireVerifiedSeeker || defaults.walletAllowlist?.trim()),
+    requireSeeker: defaults.requireVerifiedSeeker ?? false,
+    recommendMobile: defaults.requireSolanaMobile ?? true,
+    allowPrevious: defaults.allowPreviousReleases ?? false,
+    allowlist: defaults.walletAllowlist ?? "",
+  }));
+  return <AudienceFields groups={groups} defaults={defaults} confirmBroaderAudience={confirmBroaderAudience}
+    value={value} onChange={setValue} />;
+}
+
+export function AudienceFields({ groups, defaults = {}, confirmBroaderAudience, value, onChange, guided = false }: AccessPolicyFieldsProps & {
+  value: Audience;
+  onChange: (value: Audience) => void;
+  guided?: boolean;
+}) {
+  const { preset, requireInvite, groupId, requireWallet, requireSeeker, recommendMobile, allowPrevious, allowlist } = value;
   const audienceBroadened = isPolicyAudienceBroadened(
     { ...defaults, walletAllowlist: splitAllowlist(defaults.walletAllowlist ?? "") },
-    { requireInviteAcceptance: requireInvite, testerGroupId: groupId, requireLinkedWallet: requireWallet,
-      requireVerifiedSeeker: requireSeeker, allowPreviousReleases: allowPrevious, walletAllowlist: splitAllowlist(allowlist) },
+    policyFor(value),
   );
 
-  function applyPreset(nextPreset: AccessPreset) {
-    setPreset(nextPreset);
-    if (nextPreset === "custom") return;
-    setGroupId(nextPreset === "group" ? groupId : "");
-    setRequireInvite(nextPreset !== "wallet");
-    setRequireWallet(nextPreset === "wallet" || nextPreset === "seeker");
-    setRequireSeeker(nextPreset === "seeker");
-    setAllowlist(nextPreset === "wallet" ? allowlist : "");
+  function customize(changes: Partial<Audience>) {
+    onChange({ ...value, preset: "custom", ...changes });
   }
 
   const accessSteps = [
@@ -113,7 +119,7 @@ export function AccessPolicyFields({ groups, defaults = {}, confirmBroaderAudien
 
   return (
     <div className="grid min-w-0 gap-6">
-      <fieldset className="grid gap-3">
+      <fieldset className="grid min-w-0 gap-3">
         <legend className="flex items-center gap-1 text-sm font-semibold text-foreground">
           Who should get access?
           <FieldHelp title="Audience preset">
@@ -137,7 +143,7 @@ export function AccessPolicyFields({ groups, defaults = {}, confirmBroaderAudien
                   name="accessPreset"
                   value={option.id}
                   checked={selected}
-                  onChange={() => applyPreset(option.id)}
+                  onChange={() => onChange(selectPreset(value, option.id))}
                   className="sr-only"
                 />
                 <span className={cn("mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl", selected ? "bg-brand text-white" : "bg-muted text-muted-foreground")}>
@@ -164,7 +170,7 @@ export function AccessPolicyFields({ groups, defaults = {}, confirmBroaderAudien
         >
           Tester group
         </FieldLabel>
-        <Select id="testerGroupId" name="testerGroupId" value={groupId} onChange={(event) => { setGroupId(event.target.value); setPreset("custom"); }} required={preset === "group"}>
+        <Select id="testerGroupId" name="testerGroupId" value={groupId} onChange={(event) => customize({ groupId: event.target.value, preset: guided ? preset : "custom" })} required={preset === "group"}>
           <option value="">No tester group requirement</option>
           {groupId && !groups.some((group) => group.id === groupId) ? <option value={groupId}>Current group (unavailable)</option> : null}
           {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
@@ -184,13 +190,13 @@ export function AccessPolicyFields({ groups, defaults = {}, confirmBroaderAudien
           id="walletAllowlist"
           name="walletAllowlist"
           value={allowlist}
-          onChange={(event) => { setAllowlist(event.target.value); setPreset("custom"); }}
+          onChange={(event) => customize({ allowlist: event.target.value, preset: guided ? preset : "custom" })}
           placeholder={"9x...abc\n7Q...def"}
           required={preset === "wallet"}
         />
       </div>
 
-      <div className="rounded-2xl border border-brand/20 bg-brand/5 p-4">
+      {!guided ? <div className="rounded-2xl border border-brand/20 bg-brand/5 p-4">
         <div className="text-xs font-semibold uppercase tracking-[0.18em] text-brand">Tester journey</div>
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-foreground">
           {accessSteps.map((step, index) => (
@@ -206,7 +212,7 @@ export function AccessPolicyFields({ groups, defaults = {}, confirmBroaderAudien
             : "The invite's tester limit applies only to eligible claims. A wallet or SGT requirement must be met before a place is granted."}
         </p>
         {requireSeeker ? <p className="mt-2 text-xs leading-5 text-muted-foreground">This checks the wallet, not the current phone. The same SGT wallet imported into another wallet app can qualify on a different device.</p> : null}
-      </div>
+      </div> : null}
 
       <details open={preset === "custom" ? true : undefined} className="rounded-2xl border border-border bg-card p-4">
         <summary className="cursor-pointer text-sm font-semibold">Additional requirements and older versions</summary>
@@ -215,14 +221,14 @@ export function AccessPolicyFields({ groups, defaults = {}, confirmBroaderAudien
         <PolicyCheckbox
           name="requireInviteAcceptance"
           checked={requireInvite}
-          onChange={(checked) => { setRequireInvite(checked); setPreset("custom"); }}
+          onChange={(checked) => customize({ requireInvite: checked })}
           label="Require an invite link"
           help="Enabled for invite, group, and Seeker presets. Set the number of eligible testers in the share-link settings."
         />
         <PolicyCheckbox
           name="requireLinkedWallet"
           checked={requireWallet || requireSeeker || Boolean(allowlist.trim())}
-          onChange={(checked) => { setRequireWallet(checked); setPreset("custom"); }}
+          onChange={(checked) => customize({ requireWallet: checked })}
           disabled={requireSeeker || Boolean(allowlist.trim())}
           label="Require wallet verification"
           help="The tester must connect a compatible Solana wallet and sign a challenge to prove control. Merely having Phantom, Solflare, or Seed Vault installed is not enough."
@@ -230,25 +236,21 @@ export function AccessPolicyFields({ groups, defaults = {}, confirmBroaderAudien
         <PolicyCheckbox
           name="requireVerifiedSeeker"
           checked={requireSeeker}
-          onChange={(checked) => {
-            setRequireSeeker(checked);
-            setPreset("custom");
-            if (checked) setRequireWallet(true);
-          }}
+          onChange={(checked) => customize({ requireSeeker: checked, requireWallet: checked || requireWallet })}
           label="Require Seeker Genesis Token (SGT)"
           help="Requires a recent server-verified SGT in the linked wallet. It does not restrict the current phone: the same wallet imported into Phantom or another wallet app can pass on a non-Seeker device."
         />
         <PolicyCheckbox
           name="requireSolanaMobile"
           checked={recommendMobile}
-          onChange={setRecommendMobile}
+          onChange={(recommendMobile) => onChange({ ...value, recommendMobile })}
           label="Recommend Solana Mobile"
           help="Shows device guidance but never blocks access. Device detection alone is not proof of Seeker ownership."
         />
         <PolicyCheckbox
           name="allowPreviousReleases"
           checked={allowPrevious}
-          onChange={setAllowPrevious}
+          onChange={(allowPrevious) => onChange({ ...value, allowPrevious })}
           label="Let testers access older versions"
           help="Lets an eligible tester browse earlier published builds of this app. It does not grant access to future releases, which keep their own access rules."
         />

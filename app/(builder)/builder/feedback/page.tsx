@@ -1,28 +1,75 @@
+import { Suspense } from "react";
+import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
-import { Badge } from "@/src/components/ui/badge";
 import { buttonVariants } from "@/src/components/ui/button";
 import { EmptyState } from "@/src/components/ui/empty-state";
+import { FeedbackInbox } from "@/src/features/feedback/feedback-inbox";
+import { InboxHeader, InboxVersions } from "@/src/features/feedback/feedback-inbox-header";
+import styles from "@/src/features/feedback/feedback-inbox.module.css";
 import { prisma } from "@/src/lib/db";
 import { requireBuilderSession } from "@/src/lib/session";
-import { format } from "date-fns";
 
-export default async function BuilderFeedbackPage({ searchParams }: { searchParams: Promise<{ app?: string; cursor?: string }> }) {
+type Query = Partial<Record<"app" | "cursor" | "release", string | string[]>>;
+
+function first(value: string | string[] | undefined) {
+  return (Array.isArray(value) ? value[0] : value) || undefined;
+}
+
+export default async function BuilderFeedbackPage({ searchParams }: { searchParams: Promise<Query> }) {
   const session = await requireBuilderSession();
-  const { app, cursor } = await searchParams;
+  const query = await searchParams;
+  const app = first(query.app);
+  const cursor = first(query.cursor);
+  const release = first(query.release);
+  const project = { ownerId: session.user.id, deletedAt: null, ...(app ? { slug: app } : {}) };
+  const scope = { deletedAt: null, project, ...(release ? { id: release } : {}) };
   const reports = await prisma.feedbackReport.findMany({
-    where: { release: { deletedAt: null, project: { ownerId: session.user.id, deletedAt: null, ...(app ? { slug: app } : {}) } },
-      ...(cursor ? { id: { lt: cursor } } : {}) },
-    include: { release: { select: { id: true, versionName: true, project: { select: { name: true, slug: true } } } } },
-    orderBy: { id: "desc" }, take: 51,
+    where: {
+      release: scope,
+      ...(cursor ? { id: { lt: cursor } } : {}),
+    },
+    select: {
+      id: true, type: true, title: true, description: true, severity: true, sentiment: true,
+      createdAt: true, updatedAt: true, status: true, builderReply: true, targetVersion: true, repliedAt: true,
+      release: { select: { id: true, versionName: true, project: { select: { name: true, slug: true } } } },
+    },
+    orderBy: { id: "desc" },
+    take: 51,
   });
   const visible = reports.slice(0, 50);
-  return <DashboardFrame kind="builder" currentPath="/builder/feedback" title="Tester feedback" subtitle="What testers found, ready for your next build." identityLabel={session.user.email}>
-    {app ? <Link href="/builder/feedback" className="mb-5 inline-block text-sm font-semibold text-brand underline underline-offset-4">Show all apps</Link> : null}
-    {visible.length ? <div className="workspace-enter space-y-4">{visible.map(report => <article key={report.id} className="min-w-0 rounded-2xl border border-border bg-card p-5">
-      <div className="flex flex-wrap items-center gap-3"><Badge>{report.severity}</Badge><Link href={`/builder/apps/${report.release.project.slug}/releases/${report.release.id}`} className="text-xs font-semibold text-brand">{report.release.project.name} · {report.release.versionName}</Link><time className="text-xs text-muted-foreground" dateTime={report.createdAt.toISOString()}>{format(report.createdAt, "MMM d, yyyy")}</time></div>
-      <h2 className="mt-3 break-words text-base font-semibold">{report.title}</h2><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-7 text-muted-foreground">{report.description}</p>
-    </article>)}{reports.length > 50 ? <Link href={`/builder/feedback?${new URLSearchParams({ ...(app ? { app } : {}), cursor: visible[visible.length - 1].id })}`} className={buttonVariants({ variant: "outline" })}>Older feedback</Link> : null}</div>
-      : <EmptyState title="No feedback yet" description="Once testers try a build, their reports will appear here. Share an invite from your app to get started." action={<Link href="/builder" className={buttonVariants()}>Open my apps</Link>} />}
-  </DashboardFrame>;
+  const params = new URLSearchParams();
+  if (app) params.set("app", app);
+  const allVersions = app ? `/builder/feedback?${params}` : "/builder/feedback";
+  if (release) params.set("release", release);
+  const latest = release ? `/builder/feedback?${params}` : allVersions;
+  if (reports.length > 50) params.set("cursor", visible[visible.length - 1].id);
+
+  return (
+    <DashboardFrame kind="builder" currentPath="/builder/feedback" title="Tester feedback"
+      customHeader={<InboxHeader app={app} scope={scope} />}
+      subtitle="Review reports, reply to testers and let them know when to try again." identityLabel={session.user.email}>
+      {visible.length ? (
+        <FeedbackInbox key={JSON.stringify([app, release, cursor])} reports={visible} showApp={!app}
+          latestHref={cursor ? latest : undefined} olderHref={reports.length > 50 ? `/builder/feedback?${params}` : undefined}>
+          <Suspense fallback={<span className="text-sm">Loading versions...</span>}>
+            <InboxVersions project={project} release={release} />
+          </Suspense>
+        </FeedbackInbox>
+      ) : cursor || release ? (
+        <EmptyState title={cursor ? "No older feedback" : "No feedback for this build"}
+          description="Try another version or return to the latest reports."
+          action={<Link href={cursor ? latest : allVersions} className={buttonVariants()}>{cursor ? "Latest feedback" : "All versions"}</Link>} />
+      ) : (
+        <EmptyState title="No feedback yet" description="Once testers try a build, their reports will appear here. Share an invite from your app to get started."
+          action={<Link href="/builder" className={buttonVariants()}>Open my apps</Link>} />
+      )}
+      <footer className={styles.footer}>
+        <strong>Already on the Solana dApp Store?</strong>
+        <a href="https://dapport.app/publisher" rel="noreferrer" className="underline underline-offset-4">
+          Reach more Android users with Dapport <ArrowUpRight aria-hidden="true" className="inline size-4" />
+        </a>
+      </footer>
+    </DashboardFrame>
+  );
 }

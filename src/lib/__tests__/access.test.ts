@@ -30,6 +30,15 @@ function evaluate(overrides: Partial<Parameters<typeof evaluateReleaseAccess>[0]
 }
 
 describe("evaluateReleaseAccess", () => {
+  it("does not ask for a wallet when all pending links filled up, but honors another place", () => {
+    const policy = { ...basePolicy, requireInviteAcceptance: true, requireVerifiedSeeker: true };
+    const inviteLink = { projectId: "project", releaseId: "release", maxUses: 1, _count: { inviteClaims: 1 } };
+    const full = evaluate({ policy, inviteClaims: [{ inviteLink }] });
+    expect(full.canDownload).toBe(false);
+    expect(full.reasons.map(reason => reason.code)).toEqual(["INVITE_FULL"]);
+    const other = evaluate({ policy, inviteClaims: [{ inviteLink }, { inviteLink, grantedAt: new Date() }] });
+    expect(other.reasons.map(reason => reason.code)).toEqual(["SGT_VERIFICATION_REQUIRED"]);
+  });
   it("allows a granted project invite", () => {
     const result = evaluate({
       policy: { ...basePolicy, requireInviteAcceptance: true },

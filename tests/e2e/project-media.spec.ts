@@ -7,6 +7,12 @@ import AxeBuilder from "@axe-core/playwright";
 import { hashPassword } from "better-auth/crypto";
 import sharp from "sharp";
 
+async function expectImagesReady(page: Page) {
+  await expect.poll(() => page.locator("img").evaluateAll((images: HTMLImageElement[]) => images
+    .filter(image => !image.complete || !image.naturalWidth)
+    .map(image => ({ alt: image.alt, width: image.width, loading: image.loading, optimizer: image.src.includes("/_next/image") })))).toEqual([]);
+}
+
 async function waitForWorkspaceAppearance(page: Page) {
   await test.step(`Workspace readiness: ${new URL(page.url()).pathname}`, async () => {
     try {
@@ -86,7 +92,7 @@ test("builder adds private app images and an invited tester can return to feedba
     }
     const owner = await prisma.user.create({ data: { name: "Media QA builder", email, emailVerified: true, builderProfile: { create: {} } } });
     await prisma.account.create({ data: { userId: owner.id, accountId: owner.id, providerId: "credential", password: await hashPassword(password) } });
-    const project = await prisma.appProject.create({ data: { ownerId: owner.id, name: "Orbit Notes", slug: `media-${id}`, description: "A quieter place for everyday ideas. Local QA fixture." } });
+    const project = await prisma.appProject.create({ data: { ownerId: owner.id, name: "Orbit Notes", publisherName: "Orbit Labs", slug: `media-${id}`, description: "A quieter place for everyday ideas. Local QA fixture." } });
     const release = await prisma.release.create({ data: { projectId: project.id, createdById: owner.id, versionName: "0.8.3", versionCode: 83, changelog: "Try saving a note and send us your feedback.", accessPolicy: { create: { requireInviteAcceptance: true } } } });
     const token = randomBytes(24).toString("base64url");
     await prisma.inviteLink.create({ data: { projectId: project.id, releaseId: release.id, createdById: owner.id, tokenHash: createHash("sha256").update(token).digest("hex"), label: "Review testers" } });
@@ -212,7 +218,7 @@ test("builder adds private app images and an invited tester can return to feedba
     await expect(manager.getByRole("status")).toHaveText("Image removed.");
     await page.goto(`${baseUrl}/builder/apps/${project.slug}`);
     await expect(page.getByRole("img", { name: "Orbit Notes icon" }).first()).toBeVisible();
-    await expect.poll(() => page.locator("img").evaluateAll(images => images.every(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0))).toBe(true);
+    await expectImagesReady(page);
     await waitForWorkspaceAppearance(page);
     await test.step("Axe: builder with saved media", async () => {
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -226,6 +232,19 @@ test("builder adds private app images and an invited tester can return to feedba
     const hidden = await outsider.request.get(`${baseUrl}/api/project-media/${rows[0].id}/url`);
     expect(hidden.status()).toBe(404);
     const guest = await tester.newPage();
+    const gated = await prisma.release.create({ data: { projectId: project.id, createdById: owner.id,
+      versionName: "0.8.4", versionCode: 84, changelog: "Try a private build.",
+      accessPolicy: { create: { requireInviteAcceptance: true, requireLinkedWallet: true, requireVerifiedSeeker: true } } } });
+    const gatedToken = randomBytes(24).toString("base64url");
+    await prisma.inviteLink.create({ data: { projectId: project.id, releaseId: gated.id, createdById: owner.id,
+      tokenHash: createHash("sha256").update(gatedToken).digest("hex"), label: "SGT testers" } });
+    await guest.goto(`${baseUrl}/invite/${gatedToken}`);
+    await expect(guest.getByRole("heading", { name: "Seeker Genesis Token required" })).toBeVisible();
+    await expect(guest.getByRole("button", { name: /as guest/ })).toHaveCount(0);
+    await expect(guest.getByText("By Orbit Labs")).toBeVisible();
+    await waitForWorkspaceAppearance(guest);
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await guest.screenshot({ path: testInfo.outputPath("invite-sgt-mobile.png") });
     await guest.goto(`${baseUrl}/invite/${token}`);
     await guest.getByRole("button", { name: "Open beta access as guest", exact: true }).click();
     await expect(guest).toHaveURL(new RegExp(`/tester/releases/${release.id}`));
@@ -235,18 +254,35 @@ test("builder adds private app images and an invited tester can return to feedba
     const box = await download.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.y + box!.height).toBeLessThan(760);
-    await expect.poll(() => guest.locator("img").evaluateAll(images => images.every(image => (image as HTMLImageElement).complete && (image as HTMLImageElement).naturalWidth > 0))).toBe(true);
+    await expectImagesReady(guest);
     expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await test.step("Axe: tester with saved media", async () => {
       expect((await new AxeBuilder({ page: guest }).analyze()).violations).toEqual([]);
     }, { timeout: 15_000 });
     await test.step("Screenshot: tester with saved media", () => guest.screenshot({ path: testInfo.outputPath("tester-media-mobile.png"), fullPage: false, caret: "initial", timeout: 5_000 }));
     await expect(guest.getByLabel("Title", { exact: true })).toBeHidden();
-    await guest.getByText("After your test: leave feedback", { exact: true }).click();
+    await guest.getByRole("button", { name: "Give feedback" }).click();
+    await guest.getByRole("radio", { name: "Bug" }).check();
     await guest.getByLabel("Title", { exact: true }).fill("Saved note disappeared");
     await guest.getByLabel("Description", { exact: true }).fill("Reopened the local QA build after saving a note.");
     await guest.getByRole("button", { name: "Submit feedback", exact: true }).click();
     await expect(guest.getByRole("status").filter({ hasText: "Feedback sent to the builder" })).toBeVisible();
+    await page.setViewportSize({ width: 1536, height: 1024 });
+    await page.goto(`${baseUrl}/builder/feedback?app=${project.slug}`);
+    const reply = page.getByLabel("Reply to tester", { exact: true });
+    await reply.fill("Could you try saving again in 0.8.4?");
+    await page.getByRole("button", { name: "Search this page" }).click();
+    await page.getByRole("searchbox").fill("no matching report");
+    await expect(reply).toBeHidden();
+    await page.getByRole("searchbox").press("Escape");
+    await expect(reply).toHaveValue("Could you try saving again in 0.8.4?");
+    await waitForWorkspaceAppearance(page);
+    await page.screenshot({ path: testInfo.outputPath("feedback-inbox.png") });
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole("button", { name: "Request retest" }).click();
+    await expect(page.getByText("Update saved.")).toBeVisible();
     await guest.getByRole("navigation", { name: "Mobile workspace" }).getByRole("link", { name: "Feedback", exact: true }).click();
     await expect(guest.getByRole("heading", { name: "Saved note disappeared" })).toBeVisible();
     await guest.getByRole("navigation", { name: "Mobile workspace" }).getByRole("link", { name: "My apps", exact: true }).click();

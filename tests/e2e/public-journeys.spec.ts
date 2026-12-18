@@ -4,7 +4,7 @@ test.use({ viewport: { width: 390, height: 844 } });
 
 test("public landing presents one starting point without horizontal overflow", async ({ page }) => {
   await page.goto("/");
-  for (const name of ["Get started"]) {
+  for (const name of ["Start a beta"]) {
     const link = page.getByRole("link", { name, exact: true }).first();
     await expect(link).toBeVisible();
     const box = await link.boundingBox();

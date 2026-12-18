@@ -8,6 +8,7 @@ vi.mock("@/src/lib/db", () => ({ prisma: { inviteClaim: { findMany: mocks.list }
 import { reconcilePendingInviteGrants } from "@/src/lib/invite-access";
 
 const invite = () => ({ id: "invite", projectId: "project", releaseId: "release", testerGroupId: "group",
+  release: { projectId: "project", deletedAt: null, status: "PUBLISHED" },
   project: { deletedAt: null }, testerGroup: { projectId: "project" }, revokedAt: null as Date | null,
   expiresAt: null as Date | null, maxUses: 1 });
 let link: ReturnType<typeof invite>;

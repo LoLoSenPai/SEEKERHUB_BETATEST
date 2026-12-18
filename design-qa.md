@@ -1,3 +1,32 @@
+# SeekerHub flight redesign QA - 2026-12-18
+
+## Evidence
+
+Production-mode Next build at `http://127.0.0.1:3100/`, isolated PostgreSQL and MinIO. The following are local Playwright captures, without browser chrome, at DPR 1. Paths are relative to `output/design-regression/`.
+
+| State | Concept (pixels) | Implementation (CSS pixels) |
+| --- | --- | --- |
+| Light home | `C:/Users/loicd/.codex/generated_images/019d35df-5f08-7350-b934-2c34485a3b2d/exec-aff6a21f-d702-42e9-a5c5-5dc77114f710.png` (1536 x 1024) | `accessibility-public-pages-0fa5b-ns-at-1440px-in-both-themes/homepage-hero-light-1440.png` (1440 x 900) |
+| Publisher inbox, selected report and draft | `C:/Users/loicd/.codex/generated_images/019d35df-5f08-7350-b934-2c34485a3b2d/exec-709abef4-4010-4c62-8c06-c2c6f6f7c587.png` (1536 x 1024) | `project-media-builder-adds-5aa4c-ster-can-return-to-feedback/feedback-inbox.png` (1536 x 1024, dark) |
+| SGT invitation | `C:/Users/loicd/.codex/generated_images/019d35df-5f08-7350-b934-2c34485a3b2d/exec-785ea244-f2ed-4238-abde-f218a64b158d.png` (852 x 1846) | `project-media-builder-adds-5aa4c-ster-can-return-to-feedback/invite-sgt-mobile.png` (390 x 844) |
+| Unlocked release | `C:/Users/loicd/.codex/generated_images/019d35df-5f08-7350-b934-2c34485a3b2d/exec-578db76f-aba3-4b82-a64a-478792f91701.png` (852 x 1846) | `project-media-builder-adds-5aa4c-ster-can-return-to-feedback/tester-media-mobile.png` (390 x 844) |
+
+## Comparison and corrections
+
+Each concept and final capture was reviewed together at a common display width. The full view resolved text, controls and artwork boundaries; no extra crop was needed. This is a layout and visual hierarchy comparison, not a pixel match across different data, themes or viewport sizes.
+
+- Home: the two-line headline with orange emphasis and ink underline, plane, mascot, colored trails and coastline follow the concept. Kept the theme switch and separate night illustration. Relaxed heading tracking, removed the logo background artifact, restored the underline in dark mode and moved the trail clear of the tablet demo link. Checked both themes and narrow layouts.
+- Publisher: the rail, project heading, selected issue and reply panel retain the concept's structure. The capture uses the dark palette and one real test report. Manage invites replaces indiscriminate copying of a potentially scoped link. A shared logo size and loading behavior fixed the desktop image readiness check. Corrected the low-contrast project description and reran the accessibility check. The draft survives search and the publisher can request a retest.
+- Tester: the uploaded Orbit Notes fixture replaces fictional game media. Both mobile states retain the banner, overlapping icon and app identity. The locked state explains exactly what signing authorizes. The unlocked state keeps download and feedback above the fold, showing actual test instructions rather than inventing checklist items.
+
+## Validation boundary
+
+Lint, TypeScript, production build, 613 unit tests, 89 integration tests and 26/26 browser scenarios passed locally. The browser suite includes light/dark overflow and accessibility checks at 320, 390 and 1440 px, a synthetic APK round trip and simulated wallet flows. This does not certify physical wallet prompts, live SGT ownership, production storage, email delivery or deployment. Both new migrations were exercised locally only.
+
+final result: passed
+
+---
+
 # Redesign QA - 2026-11-08
 
 ## Evidence and scope

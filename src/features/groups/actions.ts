@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { withAccessTransaction } from "@/src/lib/access-transaction";
 import { prisma } from "@/src/lib/db";
 import { requireBuilderSession } from "@/src/lib/session";
 
@@ -66,29 +67,60 @@ export async function deleteTesterGroupAction(formData: FormData) {
   revalidatePath(`/builder/apps/${projectSlug}/groups`);
 }
 
+export async function removeGroupMemberAction(formData: FormData) {
+  const session = await requireBuilderSession();
+  const membershipId = String(formData.get("membershipId") ?? "");
+  const slug = await withAccessTransaction(async (tx) => {
+    const membership = await tx.testerMembership.findFirst({
+      where: { id: membershipId, revokedAt: null, project: { ownerId: session.user.id, deletedAt: null } },
+      select: {
+        projectId: true, testerGroupId: true, userId: true,
+        project: { select: { slug: true } }, testerGroup: { select: { projectId: true } },
+      },
+    });
+    if (!membership?.testerGroupId || membership.testerGroup?.projectId !== membership.projectId) {
+      throw new Error("Active group membership not found.");
+    }
+    const { projectId, testerGroupId, userId } = membership;
+    const revokedAt = new Date();
+    // Keep the membership as a denial for future links. Never clear grantedAt.
+    await tx.testerMembership.update({ where: { id: membershipId }, data: { revokedAt } });
+    await tx.inviteClaim.updateMany({
+      where: { userId, revokedAt: null, inviteLink: { projectId, testerGroupId } },
+      data: { revokedAt },
+    });
+    await tx.auditLog.create({
+      data: { actorUserId: session.user.id, action: "tester.group_removed", targetType: "TesterMembership",
+        targetId: membershipId, metadataJson: { projectId, testerGroupId, userId } },
+    });
+    return membership.project.slug;
+  });
+  revalidatePath(`/builder/apps/${slug}/groups`);
+}
+
 export async function revokeTesterAccessAction(formData: FormData) {
   const session = await requireBuilderSession();
+  if (formData.get("confirmProjectRevocation") !== "revoke") {
+    throw new Error("Confirm project-wide revocation first.");
+  }
   const projectId = String(formData.get("projectId"));
   const userId = String(formData.get("userId"));
-  const projectSlug = String(formData.get("projectSlug"));
-  const project = await prisma.appProject.findFirst({
-    where: { id: projectId, ownerId: session.user.id, deletedAt: null },
-  });
-  if (!project) throw new Error("Project not found.");
-  const revokedAt = new Date();
-  await prisma.$transaction([
-    prisma.testerAccess.upsert({
-      where: { projectId_userId: { projectId, userId } },
-      create: { projectId, userId, revokedAt },
-      update: { revokedAt },
-    }),
-    prisma.testerMembership.updateMany({ where: { projectId, userId }, data: { revokedAt } }),
-    prisma.inviteClaim.updateMany({ where: { userId, inviteLink: { projectId } }, data: { revokedAt } }),
-    prisma.auditLog.create({
+  const slug = await withAccessTransaction(async (tx) => {
+    const access = await tx.testerAccess.findFirst({
+      where: { projectId, userId, revokedAt: null, project: { ownerId: session.user.id, deletedAt: null } },
+      select: { id: true, project: { select: { slug: true } } },
+    });
+    if (!access) throw new Error("Active project access not found.");
+    const revokedAt = new Date();
+    await tx.testerAccess.update({ where: { id: access.id }, data: { revokedAt } });
+    await tx.testerMembership.updateMany({ where: { projectId, userId, revokedAt: null }, data: { revokedAt } });
+    await tx.inviteClaim.updateMany({ where: { userId, revokedAt: null, inviteLink: { projectId } }, data: { revokedAt } });
+    await tx.auditLog.create({
       data: { actorUserId: session.user.id, action: "tester.revoked", targetType: "User", targetId: userId, metadataJson: { projectId } },
-    }),
-  ]);
-  revalidatePath(`/builder/apps/${projectSlug}/groups`);
+    });
+    return access.project.slug;
+  });
+  revalidatePath(`/builder/apps/${slug}/groups`);
 }
 
 export async function reactivateTesterAccessAction(formData: FormData) {

@@ -1,56 +1,58 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f8faff;
-  --foreground: #121318;
-  --surface: rgba(255, 255, 255, 0.78);
-  --panel: #f8fbff;
+  --background: #fffcf8;
+  --foreground: #17131b;
+  --surface: #fffaf3;
+  --panel: #fff6eb;
   --card: #ffffff;
-  --card-foreground: #121318;
-  --muted: #eef3f8;
-  --muted-foreground: #606575;
-  --border: rgba(20, 32, 51, 0.09);
-  --input: rgba(20, 32, 51, 0.08);
-  --primary: #111214;
-  --primary-foreground: #f8fafc;
-  --secondary: #e9eef6;
-  --secondary-foreground: #121318;
+  --card-foreground: #17131b;
+  --muted: #f5efe8;
+  --muted-foreground: #655e64;
+  --border: rgba(48, 30, 27, 0.16);
+  --input: rgba(48, 30, 27, 0.22);
+  --primary: #17121b;
+  --primary-foreground: #fffcf8;
+  --secondary: #ffe8d2;
+  --secondary-foreground: #211a1b;
   --accent: #dff4ea;
   --accent-foreground: #0f5531;
   --danger: #b42336;
   --danger-foreground: #fff5f5;
-  --brand: #2856c7;
-  --brand-soft: #edf3ff;
+  --brand: #a33609;
+  --brand-soft: #ffe6cd;
+  --sunset: #f04713;
   --success: #167347;
   --warm: #fff0ed;
   --warm-foreground: #9c382d;
-  --ring: rgba(63, 116, 255, 0.24);
+  --ring: #b8491b;
   --radius: 1rem;
 }
 
 :root[data-theme="dark"] {
-  --background: #11141a;
-  --foreground: #edf3ff;
-  --surface: rgba(24, 29, 37, 0.92);
-  --panel: #191e26;
-  --card: #1b2029;
-  --card-foreground: #edf3ff;
-  --muted: #232b37;
-  --muted-foreground: #9ba9c2;
-  --border: rgba(226, 232, 240, 0.1);
-  --input: rgba(226, 232, 240, 0.08);
-  --primary: #edf3ff;
-  --primary-foreground: #09111f;
-  --secondary: #293342;
-  --secondary-foreground: #edf3ff;
+  --background: #16121c;
+  --foreground: #fff8f1;
+  --surface: #201a26;
+  --panel: #1b1622;
+  --card: #211b29;
+  --card-foreground: #fff8f1;
+  --muted: #302939;
+  --muted-foreground: #c3b9c9;
+  --border: rgba(255, 236, 218, 0.16);
+  --input: rgba(255, 236, 218, 0.25);
+  --primary: #fff6e9;
+  --primary-foreground: #17131b;
+  --secondary: #493129;
+  --secondary-foreground: #fff8f1;
   --accent: #163127;
   --accent-foreground: #b7f0d2;
   --danger: #ff6b6b;
   --danger-foreground: #170909;
-  --brand: #7aa4ff;
-  --brand-soft: rgba(122, 164, 255, 0.14);
+  --brand: #ffaf7c;
+  --brand-soft: #492c24;
+  --sunset: #ff8155;
   --success: #3ed598;
-  --ring: rgba(122, 164, 255, 0.3);
+  --ring: #ffaf7c;
   --warm: #382629;
   --warm-foreground: #ffc1b2;
 }
@@ -80,7 +82,7 @@
   --color-ring: var(--ring);
   --color-warm: var(--warm);
   --color-warm-foreground: var(--warm-foreground);
-  --font-sans: var(--font-manrope);
+  --font-sans: var(--font-body);
   --font-mono: var(--font-plex-mono);
   --radius-sm: calc(var(--radius) - 0.5rem);
   --radius-md: calc(var(--radius) - 0.25rem);
@@ -100,7 +102,7 @@
   body {
     background: var(--background);
     color: var(--foreground);
-    font-family: var(--font-manrope), sans-serif;
+    font-family: var(--font-body), sans-serif;
     text-rendering: optimizeLegibility;
     transition:
       background-color 180ms ease,
@@ -109,8 +111,15 @@
   }
 
   ::selection {
-    background: rgba(63, 116, 255, 0.18);
+    background: rgba(252, 112, 52, 0.26);
   }
+
+  h1, h2, h3 {
+    font-family: var(--font-display), sans-serif;
+    letter-spacing: -0.025em;
+  }
+
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 }
 
 @layer components {
@@ -126,13 +135,61 @@
     @apply rounded-2xl border border-border bg-surface backdrop-blur;
   }
 
-  .workspace-sidebar { background: #0b0c0e; color: #f9faff; }
-  .sidebar-link { color: #e7e9ee; transition: background-color 150ms; }
-  .sidebar-link:hover { background: #22252b; }
-  .sidebar-link-active, .sidebar-link-active:hover { background: #f6f8fc; color: #101114; }
+  .brand-lockup {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32em;
+    font: 900 1.5rem/1 var(--font-display), sans-serif;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+    isolation: isolate;
+    background-color: var(--background);
+  }
+
+  .workspace .brand-lockup, .account-entry .brand-lockup { background-color: var(--panel); }
+
+  /* Render the same two-node mark as the wallet icon, without its app tile. */
+  .brand-lockup img {
+    width: 1.6em;
+    height: 1.6em;
+    margin: -0.27em;
+    clip-path: inset(16%);
+    filter: grayscale(1) contrast(500%) invert(1);
+    mix-blend-mode: multiply;
+  }
+  :root[data-theme="dark"] .brand-lockup img {
+    filter: grayscale(1) contrast(500%);
+    mix-blend-mode: screen;
+  }
+  .brand-sun {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 1em;
+    height: 1em;
+    background: url('/images/sunburst.webp') center / contain no-repeat;
+  }
+  .workspace-sidebar {
+    background-color: var(--panel);
+    border-right: 1px solid var(--border);
+  }
+  .sidebar-link { transition: background-color 150ms; }
+  .sidebar-link:hover { background: var(--muted); }
+  .sidebar-link-active, .sidebar-link-active:hover { background: var(--brand-soft); }
+  .sidebar-scene {
+    background: url('/images/seeker-coast.webp') center bottom / 100% auto no-repeat;
+    flex: 0 1 var(--rail);
+    margin: auto -1rem 0;
+    min-height: 0;
+  }
+  :root[data-theme="dark"] .sidebar-scene {
+    background-image: url('/images/seeker-check.webp');
+    background-size: 95% auto;
+  }
+  @media (max-height: 680px) { .sidebar-scene { flex-basis: 0; } }
+  @media (max-height: 490px) { .workspace-sidebar { overflow-y: auto; } }
   .app-atmosphere {
-    background: #edf5ff url('/images/workspace-atmosphere.png') center / cover no-repeat;
-    color: #131b2b;
+    background: var(--panel);
+    color: var(--foreground);
   }
   .workspace-enter { animation: workspace-reveal 280ms ease-out both; }
 

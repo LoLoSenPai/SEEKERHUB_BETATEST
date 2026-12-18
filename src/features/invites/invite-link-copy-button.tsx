@@ -29,6 +29,6 @@ export function InviteLinkCopyButton({ url, label = "Copy invite link" }: { url:
     >
       {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
       {isPending ? "Copying..." : copied ? "Copied" : "Copy link"}
-    </Button>{error ? <p role="status" className="max-w-56 text-xs text-muted-foreground">Copy unavailable. Select the link text to copy it manually.</p> : null}</div>
+    </Button>{error ? <p role="status" className="max-w-56 break-all text-xs text-muted-foreground">Copy manually: <span className="select-all">{url}</span></p> : null}</div>
   );
 }

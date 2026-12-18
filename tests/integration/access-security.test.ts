@@ -2,7 +2,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import bs58 from "bs58";
 import { beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/src/lib/db";
-import { reconcilePendingInviteGrants } from "@/src/lib/invite-access";
+import { claimInvite, reconcilePendingInviteGrants } from "@/src/lib/invite-access";
+import { hashInviteToken } from "@/src/lib/invite";
 import { getAccessibleReleasesForUser } from "@/src/features/projects/queries";
 
 const integration = process.env.RUN_INTEGRATION_TESTS === "true" ? describe : describe.skip;
@@ -30,6 +31,24 @@ integration("access security on disposable PostgreSQL", () => {
     }
     const owner = await prisma.user.create({ data: { name: "Access test builder", email: `access-owner-${runId}@example.com` } });
     ownerId = owner.id;
+  });
+
+  it("commits just one direct claim for the last place and rejects the other without residue", async () => {
+    const { invite, project } = await fixture();
+    const token = randomUUID();
+    await prisma.inviteLink.update({ where: { id: invite.id }, data: { tokenHash: hashInviteToken(token) } });
+    const testers = await Promise.all([tester(), tester()]);
+    const outcomes = await Promise.allSettled(testers.map(({ id }) => claimInvite(token, id)));
+    expect(outcomes).toEqual(expect.arrayContaining([
+      { status: "fulfilled", value: expect.objectContaining({ status: "granted" }) },
+      { status: "rejected", reason: expect.objectContaining({ code: "INVITE_FULL", status: 409 }) },
+    ]));
+    const claims = await prisma.inviteClaim.findMany({ where: { inviteLinkId: invite.id } });
+    expect(claims).toHaveLength(1);
+    expect(claims[0].grantedAt).not.toBeNull();
+    expect(await prisma.testerAccess.count({ where: { projectId: project.id } })).toBe(1);
+    expect(await prisma.testerMembership.count({ where: { projectId: project.id } })).toBe(1);
+    expect((await claimInvite(token, claims[0].userId)).status).toBe("granted");
   });
 
   it("allocates at most one seat under concurrent claims and repeated reconciliation", async () => {

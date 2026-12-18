@@ -10,6 +10,7 @@ import {
   createTesterGroupAction,
   deleteTesterGroupAction,
   reactivateTesterAccessAction,
+  removeGroupMemberAction,
   revokeTesterAccessAction,
   updateTesterGroupAction,
 } from "@/src/features/groups/actions";
@@ -38,7 +39,7 @@ export default async function GroupsPage({ params }: { params: Promise<{ slug: s
         current="invite"
         releaseCount={project.releases.length}
         inviteCount={project.inviteLinks.length}
-        downloadCount={project.releases.reduce((total, release) => total + release.downloadEvents.length, 0)}
+        downloadCount={project.releases.reduce((total, release) => total + release._count.downloadEvents, 0)}
       />
       <div className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
         <Card className="rounded-[1.75rem]">
@@ -66,7 +67,9 @@ export default async function GroupsPage({ params }: { params: Promise<{ slug: s
         <Card className="rounded-[1.75rem]">
           <CardHeader>
             <CardTitle>Existing groups</CardTitle>
-            <CardDescription>Simple reusable cohorts that can be attached to release policies or invite links.</CardDescription>
+            <CardDescription>
+              Removing someone blocks this group and its invite links, including future links. Other access stays active. Used places are not returned.
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {project.testerGroups.length ? (
@@ -83,13 +86,11 @@ export default async function GroupsPage({ params }: { params: Promise<{ slug: s
                     <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Active testers</div>
                     <div className="mt-3 grid gap-2">
                       {group.memberships.length ? group.memberships.map((membership) => (
-                        <div key={membership.id} className="flex items-center justify-between gap-3 rounded-xl bg-muted/60 px-3 py-2 text-sm">
-                          <span className="truncate">{membership.user.email}</span>
-                          <form action={revokeTesterAccessAction}>
-                            <input type="hidden" name="projectId" value={project.id} />
-                            <input type="hidden" name="projectSlug" value={project.slug} />
-                            <input type="hidden" name="userId" value={membership.userId} />
-                            <PendingSubmitButton variant="danger" size="sm" idleLabel="Revoke" pendingLabel="Revoking..." />
+                        <div key={membership.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/60 px-3 py-2 text-sm">
+                          <span className="min-w-0 break-all">{membership.user.email}</span>
+                          <form action={removeGroupMemberAction}>
+                            <input type="hidden" name="membershipId" value={membership.id} />
+                            <PendingSubmitButton variant="secondary" size="sm" idleLabel="Remove from group" pendingLabel="Removing..." />
                           </form>
                         </div>
                       )) : <div className="text-sm text-muted-foreground">No granted testers in this group.</div>}
@@ -115,20 +116,26 @@ export default async function GroupsPage({ params }: { params: Promise<{ slug: s
         <CardHeader>
           <CardTitle>Project tester access</CardTitle>
           <CardDescription>
-            Revocation applies to every current and future invite link for this project. Reactivation permits a new claim but does not restore old claims automatically.
+            Project revocation blocks all releases, groups and future invitations for this app. Reactivation allows new invites but does not restore revoked claims or group memberships.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {project.testerAccesses.length ? project.testerAccesses.map((access) => (
             <div key={access.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[1.2rem] border border-border bg-card p-4">
-              <div>
-                <div className="font-medium text-foreground">{access.user.email}</div>
+              <div className="min-w-0">
+                <div className="break-all font-medium text-foreground">{access.user.email}</div>
                 <div className="mt-1 text-xs text-muted-foreground">{access.revokedAt ? "Access revoked" : "Access active"}</div>
               </div>
-              <form action={access.revokedAt ? reactivateTesterAccessAction : revokeTesterAccessAction}>
+              <form action={access.revokedAt ? reactivateTesterAccessAction : revokeTesterAccessAction} className="flex min-w-0 flex-wrap items-center gap-3">
                 <input type="hidden" name="projectId" value={project.id} />
                 <input type="hidden" name="projectSlug" value={project.slug} />
                 <input type="hidden" name="userId" value={access.userId} />
+                {!access.revokedAt && (
+                  <label className="flex max-w-xs cursor-pointer items-start gap-2 text-sm text-foreground">
+                    <input type="checkbox" className="mt-1 shrink-0" name="confirmProjectRevocation" value="revoke" required />
+                    Block this tester across the entire app, not just one group.
+                  </label>
+                )}
                 <PendingSubmitButton
                   variant={access.revokedAt ? "secondary" : "danger"}
                   size="sm"

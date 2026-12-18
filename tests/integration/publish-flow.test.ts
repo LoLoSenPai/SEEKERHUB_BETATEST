@@ -57,6 +57,21 @@ integrationDescribe("draft publication database invariants", () => {
     foreignGroupId = (await prisma.testerGroup.create({ data: { projectId: foreignProject.id, name: "Other testers" } })).id;
   });
 
+  it("can publish for app-wide testers without creating a second link or resetting limits", async () => {
+    const first = await draft(true);
+    const data = input();
+    const published = await publishRelease(ownerId, first.id, { ...data, invitation: { ...data.invitation, scope: "project" } });
+    const inviteLinkId = published.inviteId!;
+    const update = await draft(true);
+    const existing = publishReleaseInputSchema.parse({ ...data, invitation: { scope: "existing" } });
+    await expect(publishRelease(ownerId, update.id, existing)).rejects.toMatchObject({ code: "NO_EXISTING_PLACES" });
+    await prisma.inviteClaim.create({ data: { userId: otherId, inviteLinkId, grantedAt: new Date() } });
+    const result = await publishRelease(ownerId, update.id, existing);
+    expect(result.inviteId).toBeNull();
+    expect(await prisma.inviteLink.count({ where: { projectId, releaseId: update.id } })).toBe(0);
+    expect(await prisma.inviteLink.findUniqueOrThrow({ where: { id: inviteLinkId } })).toMatchObject({ maxUses: 3 });
+  });
+
   afterAll(async () => {
     if (!ownerId && !otherId) return;
     await prisma.auditLog.deleteMany({ where: { actorUserId: { in: [ownerId, otherId].filter(Boolean) } } });

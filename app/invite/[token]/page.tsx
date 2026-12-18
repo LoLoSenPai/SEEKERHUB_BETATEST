@@ -1,19 +1,61 @@
 import Link from "next/link";
+import { ChevronDown, UserRound } from "lucide-react";
+import { BrandIcon } from "@/src/components/brand/brand-icon";
 import { InviteClaimCard } from "@/src/features/invites/invite-claim-card";
 import { getInvitePreview, getTesterIdentity } from "@/src/features/projects/queries";
 import { WalletProviders } from "@/src/features/wallet/wallet-providers";
 import { getInviteWalletRequirements } from "@/src/features/wallet/invite-wallet-requirements";
 import { getSession } from "@/src/lib/session";
 import { getTesterIdentityLabel } from "@/src/lib/tester-identity";
-import { AppBanner, AppIcon } from "@/src/features/project-media/app-media";
+import { BetaHero } from "@/src/features/tester/beta-hero";
+import styles from "@/src/features/tester/beta.module.css";
 import { getProjectMedia } from "@/src/features/project-media/queries";
+
+function InviteHeader({ signedIn }: { signedIn: boolean }) {
+  return (
+    <header className="border-b border-border">
+      <div className="mx-auto flex min-h-14 max-w-6xl items-center justify-between gap-3 px-5 sm:min-h-18 sm:px-8">
+        <Link href="/" className="brand-lockup"><BrandIcon size={40} />SeekerHub</Link>
+        <Link
+          href={signedIn ? "/tester/account" : "/sign-in?intent=tester&returnTo=%2Ftester"}
+          aria-label={signedIn ? "Account" : "Tester sign in"}
+          className="-mr-2 grid size-11 place-items-center rounded-full hover:bg-brand-soft"
+        >
+          <UserRound className="size-6" aria-hidden="true" />
+        </Link>
+      </div>
+    </header>
+  );
+}
 
 export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const [invite, session] = await Promise.all([getInvitePreview(token), getSession()]);
+  const session = await getSession();
+  const invite = await getInvitePreview(token, session?.user.id);
 
-  if (!invite) {
-    return <main className="page-shell min-h-screen justify-center"><div className="mx-auto w-full max-w-lg rounded-[2rem] border border-border bg-surface p-6"><h1 className="text-2xl font-semibold">This invitation is unavailable</h1><p className="mt-3 text-sm leading-6 text-muted-foreground">The link may be invalid, expired or revoked. Ask the builder for a new invitation. If you already have access, try signing in to recover it.</p><Link href="/sign-in?intent=tester&returnTo=%2Ftester" className="mt-5 inline-block font-semibold hover:underline">Recover tester access</Link></div></main>;
+  if (!invite || invite.isFull) {
+    const destination = invite?.destination;
+    return (
+      <>
+        <InviteHeader signedIn={Boolean(session)} />
+        <main className="mx-auto max-w-lg px-5 py-16 sm:py-28">
+          <h1 className={`${styles.display} text-4xl`}>{destination ? "Welcome back" : invite ? "This invitation is full" : "This invitation is unavailable"}</h1>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
+            {destination ? "You already have a tester place. Open your beta without claiming another one."
+              : invite ? "No new tester places are available. If you already have access, use the same tester account to open your library."
+              : "The link may be invalid, expired or revoked. Ask the builder for a new invitation, or recover existing access."}
+          </p>
+          <div className="mt-5 flex flex-wrap gap-4 text-sm font-semibold">
+            {session && <Link href={destination ?? "/tester"} className="hover:underline">
+              {destination ? "Open beta access" : "Open tester library"}
+            </Link>}
+            {(!session || session.user.isAnonymous) && (
+              <Link href="/sign-in?intent=tester&returnTo=%2Ftester" className="text-brand underline">Recover tester access</Link>
+            )}
+          </div>
+        </main>
+      </>
+    );
   }
 
   const requirements = getInviteWalletRequirements(invite.release
@@ -24,21 +66,29 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   const media = await getProjectMedia(invite.project.id);
 
   return (
-    <main className="relative min-h-screen overflow-hidden px-5 py-10">
-      <div className="absolute inset-0 bg-gradient-to-b from-brand/10 via-background to-background" />
-      <div className="relative mx-auto grid max-w-4xl items-center gap-8 lg:grid-cols-2">
-        <div className="min-w-0 space-y-4">
-          <AppBanner media={media} className="aspect-[3/1]" />
-          <div className="section-eyebrow">You&apos;re invited to test</div>
-          <div className="flex min-w-0 items-center gap-4"><AppIcon media={media} name={invite.project.name} /><h1 className="min-w-0 break-words text-4xl font-semibold tracking-tight text-foreground">{invite.project.name}</h1></div>
-          <p className="max-w-xl text-base leading-7 text-muted-foreground">{invite.project.description || "A private Android beta, shared with you by its builder."}</p>
-          <p className="text-sm text-muted-foreground">Open the beta, download the APK, then share your feedback.</p>
-          <details className="text-sm text-muted-foreground"><summary className="cursor-pointer font-semibold">Invitation details</summary><p className="mt-2">{invite.release?.versionName ? `Version ${invite.release.versionName}` : "Project invitation"} · {invite.expiresAt ? `Expires ${invite.expiresAt.toLocaleString()}` : "No expiry"}</p></details>
+    <>
+      <InviteHeader signedIn={Boolean(session)} />
+      <main className="workspace-enter mx-auto grid max-w-2xl grid-cols-1 items-start px-4 pb-12 sm:px-8 sm:pt-8 lg:max-w-6xl lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:gap-x-16 lg:pt-14">
+        <BetaHero project={invite.project} media={media} version={invite.release?.versionName} backHref={session ? "/tester" : "/"} />
+        <div className="mt-4 min-w-0 lg:row-span-2 lg:mt-0">
+          <WalletProviders>
+            <InviteClaimCard
+              token={token}
+              projectName={invite.project.name}
+              currentIdentity={currentIdentity}
+              combinedSeekerCheck={requirements.seekerRequired && (!invite.release || invite.release.status === "PUBLISHED")}
+              {...requirements}
+            />
+          </WalletProviders>
         </div>
-        <div className="min-w-0">
-          <WalletProviders><InviteClaimCard token={token} projectName={invite.project.name} releaseVersion={invite.release?.versionName ?? null} currentIdentity={currentIdentity} combinedSeekerCheck={requirements.seekerRequired && (!invite.release || invite.release.status === "PUBLISHED")} {...requirements} /></WalletProviders>
-        </div>
-      </div>
-    </main>
+        <details className={`${styles.disclosure} mt-5 border-b border-border`}>
+          <summary>Invitation details<ChevronDown aria-hidden="true" /></summary>
+          <div className="space-y-2">
+            {invite.project.description && <p className="whitespace-pre-wrap">{invite.project.description}</p>}
+            <p>{invite.release?.versionName ? `Version ${invite.release.versionName}` : "Project invitation"} · {invite.expiresAt ? `Expires ${invite.expiresAt.toLocaleString()}` : "No expiry"}</p>
+          </div>
+        </details>
+      </main>
+    </>
   );
 }

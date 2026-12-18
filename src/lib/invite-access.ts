@@ -1,80 +1,133 @@
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
+import { withAccessTransaction } from "@/src/lib/access-transaction";
 import { prisma } from "@/src/lib/db";
-import { isTransactionConflict, isUniqueConstraintError } from "@/src/lib/prisma-errors";
+import { AppError } from "@/src/lib/errors";
+import { hashInviteToken } from "@/src/lib/invite";
+
+const linkRelations = {
+  project: { select: { deletedAt: true } },
+  testerGroup: { select: { projectId: true } },
+  release: { select: { projectId: true, deletedAt: true, status: true } },
+} as const;
+
+type Link = Prisma.InviteLinkGetPayload<{ include: typeof linkRelations }>;
+type Claim = { id: string; grantedAt: Date | null; revokedAt: Date | null };
+
+function unavailable() {
+  return new AppError("This invitation is unavailable.", 404, "INVITE_NOT_FOUND");
+}
+
+async function allocate(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  invite: Link,
+  existing: Claim | null,
+  accepting: boolean,
+) {
+  if (invite.project.deletedAt ||
+    (invite.testerGroupId && invite.testerGroup?.projectId !== invite.projectId) ||
+    (invite.releaseId && (invite.release?.projectId !== invite.projectId ||
+      invite.release.deletedAt || invite.release.status !== "PUBLISHED"))) throw unavailable();
+
+  if (invite.revokedAt) throw new AppError("Invite revoked.", 410, "INVITE_REVOKED");
+  if (invite.expiresAt && invite.expiresAt <= new Date()) {
+    throw new AppError("Invite expired.", 410, "INVITE_EXPIRED");
+  }
+  const user = await tx.user.findUnique({
+    where: { id: userId },
+    select: {
+      wallets: { select: { address: true, seekerGenesisVerificationExpiresAt: true } },
+      testerAccesses: { where: { projectId: invite.projectId }, select: { revokedAt: true } },
+      testerMemberships: { where: { projectId: invite.projectId }, select: { testerGroupId: true, revokedAt: true } },
+    },
+  });
+  if (!user || user.testerAccesses.some((access) => access.revokedAt)) {
+    throw new AppError("Your tester access to this project was revoked.", 403, "TESTER_REVOKED");
+  }
+  const membership = invite.testerGroupId
+    ? user.testerMemberships.find((entry) => entry.testerGroupId === invite.testerGroupId)
+    : undefined;
+  if (membership?.revokedAt || existing?.revokedAt) {
+    throw new AppError("This invitation is unavailable for this account.", 403, "INVITE_ACCESS_REVOKED");
+  }
+  if (existing?.grantedAt) return "granted" as const;
+
+  // A grant occupies its place permanently, including after tester removal.
+  if (invite.maxUses !== null) {
+    const occupied = await tx.inviteClaim.count({ where: { inviteLinkId: invite.id, grantedAt: { not: null } } });
+    if (occupied >= invite.maxUses) {
+      throw new AppError("This invitation is full. No new tester places are available.", 409, "INVITE_FULL");
+    }
+  }
+
+  const releases = await tx.release.findMany({
+    where: { projectId: invite.projectId, id: invite.releaseId ?? undefined, status: "PUBLISHED", deletedAt: null },
+    include: { accessPolicy: { include: { walletEntries: true } } },
+  });
+  if (accepting && !user.testerAccesses.length) {
+    await tx.testerAccess.create({ data: { projectId: invite.projectId, userId } });
+  }
+  const claim = existing ?? await tx.inviteClaim.create({ data: { inviteLinkId: invite.id, userId } });
+  const grantedAt = new Date();
+  if (invite.expiresAt && invite.expiresAt <= grantedAt) {
+    throw new AppError("Invite expired.", 410, "INVITE_EXPIRED");
+  }
+  const eligible = releases.some(({ accessPolicy: policy }) => {
+    if (!policy) return false;
+    if (policy.testerGroupId && policy.testerGroupId !== invite.testerGroupId &&
+      !user.testerMemberships.some((entry) => entry.testerGroupId === policy.testerGroupId && !entry.revokedAt)) return false;
+    if (policy.requireLinkedWallet && !user.wallets.length) return false;
+    if (policy.walletEntries.length && !user.wallets.some((wallet) =>
+      policy.walletEntries.some((entry) => entry.address === wallet.address))) return false;
+    return !policy.requireVerifiedSeeker || user.wallets.some((wallet) =>
+      wallet.seekerGenesisVerificationExpiresAt && wallet.seekerGenesisVerificationExpiresAt > grantedAt);
+  });
+  if (!eligible) return "pending" as const;
+
+  await tx.inviteClaim.update({ where: { id: claim.id }, data: { grantedAt } });
+  if (invite.testerGroupId && !membership) {
+    await tx.testerMembership.create({
+      data: { projectId: invite.projectId, testerGroupId: invite.testerGroupId, userId, source: "INVITE_LINK", inviteLinkId: invite.id },
+    });
+  }
+  return "granted" as const;
+}
+
+export async function claimInvite(token: string, userId: string) {
+  const tokenHash = hashInviteToken(token);
+  return withAccessTransaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "InviteLink" WHERE "tokenHash" = ${tokenHash} FOR UPDATE`;
+    const invite = await tx.inviteLink.findUnique({ where: { tokenHash }, include: linkRelations });
+    if (!invite) throw unavailable();
+    const claim = await tx.inviteClaim.findUnique({
+      where: { inviteLinkId_userId: { inviteLinkId: invite.id, userId } },
+    });
+    const status = await allocate(tx, userId, invite, claim, true);
+    return { status, redirectTo: invite.releaseId ? `/tester/releases/${invite.releaseId}` : "/tester" };
+  });
+}
 
 export async function reconcilePendingInviteGrants(userId: string, projectId?: string) {
-  // This is only a work list. Every authorization input is read again below.
   const claims = await prisma.inviteClaim.findMany({
     where: { userId, grantedAt: null, revokedAt: null, inviteLink: { projectId } },
     select: { id: true, inviteLinkId: true },
   });
 
   for (const claim of claims) {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        await prisma.$transaction(async (tx) => {
-          // Serialize seat allocation with other grants and share-link closure.
-          await tx.$queryRaw`SELECT "id" FROM "InviteLink" WHERE "id" = ${claim.inviteLinkId} FOR UPDATE`;
-          const fresh = await tx.inviteClaim.findUnique({
-            where: { id: claim.id },
-            include: { inviteLink: { include: { project: true, testerGroup: true } } },
-          });
-          if (!fresh || fresh.userId !== userId || fresh.grantedAt || fresh.revokedAt) return;
-          const invite = fresh.inviteLink;
-          const now = new Date();
-          if ((projectId && invite.projectId !== projectId) || invite.project.deletedAt || invite.revokedAt ||
-            (invite.expiresAt && invite.expiresAt <= now)) return;
-          if (invite.testerGroupId && invite.testerGroup?.projectId !== invite.projectId) return;
-
-          const user = await tx.user.findUnique({
-            where: { id: userId },
-            include: {
-              wallets: true,
-              testerAccesses: { where: { projectId: invite.projectId } },
-              testerMemberships: { where: { projectId: invite.projectId } },
-            },
-          });
-          if (!user || user.testerAccesses.some((access) => access.revokedAt)) return;
-          const inviteMembership = invite.testerGroupId
-            ? user.testerMemberships.find((membership) => membership.testerGroupId === invite.testerGroupId)
-            : undefined;
-          // An invite must never silently restore a membership removed by a builder.
-          if (inviteMembership?.revokedAt) return;
-
-          const releases = await tx.release.findMany({
-            where: { projectId: invite.projectId, id: invite.releaseId ?? undefined, status: "PUBLISHED", deletedAt: null },
-            include: { accessPolicy: { include: { walletEntries: true } } },
-          });
-          const eligible = releases.some(({ accessPolicy: policy }) => {
-            if (!policy) return false;
-            if (policy.testerGroupId && policy.testerGroupId !== invite.testerGroupId &&
-              !user.testerMemberships.some((membership) => membership.testerGroupId === policy.testerGroupId && !membership.revokedAt)) return false;
-            if (policy.requireLinkedWallet && !user.wallets.length) return false;
-            if (policy.walletEntries.length && !user.wallets.some((wallet) =>
-              policy.walletEntries.some((entry) => entry.address === wallet.address))) return false;
-            return !policy.requireVerifiedSeeker || user.wallets.some((wallet) =>
-              wallet.seekerGenesisVerificationExpiresAt && wallet.seekerGenesisVerificationExpiresAt > new Date());
-          });
-          if (!eligible) return;
-
-          if (invite.maxUses !== null) {
-            const occupied = await tx.inviteClaim.count({ where: { inviteLinkId: invite.id, grantedAt: { not: null } } });
-            if (occupied >= invite.maxUses) return;
-          }
-          const grantedAt = new Date();
-          if (invite.expiresAt && invite.expiresAt <= grantedAt) return;
-          await tx.inviteClaim.update({ where: { id: fresh.id }, data: { grantedAt } });
-          if (invite.testerGroupId && !inviteMembership) {
-            await tx.testerMembership.create({
-              data: { projectId: invite.projectId, testerGroupId: invite.testerGroupId, userId, source: "INVITE_LINK", inviteLinkId: invite.id },
-            });
-          }
-        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-        break;
-      } catch (error) {
-        if ((isTransactionConflict(error) || isUniqueConstraintError(error)) && attempt < 2) continue;
-        throw error;
-      }
+    try {
+      await withAccessTransaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "InviteLink" WHERE "id" = ${claim.inviteLinkId} FOR UPDATE`;
+        const fresh = await tx.inviteClaim.findUnique({
+          where: { id: claim.id },
+          include: { inviteLink: { include: linkRelations } },
+        });
+        if (!fresh || fresh.userId !== userId || fresh.grantedAt || fresh.revokedAt ||
+          fresh.inviteLinkId !== claim.inviteLinkId || (projectId && fresh.inviteLink.projectId !== projectId)) return;
+        await allocate(tx, userId, fresh.inviteLink, fresh, false);
+      });
+    } catch (error) {
+      // A closed or exhausted invitation must not block other pending grants.
+      if (!(error instanceof AppError)) throw error;
     }
   }
 }

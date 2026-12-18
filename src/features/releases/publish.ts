@@ -51,7 +51,13 @@ export async function publishRelease(userId: string, releaseId: string, input: P
         });
 
         let inviteId: string | null = null;
-        if (policy.requireInviteAcceptance) {
+        if (input.invitation.scope === "existing") {
+          const existing = await tx.inviteClaim.findFirst({
+            where: { grantedAt: { not: null }, revokedAt: null, inviteLink: { projectId: release.projectId, releaseId: null } },
+            select: { id: true },
+          });
+          if (!existing) throw new AppError("No current app-wide places. Open the saved release to create a link.", 409, "NO_EXISTING_PLACES");
+        } else if (policy.requireInviteAcceptance) {
           const token = createInviteToken();
           const invite = await tx.inviteLink.create({ data: {
             projectId: release.projectId,

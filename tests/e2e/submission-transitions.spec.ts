@@ -128,23 +128,34 @@ test("APK finalize error retries the saved upload; success stays locked until de
     await route.fulfill(finalizations === 1 ? { status: 503, json: { error: "Retry saved APK" } } : { json: { releaseId: builder.releaseId } });
   });
   await page.getByLabel("Choose a signed Android APK").setInputFiles({ name: "transition.apk", mimeType: "application/vnd.android.package-archive", buffer: Buffer.from("mocked APK") });
-  await expect(page.getByRole("button", { name: "Upload and check APK", exact: true })).toBeEnabled();
-  await expect(page.getByText("transition.apk", { exact: false })).toBeVisible();
-  const form = page.getByLabel("Choose a signed Android APK").locator("xpath=ancestor::form");
-  await duplicateSubmit(form);
+  const next = page.getByRole("button", { name: "Continue", exact: true });
+  await next.click();
+  await page.getByLabel("What to test", { exact: true }).fill("Save your first note");
+  await next.click();
+  await next.click();
+  expect(reservations).toBe(0);
+  let publications = 0;
+  const destination = `/builder/apps/${builder.slug}/releases/${builder.releaseId}`;
+  await page.route(`**/api/releases/${builder.releaseId}/publish`, async route => {
+    publications++;
+    await route.fulfill({ json: { redirectTo: destination } });
+  });
+  const button = page.getByRole("button", { name: "Upload and publish" });
+  await button.evaluate(element => { (element as HTMLButtonElement).click(); (element as HTMLButtonElement).click(); });
   await expect(page.getByRole("alert").filter({ hasText: "Retry saved APK" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Retry APK validation" })).toBeEnabled();
-  const navigation = await holdNavigation(page, `/builder/apps/${builder.slug}/releases/${builder.releaseId}`);
+  const navigation = await holdNavigation(page, destination);
   try {
-    await duplicateSubmit(form);
+    await page.getByRole("button", { name: "Retry APK validation" }).evaluate(element => { (element as HTMLButtonElement).click(); (element as HTMLButtonElement).click(); });
     await expect.poll(() => finalizations, { message: "APK retry must finalize the saved session once" }).toBe(2);
     await expect(page.getByRole("alert").filter({ hasText: "Retry saved APK" })).toHaveCount(0);
     await navigation.requested;
     await page.waitForTimeout(1200);
-    await expect(page.getByRole("button", { name: "Saving your APK..." })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Publishing..." })).toBeDisabled();
     await expect(page.getByLabel("Choose a signed Android APK")).toBeDisabled();
-    await expect(page.getByText("transition.apk", { exact: false })).toBeVisible();
-    await duplicateSubmit(form);
+    await expect(page.getByRole("region", { name: "Review before publication" })).toContainText("transition.apk");
+    await page.getByRole("button", { name: "Publishing..." }).evaluate(element => (element as HTMLButtonElement).click());
+    expect(publications).toBe(1);
     expect(reservations).toBe(1);
     expect(finalizations).toBe(2);
   } finally { navigation.release(); }

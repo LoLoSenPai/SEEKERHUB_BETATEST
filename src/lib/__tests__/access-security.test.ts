@@ -39,6 +39,29 @@ describe("private audience metadata", () => {
       inviteClaims: [{ grantedAt: now, inviteLink: { projectId: "project", releaseId: null, revokedAt: now, expiresAt: now } }],
     }).canDownload).toBe(true);
   });
+  it("hides group-only metadata after removal while preserving independent access", () => {
+    const identity = {
+      testerMemberships: [
+        { projectId: "project", testerGroupId: "removed", revokedAt: now },
+        { projectId: "project", testerGroupId: "other", revokedAt: null },
+      ] as never,
+      inviteClaims: [{ grantedAt: now, inviteLink: { projectId: "project", releaseId: null } }],
+    };
+    const inviteOnly = { ...policy, requireInviteAcceptance: true, requireLinkedWallet: false, walletEntries: [] };
+    expect(evaluate({ ...identity, policy: { ...inviteOnly, testerGroupId: "removed" } })).toMatchObject({
+      canViewMetadata: false, canDownload: false, canSubmitFeedback: false,
+    });
+    expect(evaluate({ ...identity, policy: { ...inviteOnly, testerGroupId: "other" } }).canDownload).toBe(true);
+    expect(evaluate({ ...identity, policy: inviteOnly }).canDownload).toBe(true);
+    expect(evaluate({ ...identity, policy: inviteOnly, inviteClaims: [{
+      grantedAt: now, inviteLink: { projectId: "project", releaseId: null, testerGroupId: "removed" },
+    }] }).canViewMetadata).toBe(false);
+  });
+  it("does not expose metadata through a closed pending invitation", () => {
+    expect(evaluate({ policy: { ...policy, requireInviteAcceptance: true }, inviteClaims: [{
+      grantedAt: null, inviteLink: { projectId: "project", releaseId: null, expiresAt: now },
+    }] }).canViewMetadata).toBe(false);
+  });
   it("does not treat a revoked claim or another project's membership as entitlement", () => {
     expect(evaluate({ policy: { ...policy, requireInviteAcceptance: true },
       inviteClaims: [{ grantedAt: now, revokedAt: now, inviteLink: { projectId: "project", releaseId: null } }],

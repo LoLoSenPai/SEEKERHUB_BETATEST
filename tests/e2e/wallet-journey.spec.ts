@@ -123,11 +123,11 @@ async function installWallet(context: BrowserContext, keypair: nacl.SignKeyPair,
   return { signedMessages, requests };
 }
 
-async function connectWallet(page: Page) {
+async function connectWallet(page: Page, signInLabel = combinedSignInLabel) {
   await page.getByRole("button", { name: connectWalletLabel }).click();
   // The installed adapter adds an icon alt text and a "Detected" badge.
   await page.getByRole("button", { name: new RegExp(walletName) }).click();
-  await expect(page.getByRole("button", { name: combinedSignInLabel, exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: signInLabel, exact: true })).toBeEnabled();
 }
 
 async function sessionUser(context: BrowserContext, baseUrl: string) {
@@ -192,18 +192,24 @@ test("one explicit combined signature retains login on RPC outage and recovers o
     const inviteUrl = `${baseUrl}/invite/${token}`;
     const testerUrl = `${baseUrl}/tester/releases/${release.id}`;
 
-    async function newWalletBrowser() {
+    async function newWalletBrowser(recover = false) {
       const context = await browser.newContext({ userAgent: hintedUserAgent, viewport: { width: 390, height: 844 }, extraHTTPHeaders: clientHeaders });
       contexts.push(context);
       context.on("page", (page) => page.on("pageerror", (error) => pageErrors.push(error.message)));
       const mock = await installWallet(context, keypair);
       const page = await context.newPage();
       await page.goto(inviteUrl);
+      if (recover) {
+        await expect(page.getByRole("heading", { name: "This invitation is full" })).toBeVisible();
+        await expect(page.getByText(project.name)).toHaveCount(0);
+        await expect(page.getByRole("button", { name: connectWalletLabel })).toHaveCount(0);
+        await page.getByRole("link", { name: "Recover tester access" }).click();
+      }
       await expect(page.getByRole("button", { name: connectWalletLabel })).toBeVisible();
       await expect(page.getByRole("button", { name: /guest/i })).toHaveCount(0);
       expect(await sessionUser(context, baseUrl)).toBeNull();
       expect((await context.cookies()).filter((cookie) => /session_token/.test(cookie.name))).toHaveLength(0);
-      await connectWallet(page);
+      await connectWallet(page, recover ? "Continue with wallet" : combinedSignInLabel);
       expect(await sessionUser(context, baseUrl)).toBeNull();
       expect(mock.requests).toEqual([]);
       expect(mock.signedMessages).toHaveLength(0);
@@ -274,8 +280,10 @@ test("one explicit combined signature retains login on RPC outage and recovers o
     expect(viewsBeforeRecovery.every((view) => view.userId === testerId)).toBe(true);
 
     // No cookies/localStorage transferred: only the same public wallet identity.
-    const second = await newWalletBrowser();
-    expect((await continueWithWallet(second.page)).id).toBe(testerId);
+    const second = await newWalletBrowser(true);
+    await second.page.getByRole("button", { name: "Continue with wallet", exact: true }).click();
+    await expect(second.page).toHaveURL(`${baseUrl}/tester`);
+    await second.page.getByRole("link", { name: new RegExp(project.name) }).click();
     await expect(second.page).toHaveURL(testerUrl);
     await expect(second.page.getByRole("link", { name: "Download APK", exact: true })).toBeVisible();
     await second.page.screenshot({ path: testInfo.outputPath("wallet-recovered-390.png"), fullPage: true });
@@ -297,7 +305,9 @@ test("one explicit combined signature retains login on RPC outage and recovers o
     for (const mock of [first.mock, second.mock]) {
       const challenges = mock.requests.filter(({ path }) => path === "/api/wallet/challenge");
       expect(challenges).toHaveLength(mock.signedMessages.length);
-      for (const { body } of challenges) expect(body).toEqual({ address, purpose: "SIGN_IN_AND_VERIFY_SGT", sgtContext: { inviteToken: token } });
+      for (const { body } of challenges) expect(body).toEqual(mock === first.mock
+        ? { address, purpose: "SIGN_IN_AND_VERIFY_SGT", sgtContext: { inviteToken: token } }
+        : { address, purpose: "SIGN_IN" });
       expect(mock.requests.filter(({ path }) => path === "/api/auth/sign-in/solana-wallet"))
         .toHaveLength(mock.signedMessages.length);
       expect(mock.requests.map(({ path }) => path)).not.toContain("/api/auth/sign-in/anonymous");
@@ -305,7 +315,8 @@ test("one explicit combined signature retains login on RPC outage and recovers o
     }
     expect(first.mock.signedMessages).toHaveLength(1);
     expect(second.mock.signedMessages).toHaveLength(1);
-    expect(await prisma.walletChallenge.count({ where: { address, purpose: "SIGN_IN_AND_VERIFY_SGT", usedAt: { not: null } } })).toBe(2);
+    expect(await prisma.walletChallenge.count({ where: { address, purpose: "SIGN_IN_AND_VERIFY_SGT", usedAt: { not: null } } })).toBe(1);
+    expect(await prisma.walletChallenge.count({ where: { address, purpose: "SIGN_IN", usedAt: { not: null } } })).toBe(1);
   } finally {
     await testInfo.attach("wallet-page-errors", { body: JSON.stringify(pageErrors, null, 2), contentType: "application/json" });
     await Promise.all(contexts.map((context) => context.close()));

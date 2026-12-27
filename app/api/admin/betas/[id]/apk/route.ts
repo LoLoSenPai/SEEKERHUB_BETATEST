@@ -15,7 +15,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       await assertModerator(tx, user.id);
       const build = await tx.buildAsset.findFirst({
         where: { validatedAt: { not: null }, release: {
-          betaListing: { id }, deletedAt: null, project: { deletedAt: null },
+          betaListing: { id, OR: [
+            { withdrawnAt: null }, { reports: { some: { resolvedAt: null } } }, { review: "SUSPENDED" },
+          ] }, deletedAt: null, project: { deletedAt: null },
         } },
         select: { storageKey: true },
       });

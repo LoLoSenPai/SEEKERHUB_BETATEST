@@ -2,6 +2,7 @@ import { Prisma, type AccessPolicy, type Wallet } from "@prisma/client";
 import { evaluateReleaseAccess } from "@/src/lib/access";
 import { withAccessTransaction } from "@/src/lib/access-transaction";
 import { AppError } from "@/src/lib/errors";
+import { getTesterRelease } from "@/src/features/projects/queries";
 import { activeBetaRelease, availability, betaAccessSelect } from "./policy";
 import { requireOpenBetas } from "./publication";
 
@@ -10,20 +11,24 @@ export function eligibleForBeta(
   wallets: Wallet[], projectId: string, revoked: boolean, now: Date,
 ) {
   return evaluateReleaseAccess({
-    projectId, policy, wallets, releaseId: policy.releaseId, testerAccessRevoked: revoked,
+    projectId, policy: { ...policy, requireInviteAcceptance: false }, wallets, releaseId: policy.releaseId, testerAccessRevoked: revoked,
     inviteClaims: [], testerMemberships: [], deviceProfile: null, now,
   });
 }
 
-export async function getBetaParticipant(tx: Prisma.TransactionClient, userId: string, projectId: string, releaseId: string) {
-  return tx.user.findUnique({
+export async function getBetaParticipant(tx: Prisma.TransactionClient, userId: string, projectId: string, releaseId: string, privateGrantsUntil: Date | null) {
+  const tester = await tx.user.findUnique({
     where: { id: userId },
     select: {
       wallets: true,
       testerAccesses: { where: { projectId }, select: { revokedAt: true } },
-      betaEnrollments: { where: { releaseId, source: "OPEN" }, select: { releaseId: true } },
+      betaEnrollments: { where: { releaseId }, select: { source: true } },
     },
   });
+  if (!tester) return null;
+  const joined = tester.betaEnrollments.some(entry => entry.source === "OPEN") ||
+    Boolean(privateGrantsUntil && (await getTesterRelease(releaseId, userId, tx))?.decision.canViewMetadata);
+  return { ...tester, joined };
 }
 
 export async function joinBeta(listingId: string, userId: string) {
@@ -45,13 +50,13 @@ export async function joinBeta(listingId: string, userId: string) {
     });
     if (!listing?.release.accessPolicy) throw new AppError("This beta is unavailable.", 404, "NOT_FOUND");
     const { id: releaseId, projectId, _count } = listing.release;
-    const tester = await getBetaParticipant(tx, userId, projectId, releaseId);
+    const tester = await getBetaParticipant(tx, userId, projectId, releaseId, listing.privateGrantsUntil);
     if (!tester) throw new AppError("Sign in again before joining.", 401, "AUTH_REQUIRED");
     if (tester.testerAccesses.some(row => row.revokedAt)) {
       throw new AppError("Your access to this app was revoked.", 403, "TESTER_REVOKED");
     }
     const redirectTo = "/tester/releases/" + releaseId;
-    if (tester.betaEnrollments.length) return { joined: false, redirectTo };
+    if (tester.joined) return { joined: false, redirectTo };
 
     const now = new Date();
     const seats = availability(listing, _count.enrollments, now);

@@ -22,7 +22,7 @@ export async function POST(request: Request) {
       ...RATE_LIMITS.wallet,
       userId: session?.user.id,
     });
-    const sgtContext = body.sgtContext ? await resolveWalletSgtContext(body.sgtContext) : undefined;
+    const sgtContext = body.sgtContext ? await resolveWalletSgtContext(body.sgtContext, session?.user.id) : undefined;
     const nonce = randomUUID();
     const expiresAt = new Date(Date.now() + 1000 * 60 * 10);
     const message = buildWalletChallengeMessage({

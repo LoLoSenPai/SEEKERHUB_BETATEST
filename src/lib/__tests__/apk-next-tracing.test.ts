@@ -4,8 +4,9 @@ import { normalize } from "node:path";
 import { describe, expect, it } from "vitest";
 import nextConfig from "@/next.config";
 
-describe("APK finalize native worker deployment includes", () => {
-  it("covers the complete installed worker dependency closure on the dynamic finalize route", async () => {
+describe("APK native worker deployment includes", () => {
+  it.each(["/api/uploads/releases/[sessionId]/finalize", "/api/releases/[releaseId]/visibility"])(
+    "covers the complete installed worker dependency closure on %s", async path => {
     const require = createRequire(import.meta.url);
     const picomatch = require("next/dist/compiled/picomatch");
     const { nodeFileTrace } = require("next/dist/compiled/@vercel/nft");
@@ -24,7 +25,7 @@ describe("APK finalize native worker deployment includes", () => {
     });
     expect([...trace.warnings]).toEqual([]);
     const includes = Object.entries(nextConfig.outputFileTracingIncludes ?? {})
-      .filter(([route]) => picomatch(route)("/api/uploads/releases/[sessionId]/finalize"))
+      .filter(([route]) => picomatch(route)(path))
       .flatMap(([, patterns]) => patterns.map((pattern) => pattern.replace(/^\.\//, "")));
     expect(includes.length).toBeGreaterThan(0);
     const signer = normalize("src/lib/apk-signer.mjs");

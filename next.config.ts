@@ -1,19 +1,22 @@
 import type { NextConfig } from "next";
 
+const apkWorkerFiles = [
+  "./src/lib/apk-manifest-worker.cjs",
+  "./node_modules/@devicefarmer/adbkit-apkreader/**/*",
+  "./node_modules/yauzl/**/*",
+  "./node_modules/buffer-crc32/**/*",
+  "./node_modules/pend/**/*",
+  "./node_modules/debug/**/*",
+  "./node_modules/ms/**/*",
+  "./node_modules/supports-color/**/*",
+  "./node_modules/has-flag/**/*",
+];
+
 const nextConfig: NextConfig = {
   allowedDevOrigins: ["127.0.0.1"],
   outputFileTracingIncludes: {
-    "/api/uploads/releases/*/finalize": [
-      "./src/lib/apk-manifest-worker.cjs",
-      "./node_modules/@devicefarmer/adbkit-apkreader/**/*",
-      "./node_modules/yauzl/**/*",
-      "./node_modules/buffer-crc32/**/*",
-      "./node_modules/pend/**/*",
-      "./node_modules/debug/**/*",
-      "./node_modules/ms/**/*",
-      "./node_modules/supports-color/**/*",
-      "./node_modules/has-flag/**/*",
-    ],
+    "/api/uploads/releases/*/finalize": apkWorkerFiles,
+    "/api/releases/*/visibility": apkWorkerFiles,
   },
   async headers() {
     return [

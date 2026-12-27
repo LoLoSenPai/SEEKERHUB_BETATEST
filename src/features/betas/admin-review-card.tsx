@@ -12,13 +12,14 @@ function timestamp(date: Date) {
   return <time dateTime={date.toISOString()}>{date.toISOString().slice(0, 16).replace("T", " ")} UTC</time>;
 }
 
-function gates(policy: ReviewItem["listing"]["release"]["accessPolicy"]) {
+function gates(listing: ReviewItem["listing"]) {
+  const policy = listing.release.accessPolicy;
   if (!policy) return "Policy unavailable";
   const requirements = [
     policy.requireVerifiedSeeker && "Verified Seeker (SGT)",
     policy.requireLinkedWallet && "Linked wallet",
     policy.requireSolanaMobile && "Solana Mobile",
-    policy.requireInviteAcceptance && "Invite",
+    policy.requireInviteAcceptance && !listing.privateGrantsUntil && "Invite",
     policy.testerGroupId && "Tester group",
     policy._count.walletEntries > 0 && "Wallet allowlist",
   ];
@@ -34,13 +35,13 @@ export function AdminReviewCard({ listing, report, media, active }: ReviewItem) 
   const seats = availability(listing, taken);
   const enrollment = seats === "open" && (!active || betaSuspendedAt || review !== "APPROVED")
     ? "not accepting testers" : seats;
-  const publicBuild = mode === "PUBLIC" && !betaSuspendedAt;
+  const publicBuild = mode === "PUBLIC" && !betaSuspendedAt && !listing.withdrawnAt;
   const open = publicBuild && active && seats === "open";
   const signerMismatch = approvedSignerSha256 && approvedSignerSha256 !== apk?.signerSha256;
   const actions: ReviewAction[] = [];
   if (report) actions.push("resolve");
   if (publicBuild && review === "PENDING") {
-    if (active && (open || taken > 0) && apk?.signerSha256 && project.androidPackageName && !signerMismatch) actions.push("approve");
+    if (active && (open || taken > 0 || listing.reapprovalRequired) && apk?.signerSha256 && project.androidPackageName && !signerMismatch) actions.push("approve");
     actions.push("reject");
   }
   if (publicBuild && review === "APPROVED") {
@@ -60,6 +61,7 @@ export function AdminReviewCard({ listing, report, media, active }: ReviewItem) 
       </div>
       <div className="flex flex-wrap items-center gap-2 font-semibold">
         {deleted ? <span>Deleted</span> : release.status !== "PUBLISHED" && <span>{release.status}</span>}
+        {listing.withdrawnAt && <span>Withdrawn</span>}
         {featured && <span>Featured</span>}
         {betaSuspendedAt && <span className="text-danger">Project suspended</span>}
         <span className="rounded-lg bg-brand-soft px-3 py-1 text-xs text-brand">{review}</span>
@@ -91,7 +93,7 @@ export function AdminReviewCard({ listing, report, media, active }: ReviewItem) 
           <dd><code>{apk?.signerSha256 ?? "Unavailable"}</code>
             {signerMismatch && <p className="text-danger">Does not match the approved certificate.</p>}</dd>
           <dt>APK checksum (SHA-256)</dt><dd><code>{apk?.sha256Checksum ?? "Unavailable"}</code></dd>
-          <dt>Access requirements</dt><dd>{gates(release.accessPolicy)}{release.minSdk && ` · Android SDK ${release.minSdk}+`}</dd>
+          <dt>Access requirements</dt><dd>{gates(listing)}{release.minSdk && ` · Android SDK ${release.minSdk}+`}</dd>
           <dt>Enrollment</dt>
           <dd>{listing.maxSeats === null ? `${taken} enrolled · Unlimited places` : `${taken} / ${listing.maxSeats} ${listing.maxSeats === 1 ? "place" : "places"} filled`}
             {" · "}{enrollment}{!listing.closedAt && listing.closesAt && <> · Deadline: {timestamp(listing.closesAt)}</>}</dd>

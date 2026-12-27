@@ -9,7 +9,7 @@ export async function previousRelease(db: Prisma.TransactionClient, projectId: s
     orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
     select: {
       versionName: true,
-      betaListing: { select: { id: true } },
+      betaListing: { select: { withdrawnAt: true } },
       accessPolicy: {
         select: {
           requireInviteAcceptance: true, testerGroupId: true, requireLinkedWallet: true,
@@ -21,7 +21,7 @@ export async function previousRelease(db: Prisma.TransactionClient, projectId: s
   });
   if (!last) return null;
   // An open listing's invite-free rules are not a reusable private audience.
-  return { version: last.versionName, policy: !last.betaListing && last.accessPolicy ? copyPolicy(last.accessPolicy) : null };
+  return { version: last.versionName, policy: (!last.betaListing || last.betaListing.withdrawnAt) && last.accessPolicy ? copyPolicy(last.accessPolicy) : null };
 }
 
 export async function appWideCounts(db: Prisma.TransactionClient, projectId: string): Promise<AppWideCounts> {

@@ -7,6 +7,7 @@ import type { ProjectMediaItem } from "@/src/features/project-media/types";
 import { type BetaCard, type ExploreFilters, pageSize } from "./catalog";
 import { activeBetaRelease, availability, betaAccessSelect, openBetasEnabled } from "./policy";
 import { eligibleForBeta, getBetaParticipant } from "./enrollment";
+import { getAccessibleReleasesForUser } from "@/src/features/projects/queries";
 
 const selection = {
   ...betaAccessSelect, category: true, publisherName: true, name: true, description: true,
@@ -82,10 +83,11 @@ async function explorePage(filters: ExploreFilters, now: Date, userId?: string) 
       JOIN "BuilderProfile" owner ON owner."userId" = p."ownerId"
       JOIN "BuildAsset" apk ON apk."releaseId" = r.id
       JOIN "AccessPolicy" a ON a."releaseId" = r.id
-      WHERE b.mode = 'PUBLIC' AND b.review = 'APPROVED'
+      WHERE b.mode = 'PUBLIC' AND b.review = 'APPROVED' AND b."withdrawnAt" IS NULL
         AND r.status = 'PUBLISHED' AND r."deletedAt" IS NULL AND apk."validatedAt" IS NOT NULL
         AND p."deletedAt" IS NULL AND p."betaSuspendedAt" IS NULL AND owner.status = 'ACTIVE'
-        AND NOT a."requireInviteAcceptance" AND NOT a."allowPreviousReleases" AND a."testerGroupId" IS NULL
+        AND (b."privateGrantsUntil" IS NOT NULL OR (NOT a."requireInviteAcceptance" AND NOT a."allowPreviousReleases"))
+        AND a."testerGroupId" IS NULL
         AND NOT EXISTS (SELECT 1 FROM "AccessPolicyWalletEntry" w WHERE w."accessPolicyId" = a.id)
         ${userId ? Prisma.sql`AND NOT EXISTS (
           SELECT 1 FROM "TesterAccess" t WHERE t."projectId" = p.id AND t."userId" = ${userId} AND t."revokedAt" IS NOT NULL
@@ -112,6 +114,21 @@ async function explorePage(filters: ExploreFilters, now: Date, userId?: string) 
   return { ids: matches.map(m => m.id), count, pages, page: Math.min(page, pages) };
 }
 
+async function joinedReleases(visible: Listing[], userId?: string) {
+  if (!userId || !visible.length) return new Set<string>();
+  const ids = visible.map(row => row.release.id);
+  // Converted listings can also have earlier private grants. Resolve that page
+  // in one library lookup, not one access query per card.
+  if (visible.some(row => row.privateGrantsUntil)) {
+    const builds = await getAccessibleReleasesForUser(userId, undefined, ids);
+    return new Set(builds.map(build => build.id));
+  }
+  const enrolled = await prisma.betaEnrollment.findMany({
+    where: { userId, source: "OPEN", releaseId: { in: ids } }, select: { releaseId: true },
+  });
+  return new Set(enrolled.map(item => item.releaseId));
+}
+
 export async function getExplore(filters: ExploreFilters, userId?: string) {
   if (!openBetasEnabled()) return null;
   const { ids, count, pages, page } = await explorePage(filters, new Date(), userId);
@@ -128,13 +145,7 @@ export async function getExplore(filters: ExploreFilters, userId?: string) {
     const row = byId.get(id);
     return row && availability(row, row.release._count.enrollments) === "open" ? [row] : [];
   });
-  const [images, enrolled] = await Promise.all([
-    snapshotMedia(visible, false),
-    userId && visible.length ? prisma.betaEnrollment.findMany({
-      where: { userId, source: "OPEN", releaseId: { in: visible.map(row => row.release.id) } }, select: { releaseId: true },
-    }) : [],
-  ]);
-  const joined = new Set(enrolled.map(item => item.releaseId));
+  const [images, joined] = await Promise.all([snapshotMedia(visible, false), joinedReleases(visible, userId)]);
   return { cards: visible.map(row => card(row, images, joined.has(row.release.id))), count, pages, page };
 }
 
@@ -143,9 +154,9 @@ export async function getBetaDetail(id: string, userId?: string) {
   const listing = await prisma.betaListing.findFirst({ where: { id, review: "APPROVED", release: activeBetaRelease }, select: selection });
   if (!listing?.release.accessPolicy) return null;
   const { release } = listing;
-  const tester = userId ? await getBetaParticipant(prisma, userId, release.projectId, release.id) : null;
+  const tester = userId ? await getBetaParticipant(prisma, userId, release.projectId, release.id, listing.privateGrantsUntil) : null;
   const revoked = Boolean(tester?.testerAccesses.some(access => access.revokedAt));
-  const joined = Boolean(tester?.betaEnrollments.length) && !revoked;
+  const joined = Boolean(tester?.joined) && !revoked;
   const now = new Date();
   const seats = availability(listing, release._count.enrollments, now);
   const access = eligibleForBeta(listing.release.accessPolicy, tester?.wallets ?? [], release.projectId, revoked, now);

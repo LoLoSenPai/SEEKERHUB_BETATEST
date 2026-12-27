@@ -7,7 +7,7 @@ import { orphanHold } from "./moderation";
 const queues = {
   pending: { mode: "PUBLIC", review: "PENDING", release: activeBetaRelease },
   live: { review: "APPROVED", release: activeBetaRelease },
-  rejected: { review: "REJECTED" },
+  rejected: { review: "REJECTED", withdrawnAt: null },
   suspended: { review: "SUSPENDED" },
 } satisfies Record<string, Prisma.BetaListingWhereInput>;
 
@@ -22,7 +22,7 @@ export function countPendingBetas() {
 }
 
 const select = {
-  ...betaSnapshotSelect, category: true, featured: true, reviewNote: true, updatedAt: true,
+  ...betaSnapshotSelect, category: true, featured: true, reviewNote: true, updatedAt: true, reapprovalRequired: true,
   _count: { select: { reports: { where: { resolvedAt: null } } } },
   release: { select: {
     projectId: true, status: true, deletedAt: true, versionName: true, versionCode: true, minSdk: true,

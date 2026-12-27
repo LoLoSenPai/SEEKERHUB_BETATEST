@@ -93,8 +93,8 @@ export function signerFingerprint(asset: Pick<BuildAsset, "signerSha256"> | null
 function distributionStatus(release: BetaShareRelease, listing: ShareListing, now: Date) {
   const { project, buildAsset, accessPolicy: policy } = release;
   if (release.status !== "PUBLISHED" || release.deletedAt || project.deletedAt) return "inactive";
-  if (!buildAsset?.validatedAt || !policy || policy.requireInviteAcceptance || policy.testerGroupId ||
-    policy.allowPreviousReleases || policy.walletEntries.length) return "unavailable";
+  if (!buildAsset?.validatedAt || !policy || policy.testerGroupId || policy.walletEntries.length ||
+    (!listing.privateGrantsUntil && (policy.requireInviteAcceptance || policy.allowPreviousReleases))) return "unavailable";
   if (listing.mode === "PUBLIC" || project.approvedSignerSha256) {
     const signer = signerFingerprint(buildAsset);
     if (!project.androidPackageName || !signer ||

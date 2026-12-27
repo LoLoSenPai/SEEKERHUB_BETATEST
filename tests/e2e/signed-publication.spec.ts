@@ -208,6 +208,70 @@ test("a signed public upload shows the verified certificate to its owner but sta
         reviewNote: null, releaseId: release.id,
       });
     });
+
+    await test.step("Withdraw the listing and recover the legacy APK signer when reopening Public on mobile", async () => {
+      if (!release.betaListing || !release.buildAsset) throw new Error("Missing signed release fixture.");
+      const listing = { id: release.betaListing.id, releaseId: release.id };
+      const asset = release.buildAsset;
+      const uploads: string[] = [];
+      page.on("request", request => {
+        const { origin, pathname } = new URL(request.url());
+        if ((origin === storageOrigin && request.method() === "PUT") ||
+            (origin === baseUrl && pathname.startsWith("/api/uploads/releases") && request.method() === "POST")) {
+          uploads.push(pathname);
+        }
+      });
+      expect(page.viewportSize()?.width).toBe(390);
+      const changeVisibility = async (mode: "PRIVATE" | "PUBLIC") => {
+        await page.getByRole("button", { name: "Change visibility", exact: true }).click();
+        const form = page.getByRole("form", { name: "Change visibility" });
+        await form.getByRole("radio", { name: mode === "PRIVATE" ? "Private" : "Public", exact: true }).check();
+        if (mode === "PUBLIC") {
+          await form.getByLabel("Public publisher name").fill(publisherName);
+          await form.getByLabel("Category", { exact: true }).selectOption("TOOLS");
+          await form.getByLabel("Testing focus", { exact: true }).fill(testingFocus);
+        }
+        await form.getByRole("checkbox", { name: "I confirm this change" }).check();
+        const [response] = await Promise.all([
+          page.waitForResponse(r => r.url() === `${baseUrl}/api/releases/${release.id}/visibility` &&
+            r.request().method() === "POST", { timeout: 60_000 }),
+          form.getByRole("button", { name: "Save visibility" }).click(),
+        ]);
+        expect(response.status(), await response.text()).toBe(200);
+        expect(response.request().postDataJSON()).toMatchObject({ mode, consent: true });
+        expect(await response.json()).toMatchObject({ mode });
+      };
+
+      await changeVisibility("PRIVATE");
+      await expect(page.getByText("Pending admin review", { exact: true })).toHaveCount(0);
+      expect(await db.betaListing.findUniqueOrThrow({ where: listing })).toMatchObject({
+        withdrawnAt: expect.any(Date),
+      });
+
+      // Simulate an APK stored before certificate fingerprints were persisted.
+      await db.buildAsset.update({
+        where: { id: asset.id, releaseId: release.id, signerSha256 }, data: { signerSha256: null },
+      });
+      await page.reload();
+      await changeVisibility("PUBLIC");
+      await expect(page.getByText("Pending admin review", { exact: true })).toBeVisible();
+      await expect(page.getByText(`Verified: ${signerSha256}`, { exact: true })).toBeVisible();
+      await expect(page.locator('a[href*="/beta/"]')).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /Copy (beta|invite|release) link/ })).toHaveCount(0);
+
+      expect(await db.release.findMany({
+        where: { projectId: project.id }, include: { buildAsset: true, betaListing: true },
+      })).toMatchObject([{
+        id: release.id, status: "PUBLISHED", versionName: release.versionName, versionCode: release.versionCode,
+        buildAsset: { id: asset.id, bucket: asset.bucket, storageKey: asset.storageKey, uploadedAt: asset.uploadedAt,
+          sha256Checksum, signerSha256 },
+        betaListing: { releaseId: release.id, mode: "PUBLIC", withdrawnAt: null, review: "PENDING", reviewedAt: null,
+          publisherName, testingFocus, category: "TOOLS" },
+      }]);
+      expect(await db.betaListing.findUnique({ where: listing })).toBeNull();
+      expect(await db.releaseUploadSession.count({ where: { projectId: project.id } })).toBe(1);
+      expect(uploads).toEqual([]);
+    });
   } finally {
     try {
       const closed = await Promise.allSettled(contexts.map(context => context.close()));

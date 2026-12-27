@@ -342,6 +342,12 @@ model BetaListing {
   maxSeats      Int?
   closesAt      DateTime?
   closedAt      DateTime?
+  // Keep the listing and its reports when a release goes back to private.
+  withdrawnAt   DateTime?
+  // Only private places granted before opening can bypass enrollment.
+  privateGrantsUntil DateTime?
+  // Unlike an ordinary visibility change, a moderation hold pauses every participant.
+  reapprovalRequired Boolean @default(false)
   reviewedAt    DateTime?
   reviewNote    String?
   featured      Boolean      @default(false)

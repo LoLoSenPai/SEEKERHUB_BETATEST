@@ -3,11 +3,12 @@ import { withAccessTransaction } from "@/src/lib/access-transaction";
 import { prisma } from "@/src/lib/db";
 import { AppError } from "@/src/lib/errors";
 import { hashInviteToken } from "@/src/lib/invite";
+import { privateRelease } from "@/src/features/betas/policy";
 
 const linkRelations = {
   project: { select: { deletedAt: true, betaSuspendedAt: true } },
   testerGroup: { select: { projectId: true } },
-  release: { select: { projectId: true, deletedAt: true, status: true, betaListing: { select: { id: true } } } },
+  release: { select: { projectId: true, deletedAt: true, status: true, betaListing: { select: { withdrawnAt: true } } } },
 } as const;
 
 type Link = Prisma.InviteLinkGetPayload<{ include: typeof linkRelations }>;
@@ -24,7 +25,7 @@ async function allocate(
   existing: Claim | null,
   accepting: boolean,
 ) {
-  if (invite.project.deletedAt || invite.project.betaSuspendedAt || invite.release?.betaListing ||
+  if (invite.project.deletedAt || invite.project.betaSuspendedAt || (invite.release?.betaListing && !invite.release.betaListing.withdrawnAt) ||
     (invite.testerGroupId && invite.testerGroup?.projectId !== invite.projectId) ||
     (invite.releaseId && (invite.release?.projectId !== invite.projectId ||
       invite.release.deletedAt || invite.release.status !== "PUBLISHED"))) throw unavailable();
@@ -61,7 +62,7 @@ async function allocate(
   }
 
   const releases = await tx.release.findMany({
-    where: { projectId: invite.projectId, id: invite.releaseId ?? undefined, status: "PUBLISHED", deletedAt: null, betaListing: null },
+    where: { projectId: invite.projectId, id: invite.releaseId ?? undefined, status: "PUBLISHED", deletedAt: null, ...privateRelease },
     include: { accessPolicy: { include: { walletEntries: true } } },
   });
   if (accepting && !user.testerAccesses.length) {

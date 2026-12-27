@@ -75,8 +75,13 @@ export async function reviewBeta(id: string, userId: string, input: z.infer<type
       if (suspend ? project.betaSuspendedAt : (!project.betaSuspendedAt || listing.review !== "SUSPENDED")) throw stale;
       await tx.appProject.update({ where: { id: project.id }, data: { betaSuspendedAt: suspend ? now : null } });
       if (suspend) {
+        update.reapprovalRequired = listing.mode === "PUBLIC" && !listing.withdrawnAt;
         await tx.betaListing.updateMany({
-          where: { id: { not: id }, mode: "PUBLIC", review: "APPROVED", release: { projectId: project.id } },
+          where: { id: { not: id }, mode: "PUBLIC", withdrawnAt: null, release: { projectId: project.id } },
+          data: { reapprovalRequired: true },
+        });
+        await tx.betaListing.updateMany({
+          where: { id: { not: id }, mode: "PUBLIC", review: "APPROVED", withdrawnAt: null, release: { projectId: project.id } },
           data: { review: "PENDING", reviewNote: "Requires a fresh review after project suspension.", reviewedAt: null, featured: false },
         });
       }
@@ -86,12 +91,12 @@ export async function reviewBeta(id: string, userId: string, input: z.infer<type
       update.reviewedAt = now;
       update.featured = false;
     } else {
-      if (project.betaSuspendedAt || listing.mode !== "PUBLIC") throw stale;
+      if (project.betaSuspendedAt || listing.withdrawnAt || listing.mode !== "PUBLIC") throw stale;
       if (action === "approve" || action === "feature") {
         const live = await tx.release.findFirst({ where: { id: release.id, ...activeBetaRelease }, select: { id: true } });
         const closed = availability(listing, release._count.enrollments, now) !== "open";
         // Full or closed builds with testers may need re-approval after a hold.
-        if (!live || (closed && (action !== "approve" || !release._count.enrollments))) throw stale;
+        if (!live || (closed && (action !== "approve" || (!release._count.enrollments && !listing.reapprovalRequired)))) throw stale;
       }
       if (action === "feature" || action === "unfeature") {
         if (listing.review !== "APPROVED" || listing.featured === (action === "feature")) throw stale;
@@ -100,6 +105,7 @@ export async function reviewBeta(id: string, userId: string, input: z.infer<type
       } else {
         if (listing.review !== "PENDING" || (action !== "reject" && action !== "approve")) throw stale;
         if (action === "approve") {
+          update.reapprovalRequired = false;
           const identity = assertSigner(project, release.buildAsset?.signerSha256 ?? null);
           const pin = await tx.betaPackage.upsert({
             where: { packageName: identity.packageName }, create: identity, update: {},

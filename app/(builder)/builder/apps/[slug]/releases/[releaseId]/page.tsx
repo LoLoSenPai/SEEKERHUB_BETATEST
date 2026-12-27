@@ -14,8 +14,9 @@ import { formatBytes } from "@/src/lib/utils";
 import { PendingSubmitButton } from "@/src/components/ui/pending-submit-button";
 import { setReleaseArchivedAction, trashReleaseAction } from "@/src/features/releases/actions";
 import { ReleaseUploadForm } from "@/src/features/releases/release-upload-form";
-import { openBetasEnabled } from "@/src/features/betas/policy";
+import { openBetasEnabled, visibilityRevision } from "@/src/features/betas/policy";
 import { PublisherListing } from "@/src/features/betas/publisher-listing";
+import { ChangeVisibility } from "@/src/features/betas/change-visibility";
 import { appWideCounts, previousRelease, readInvitationDraft } from "@/src/features/releases/publication-context";
 import { copyPolicy } from "@/src/features/releases/release-wizard";
 import { prisma } from "@/src/lib/db";
@@ -63,7 +64,8 @@ export default async function BuilderReleaseDetailPage({
       <form action={trashReleaseAction} className="mt-5"><input type="hidden" name="releaseId" value={release.id} /><input type="hidden" name="projectSlug" value={slug} /><PendingSubmitButton variant="ghost" idleLabel="Move draft to trash" pendingLabel="Moving draft..." /></form>
     </DashboardFrame>;
   }
-  const { analytics } = release;
+  const { analytics, accessPolicy, previousListing } = release;
+  const revision = visibilityRevision(release);
   const uniqueTesters = await getReleaseTesterCount(release);
   const signer = betaListing ? signerFingerprint(release.buildAsset) : null;
 
@@ -82,6 +84,19 @@ export default async function BuilderReleaseDetailPage({
         inviteCount={release.project.inviteLinks.length}
         downloadCount={release.downloadEvents.length}
       />
+      {betaListing?.reapprovalRequired && !project.betaSuspendedAt &&
+        <p className="mb-4 text-sm" role="status">Visibility changes and downloads are paused until a fresh admin approval.</p>}
+      {openBetasEnabled() && release.status === "PUBLISHED" && !project.betaSuspendedAt && !betaListing?.reapprovalRequired && accessPolicy &&
+        <div className="mb-4 flex flex-wrap items-center gap-3 has-[form]:block">
+          <span className="text-sm font-bold has-[+form]:hidden">Visibility: {betaListing ? betaListing.mode === "PUBLIC" ? "Public" : "Unlisted" : "Private"}</span>
+          <ChangeVisibility key={revision} releaseId={release.id} revision={revision} current={betaListing?.mode ?? "PRIVATE"}
+            publisherName={previousListing?.publisherName ?? project.publisherName ?? ""}
+            category={previousListing?.category ?? "OTHER"} testingFocus={previousListing?.testingFocus ?? ""}
+            maxSeats={previousListing?.maxSeats ?? null} closesAt={previousListing?.closesAt?.toISOString() ?? null}
+            enrolled={release._count.enrollments} requiresWallet={accessPolicy.requireLinkedWallet}
+            requiresSgt={accessPolicy.requireVerifiedSeeker} needsSigner={!release.buildAsset?.signerSha256}
+            restricted={Boolean(accessPolicy.testerGroupId || accessPolicy.walletEntries.length)} />
+        </div>}
       <div className="mb-6">
         {betaListing ? <PublisherListing release={release} /> : release.status === "PUBLISHED" ?
           <ReleaseSharing sharing={releaseSharing(release, project.inviteLinks, query.invite)} href={`/builder/apps/${slug}/invites?releaseId=${release.id}`}
@@ -156,9 +171,9 @@ export default async function BuilderReleaseDetailPage({
             <CardDescription>Who opened this version, requested a download, and shared feedback.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3 text-sm text-foreground">
-            {betaListing ? <div>Enrolled testers: {uniqueTesters}</div> : <>
+            {(betaListing || release._count.enrollments > 0) && <div>Enrolled testers: {release._count.enrollments}</div>}
+            {(!betaListing || betaListing.privateGrantsUntil) && <>
               <div>Unique testers: {uniqueTesters}</div>
-              {release._count.enrollments > 0 && <div>Personal retests accepted: {release._count.enrollments}</div>}
               <div>Links for this version: {release.inviteLinks.length}</div>
               <div>Invite claims: {analytics.claims}</div>
               <div>Waiting for access: {analytics.pendingClaims}</div>

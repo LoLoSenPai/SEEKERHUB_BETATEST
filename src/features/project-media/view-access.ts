@@ -21,7 +21,7 @@ async function testerCanViewMedia(userId: string, projectId: string, mediaId: st
   let cursor: string | undefined;
   for (;;) {
     const releases = await prisma.release.findMany({
-      where: { projectId, ...testerReleaseScope() },
+      where: { projectId, ...testerReleaseScope(userId) },
       include: {
         betaListing: { select: { ...betaAccessSelect, mediaIds: true } },
         accessPolicy: { include: { walletEntries: true } },
@@ -30,7 +30,8 @@ async function testerCanViewMedia(userId: string, projectId: string, mediaId: st
       take: 100, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
     for (const release of releases) {
-      if (release.betaListing && !release.betaListing.mediaIds.includes(mediaId)) continue;
+      if (release.betaListing && !release.betaListing.withdrawnAt && release.betaListing.review === "APPROVED" &&
+        !release.betaListing.mediaIds.includes(mediaId)) continue;
       if (release.accessPolicy && evaluateReleaseAccess({
         policy: release.accessPolicy, testerMemberships: user.testerMemberships, inviteClaims: user.inviteClaims,
         wallets: user.wallets, deviceProfile: user.deviceProfiles[0] ?? null,

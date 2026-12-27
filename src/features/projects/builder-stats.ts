@@ -29,13 +29,12 @@ function identities(accounts: bigint, guests: bigint) {
   return { accounts: count(accounts), guests: count(guests), total: count(accounts + guests) };
 }
 
-// BetaEnrollment is unique per (releaseId, userId). Only private builds with
-// both grants and personal retests need another query to resolve the overlap.
+// Count overlaps once when a build has both invitations and enrollments.
 export async function getReleaseTesterCount(release: {
-  id: string; projectId: string; publishedAt: Date; betaListing: { id: string } | null;
+  id: string; projectId: string; publishedAt: Date; betaListing: { id: string; privateGrantsUntil?: Date | null } | null;
   _count: { enrollments: number }; analytics: { uniqueTesters: number };
 }) {
-  if (release.betaListing || !release.analytics.uniqueTesters) return release._count.enrollments;
+  if ((release.betaListing && !release.betaListing.privateGrantsUntil) || !release.analytics.uniqueTesters) return release._count.enrollments;
   if (!release._count.enrollments) return release.analytics.uniqueTesters;
   return prisma.user.count({
     where: { OR: [

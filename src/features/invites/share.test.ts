@@ -45,7 +45,8 @@ describe("shareable links", () => {
 });
 
 describe("publisher beta sharing", () => {
-  const listing = { id: "listing", mode: "UNLISTED", review: "APPROVED", maxSeats: 2, closedAt: null, closesAt: null } as const;
+  const listing = { id: "listing", mode: "UNLISTED", review: "APPROVED", maxSeats: 2, closedAt: null, closesAt: null,
+    withdrawnAt: null, privateGrantsUntil: null } as const;
   const project = { betaSuspendedAt: null, deletedAt: null, approvedSignerSha256: null, androidPackageName: "app.example" };
   const accessPolicy = { requireInviteAcceptance: false, testerGroupId: null, allowPreviousReleases: false, walletEntries: [] };
   const buildAsset = { validatedAt: now, signerSha256: null };

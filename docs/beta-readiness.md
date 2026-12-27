@@ -1,5 +1,12 @@
 # Beta readiness checkpoint
 
+## Change visibility (2026-12-27)
+
+- Apply `20261227040000_release_visibility` and `20261227050000_beta_reapproval` after the nine migrations below. No release is submitted to Explore by these additive migrations. A project suspension overrides prior access: affected public versions need new admin approval before participants can return or publishers can change visibility. Keep this schema and a visibility-aware build if pausing distribution.
+- From a published release, choose **Change visibility**. Private uses invitations, Unlisted creates a shareable link, and Public submits the current app profile and images to `/admin/betas`. Each move to Public requires fresh approval. Never share an old beta URL after changing modes.
+- Private links for this version pause while it has a listing. Testers with previously granted places and enrolled participants keep access through My betas, subject to revocation, wallet and SGT checks. Later app-wide claims cannot replace an enrollment. Returning to Private restores eligible private links and removes the listing without deleting reports, feedback, or the APK. Archive the version to stop access.
+- Remove any group or wallet allowlist explicitly before opening a private release. If a necessary signer fingerprint is missing, the server verifies the stored APK against the release metadata and existing package pin before committing. A failure leaves distribution unchanged.
+
 ## Open betas and feedback (2026-12-27, local only)
 
 - Review evidence: lint, typecheck, 806 unit tests, 107 integration tests, 30 Chromium scenarios, production build and packaged APK worker checks. The local Android SDK signed a disposable APK for the full upload path. The local PostgreSQL database has nine migrations and no Prisma drift. Migration rehearsal preserved legacy replies and created no open listings or enrollments. The private-only flag was also checked in a running local build. The gallery is in ignored `output/open-betas-review-20261227/index.html`.

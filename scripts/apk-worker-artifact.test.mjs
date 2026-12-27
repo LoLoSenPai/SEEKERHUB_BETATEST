@@ -11,7 +11,12 @@ const execute = promisify(execFile);
 
 // Run AFTER next build: node --test scripts/apk-worker-artifact.test.mjs
 // APK_ARTIFACT_PROJECT_DIR can select a separately built copy without touching a running server.
-test("real finalize NFT deploys both native and compiled APK workers without checkout modules", { timeout: 60_000 }, async () => {
+for (const route of ["uploads/releases/[sessionId]/finalize", "releases/[releaseId]/visibility"]) {
+  test(`real ${route} NFT deploys both native and compiled APK workers without checkout modules`,
+    { timeout: 60_000 }, () => verifyWorkerArtifact(route));
+}
+
+async function verifyWorkerArtifact(route) {
   const project = resolve(process.env.APK_ARTIFACT_PROJECT_DIR || process.cwd());
   const manifest = JSON.parse(await readFile(join(project, ".next/required-server-files.json"), "utf8"));
   const root = resolve(manifest.config.outputFileTracingRoot || project);
@@ -20,9 +25,10 @@ test("real finalize NFT deploys both native and compiled APK workers without che
     assert(!isAbsolute(result) && result !== ".." && !result.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`), `Trace path escapes root: ${path}`);
     return result;
   };
-  const tracePath = join(project, ".next/server/app/api/uploads/releases/[sessionId]/finalize/route.js.nft.json");
+  const tracePath = join(project, ".next/server/app/api", route, "route.js.nft.json");
   const trace = JSON.parse(await readFile(tracePath, "utf8"));
   const sourcePaths = trace.files.map((path) => resolve(dirname(tracePath), path));
+  assert(sourcePaths.includes(join(project, "src/lib/apk-manifest-worker.cjs")), "Real build NFT is missing the native APK worker");
   assert(sourcePaths.includes(join(project, "src/lib/apk-signer.mjs")), "Real build NFT is missing the native APK signer");
   assert(sourcePaths.some((path) => path.replaceAll("\\", "/").endsWith("/adbkit-apkreader/lib/apkreader/parser/manifest.js")), "Real build NFT is missing native APK parser dependencies");
   const artifact = await mkdtemp(join(tmpdir(), "apk-real-next-artifact-"));
@@ -72,4 +78,4 @@ test("real finalize NFT deploys both native and compiled APK workers without che
   } finally {
     await rm(artifact, { recursive: true, force: true });
   }
-});
+}

@@ -54,7 +54,8 @@ describe("server-authorized combined challenge", () => {
       tokenHash: `hash:${token}`, revokedAt: null, project: { deletedAt: null, betaSuspendedAt: null }, OR: expect.any(Array),
     }) }));
     expect(mocks.release).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
-      projectId: "project-id", betaListing: null, accessPolicy: { requireVerifiedSeeker: true },
+      projectId: "project-id", OR: [{ betaListing: null }, { betaListing: { withdrawnAt: { not: null } } }],
+      accessPolicy: { requireVerifiedSeeker: true },
     }) }));
   });
 

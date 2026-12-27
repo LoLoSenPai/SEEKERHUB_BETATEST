@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/src/lib/db";
-import { testerReleaseScope } from "@/src/features/betas/policy";
+import { privateRelease, testerReleaseScope } from "@/src/features/betas/policy";
+import { getTesterRelease } from "@/src/features/projects/queries";
 import { AppError } from "@/src/lib/errors";
 import { hashInviteToken } from "@/src/lib/invite";
 import { walletChallengeSchema } from "@/src/lib/validation";
@@ -21,7 +22,7 @@ export const contextualWalletChallengeSchema = walletChallengeSchema.extend({
   }
 });
 
-export async function resolveWalletSgtContext(context: WalletSgtContext) {
+export async function resolveWalletSgtContext(context: WalletSgtContext, userId?: string) {
   const denied = () => new AppError("This invitation or release does not require an SGT check.", 400, "SGT_CONTEXT_NOT_REQUIRED");
   if ("releaseId" in context) {
     const release = await prisma.release.findFirst({
@@ -29,8 +30,12 @@ export async function resolveWalletSgtContext(context: WalletSgtContext) {
         accessPolicy: { requireVerifiedSeeker: true } },
       select: { id: true },
     });
-    if (!release) throw denied();
-    return `release:${release.id}`;
+    if (release) return `release:${release.id}`;
+    // During review a previous tester can still refresh an expired SGT. Do not
+    // authorize a challenge for strangers based on a client-supplied address.
+    const prior = userId && await getTesterRelease(context.releaseId, userId);
+    if (!prior || !prior.decision.canViewMetadata || !prior.release.accessPolicy?.requireVerifiedSeeker) throw denied();
+    return `release:${prior.release.id}`;
   }
 
   const invite = await prisma.inviteLink.findFirst({
@@ -41,7 +46,7 @@ export async function resolveWalletSgtContext(context: WalletSgtContext) {
   if (!invite) throw denied();
   // A project-wide invite can cover mixed policies; require at least one published SGT-gated build.
   const release = await prisma.release.findFirst({
-    where: { projectId: invite.projectId, id: invite.releaseId ?? undefined, status: "PUBLISHED", deletedAt: null, betaListing: null,
+    where: { projectId: invite.projectId, id: invite.releaseId ?? undefined, status: "PUBLISHED", deletedAt: null, ...privateRelease,
       accessPolicy: { requireVerifiedSeeker: true } },
     select: { id: true },
   });

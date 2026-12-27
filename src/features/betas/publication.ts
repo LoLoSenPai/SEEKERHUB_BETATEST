@@ -20,7 +20,7 @@ export function assertSigner(project: Pick<AppProject, "androidPackageName" | "a
   return { packageName: project.androidPackageName, signerSha256: signer };
 }
 
-async function snapshot(tx: Prisma.TransactionClient, project: AppProject) {
+export async function snapshot(tx: Prisma.TransactionClient, project: AppProject) {
   const media = await tx.projectMedia.findMany({
     where: { projectId: project.id, status: "READY", deletedAt: null },
     orderBy: [{ position: "asc" }, { id: "asc" }],
@@ -70,7 +70,7 @@ export async function manageBeta(id: string, userId: string, input: z.infer<type
   requireOpenBetas();
   return withAccessTransaction(async tx => {
     const listing = await tx.betaListing.findFirst({
-      where: { id, release: {
+      where: { id, withdrawnAt: null, release: {
         status: "PUBLISHED", deletedAt: null, project: { ownerId: userId, deletedAt: null, betaSuspendedAt: null },
       } },
       include: { release: { include: { project: true, buildAsset: { select: { signerSha256: true } } } } },

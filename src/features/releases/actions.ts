@@ -8,6 +8,7 @@ import { prisma } from "@/src/lib/db";
 import { reconcilePendingInviteGrants } from "@/src/lib/invite-access";
 import { requireBuilderSession } from "@/src/lib/session";
 import { accessPolicyInputSchema } from "@/src/lib/validation";
+import { privateRelease } from "@/src/features/betas/policy";
 
 function bool(formData: FormData, name: string) {
   return formData.get(name) === "on";
@@ -57,7 +58,7 @@ async function saveReleasePolicy(formData: FormData) {
 
   const release = await prisma.$transaction(async (tx) => {
     const release = await tx.release.findFirst({
-      where: { id: releaseId, deletedAt: null, betaListing: null, project: { ownerId: session.user.id, deletedAt: null } },
+      where: { id: releaseId, deletedAt: null, ...privateRelease, project: { ownerId: session.user.id, deletedAt: null } },
       include: { project: true, accessPolicy: { include: { walletEntries: true } } },
     });
     if (!release) throw new PolicyFormError("Release not found.");

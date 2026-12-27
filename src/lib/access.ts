@@ -47,7 +47,7 @@ type EvaluateReleaseAccessInput = {
   releasePublishedAt?: Date;
   testerAccessRevoked?: boolean;
   personalRetest?: boolean;
-  openBeta?: "unavailable" | "join" | "joined";
+  openBeta?: "unavailable" | "join" | "joined" | { gate: "join" | "unavailable"; privateGrantsUntil: Date };
   now?: Date;
 };
 
@@ -65,18 +65,6 @@ export function evaluateReleaseAccess(input: EvaluateReleaseAccessInput): Access
       canDownload: false,
       canSubmitFeedback: false,
       reasons: [{ code: "TESTER_REVOKED", message: "Your tester access to this project was revoked.", blocking: true }],
-    };
-  }
-
-  // An app-wide grant or an old retest must never replace a beta enrollment.
-  if (input.openBeta && input.openBeta !== "joined") {
-    const join = input.openBeta === "join";
-    return {
-      canViewMetadata: false, canDownload: false, canSubmitFeedback: false,
-      reasons: [{
-        code: join ? "BETA_JOIN_REQUIRED" : "BETA_UNAVAILABLE",
-        message: join ? "Join this beta before opening the build." : "This beta is unavailable.", blocking: true,
-      }],
     };
   }
 
@@ -103,9 +91,24 @@ export function evaluateReleaseAccess(input: EvaluateReleaseAccessInput): Access
       );
     },
   );
-  // An accepted retest replaces the invitation for this exact release only.
-  const hasClaim = input.personalRetest || matchingClaims.length > 0;
-  const hasGrantedClaim = input.personalRetest || matchingClaims.some((claim) => Boolean(claim.grantedAt));
+  // A conversion preserves prior places, not pending claims or future app-wide grants.
+  const beta = input.openBeta;
+  const priorPlace = typeof beta === "object" && (input.personalRetest ||
+    matchingClaims.some(claim => claim.grantedAt && claim.grantedAt <= beta.privateGrantsUntil));
+  if (beta && beta !== "joined" && !priorPlace) {
+    const join = (typeof beta === "object" ? beta.gate : beta) === "join";
+    return {
+      canViewMetadata: false, canDownload: false, canSubmitFeedback: false,
+      reasons: [{
+        code: join ? "BETA_JOIN_REQUIRED" : "BETA_UNAVAILABLE",
+        message: join ? "Join this beta before opening the build." : "This beta is unavailable.", blocking: true,
+      }],
+    };
+  }
+  // A retest or enrollment replaces the invitation for this exact release only.
+  const accepted = input.personalRetest || beta === "joined";
+  const hasClaim = accepted || matchingClaims.length > 0;
+  const hasGrantedClaim = accepted || matchingClaims.some((claim) => Boolean(claim.grantedAt));
 
   if (policy.requireInviteAcceptance && !hasClaim) {
     reasons.push({ code: "INVITE_REQUIRED", message: "Accept an invitation to access this release.", blocking: true });

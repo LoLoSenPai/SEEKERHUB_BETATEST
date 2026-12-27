@@ -153,7 +153,7 @@ it("allows restoration only from the suspended listing, including when archived"
 it("shows rejected submissions and the builder note without approval controls", async () => {
   mocks.listings.mockResolvedValue([{ ...listing(), review: "REJECTED", reviewNote: "Update the description." }]);
   const html = await page("rejected");
-  expect(mocks.listings.mock.calls[0][0].where).toEqual({ review: "REJECTED" });
+  expect(mocks.listings.mock.calls[0][0].where).toEqual({ review: "REJECTED", withdrawnAt: null });
   expect(html).toContain("Update the description.");
   expect(html).not.toMatch(/>Approve<|>Reject<|>Feature<|Restore project/);
 });

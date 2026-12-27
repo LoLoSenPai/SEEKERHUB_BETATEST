@@ -86,7 +86,7 @@ describe("owner analytics query contracts", () => {
     mocks.projects.mockResolvedValue(projects);
     mocks.stats.mockResolvedValue([statsRow]);
     const result = await getBuilderDashboard(ownerId);
-    expect(result.projects).toBe(projects);
+    expect(result.projects).toStrictEqual(projects);
     expect(result.stats).toEqual({
       projectCount: 1, releaseCount: 2, retainedProjectCount: 2, retainedReleaseCount: 3,
       ...summarizeClaims(claims), uniqueViews: 3, viewers: summarizeIdentities(events),

@@ -29,9 +29,9 @@ function der(tag: number, ...parts: Buffer[]) {
   return concat(Buffer.from([tag, ...size]), body);
 }
 
-function identity(rsa: boolean, commonName = "Test") {
+function identity(rsa: boolean, commonName = "Test", modulusLength = 2048) {
   const { privateKey, publicKey } = rsa
-    ? generateKeyPairSync("rsa", { modulusLength: 2048 })
+    ? generateKeyPairSync("rsa", { modulusLength })
     : generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   const spki = publicKey.export({ format: "der", type: "spki" });
   const algorithm = Buffer.from(rsa ? "300d06092a864886f70d01010b0500" : "300a06082a8648ce3d040302", "hex");
@@ -129,6 +129,14 @@ async function inspect(bytes: Buffer) {
 }
 
 describe("readApkSigner", () => {
+  it("verifies RSA-3072 on v2 and v3 and still rejects mismatched content", async () => {
+    const key = identity(true, "Release", 3072);
+    const bytes = apk([{ id: V2, key, attributes: requiresV3 }, { id: V3, key }]);
+    await expect(inspect(bytes)).resolves.toBe(key.fingerprint);
+    bytes[30] ^= 1;
+    await expect(inspect(bytes)).resolves.toBeNull();
+  }, 20_000);
+
   it("recognizes the Android Debug subject only on a verified signing certificate", async () => {
     const key = identity(true, "Android Debug");
     const dir = await mkdtemp(join(tmpdir(), "seekerhub-signing-hint-"));

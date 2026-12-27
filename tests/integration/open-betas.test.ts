@@ -13,6 +13,8 @@ import { exploreFilters } from "@/src/features/betas/catalog";
 import { reviewBeta, reviewInput, restoreAfterPurge } from "@/src/features/betas/moderation";
 import { getAccessibleReleasesForUser, getReleaseForOwner, getTesterRelease } from "@/src/features/projects/queries";
 import { publishRelease } from "@/src/features/releases/publish";
+import { verifyDraftApk } from "@/src/features/releases/verify-draft";
+import * as storedApk from "@/src/features/betas/stored-apk";
 import { publishReleaseInputSchema } from "@/src/features/releases/publish-input";
 import { prisma } from "@/src/lib/db";
 
@@ -88,6 +90,35 @@ integration("open beta lifecycle", () => {
       await expect(publishRelease(owner, build.id, input())).rejects.toMatchObject({ code: "BETAS_DISABLED" });
     } finally { vi.stubEnv("PUBLIC_BETAS_ENABLED", "true"); }
     expect(await prisma.release.findUnique({ where: { id: build.id }, include: { betaListing: true } })).toMatchObject({ status: "DRAFT", betaListing: null });
+  });
+
+  it("restricts verification to owned drafts and refuses stale results", async () => {
+    const build = await draft(projectId, null);
+    const inspect = vi.spyOn(storedApk, "verifyStoredApk").mockImplementation(async () => {
+      await prisma.buildAsset.update({ where: { releaseId: build.id }, data: { sha256Checksum: "e".repeat(64) } });
+      return { signerSha256: signer, androidDebugCertificate: false };
+    });
+    try {
+      await expect(verifyDraftApk(admin, build.id)).rejects.toMatchObject({ code: "DRAFT_NOT_FOUND" });
+      expect(inspect).not.toHaveBeenCalled();
+      await expect(verifyDraftApk(owner, build.id)).rejects.toMatchObject({ code: "DRAFT_CHANGED" });
+      expect(await prisma.buildAsset.findUniqueOrThrow({ where: { releaseId: build.id } }))
+        .toMatchObject({ signerSha256: null, androidDebugCertificate: null });
+      expect(await prisma.auditLog.count({ where: { targetId: build.id, action: "release.certificate_verified" } })).toBe(0);
+    } finally { inspect.mockRestore(); }
+  });
+
+  it("records a rechecked debug certificate once without allowing Explore or changing a published build", async () => {
+    const build = await draft(projectId, null);
+    const inspect = vi.spyOn(storedApk, "verifyStoredApk").mockResolvedValue({ signerSha256: signer, androidDebugCertificate: true });
+    try {
+      await expect(verifyDraftApk(owner, build.id)).resolves.toMatchObject({ androidDebugCertificate: true });
+      await expect(verifyDraftApk(owner, build.id)).resolves.toMatchObject({ androidDebugCertificate: true });
+      await expect(publishRelease(owner, build.id, input("PUBLIC"))).rejects.toMatchObject({ code: "APK_DEBUG_CERTIFICATE" });
+      await publishRelease(owner, build.id, input("UNLISTED"));
+      await expect(verifyDraftApk(owner, build.id)).rejects.toMatchObject({ code: "DRAFT_NOT_FOUND" });
+      expect(inspect).toHaveBeenCalledTimes(1);
+    } finally { inspect.mockRestore(); }
   });
 
   it("does not grant beta access from an app-wide invitation or a page view", async () => {

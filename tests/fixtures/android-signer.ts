@@ -44,7 +44,7 @@ export const hasAndroidSigner = Boolean(tools);
 type SignFixture = (v3: boolean) => { name: string; path: string; signerSha256: string };
 
 // Only the generated APK is needed by callers. Its path is valid inside the callback.
-export async function withAndroidSigner<T>(runTest: (sign: SignFixture) => Promise<T>): Promise<T> {
+export async function withAndroidSigner<T>(runTest: (sign: SignFixture) => Promise<T>, bits: 2048 | 3072 = 2048): Promise<T> {
   if (!tools) throw new Error("Android SDK and JDK required");
   const dir = await mkdtemp(join(tmpdir(), "seekerhub-apksigner-"));
   try {
@@ -71,7 +71,7 @@ export async function withAndroidSigner<T>(runTest: (sign: SignFixture) => Promi
     const password = randomBytes(24).toString("hex") + "\n";
     run(tools.keytool, [
       "-J-XX:-UsePerfData", "-genkeypair", "-keystore", "fixture.p12", "-storetype", "PKCS12",
-      "-alias", "fixture", "-keyalg", "RSA", "-keysize", "2048", "-validity", "1", "-dname", "CN=Fixture",
+      "-alias", "fixture", "-keyalg", "RSA", "-keysize", String(bits), "-validity", "1", "-dname", "CN=Fixture",
     ], password.repeat(2));
     const jar = ["-XX:-UsePerfData", "-jar", tools.signer];
     return await runTest((v3) => {

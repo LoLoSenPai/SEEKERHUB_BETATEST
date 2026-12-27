@@ -51,6 +51,8 @@ async function Draft({ release }: { release: OwnerBuild }) {
             packageName={release.project.androidPackageName} previous={previous} counts={counts}
             groups={release.project.testerGroups.map(({ id, name }) => ({ id, name }))}
             draft={{ id: release.id, version: release.versionName, policy, invitation: saved?.invitation,
+              certificate: release.buildAsset?.androidDebugCertificate ? "debug"
+                : release.buildAsset?.signerSha256 && release.buildAsset.androidDebugCertificate === false ? "verified" : "unknown",
               notes: !saved && release.changelog === "Draft release" ? "" : release.changelog }} />
         </CardContent>
       </Card>

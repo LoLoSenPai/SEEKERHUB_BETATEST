@@ -18,6 +18,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/uploads/releases/*/finalize": apkWorkerFiles,
     "/api/releases/*/visibility": apkWorkerFiles,
+    "/api/releases/*/verify": apkWorkerFiles,
   },
   async headers() {
     return [

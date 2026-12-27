@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { DeleteObjectCommand } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type BrowserContext } from "@playwright/test";
@@ -32,6 +32,86 @@ async function removeUploads(db: PrismaClient, projectId: string, ownerId: strin
     where: { storageKey: { in: keys }, resourceId: { in: sessions.map(s => s.id) } },
   });
 }
+
+test("a saved RSA-3072 draft can be verified without reuploading or submitting it", async ({ browser }, testInfo) => {
+  test.setTimeout(120_000);
+  const { databaseUrl, baseUrl, bucket, storageOrigin } = reviewEnvironment();
+  const { body, signer } = await withAndroidSigner(async sign => {
+    const signed = sign(true);
+    return { body: await readFile(signed.path), signer: signed.signerSha256 };
+  }, 3072);
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
+  const contexts: BrowserContext[] = [];
+  const errors: string[] = [];
+  const storage = reviewStorage();
+  const slug = "recheck-" + randomUUID();
+  const email = slug + "@example.test";
+  const password = "Review-" + randomUUID();
+  const key = slug + "/release.apk";
+  let ownerId: string | undefined;
+  try {
+    const owner = await db.user.create({ data: {
+      name: "Draft builder", email, emailVerified: true, builderProfile: { create: {} },
+    } });
+    ownerId = owner.id;
+    await db.account.create({ data: {
+      userId: owner.id, accountId: owner.id, providerId: "credential", password: await hashPassword(password),
+    } });
+    const invitationDraft = { scope: "release", testerGroupId: null, maxUses: null, expiresAt: null, beta: {
+      mode: "PUBLIC", category: "GAMES", publisherName: "Game studio", testingFocus: "Check the menus.",
+    } };
+    const draft = await db.release.create({ data: {
+      status: "DRAFT", versionCode: 1, versionName: "1", changelog: "Check menus", invitationDraft,
+      createdBy: { connect: { id: owner.id } },
+      project: { create: { slug, name: "Test game", ownerId: owner.id, androidPackageName: "invalid.example.signerfixture" } },
+      accessPolicy: { create: { requireInviteAcceptance: false } },
+      buildAsset: { create: {
+        storageKey: key, bucket, originalFileName: "game.apk", fileSizeBytes: body.length, validatedAt: new Date(),
+        contentType: "application/vnd.android.package-archive", hasApkSignature: true,
+        sha256Checksum: createHash("sha256").update(body).digest("hex"),
+      } },
+    } });
+    await storage.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body }));
+    const page = await reviewPage(browser, contexts, errors);
+    const path = `/builder/apps/${slug}/releases/${draft.id}`;
+    const verify = `${baseUrl}/api/releases/${draft.id}/verify`;
+    expect((await page.request.post(verify)).status()).toBe(401);
+    await page.goto(`${baseUrl}/sign-in?method=password&returnTo=${encodeURIComponent(path)}`);
+    await page.getByLabel("Email", { exact: true }).fill(email);
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await expect(page).toHaveURL(baseUrl + path);
+    const writes: string[] = [];
+    page.on("request", r => {
+      const url = new URL(r.url());
+      if (url.origin === storageOrigin || (r.method() === "POST" && /^\/api\/(releases|uploads)\//.test(url.pathname))) writes.push(url.pathname);
+    });
+    const response = page.waitForResponse(verify);
+    await page.getByRole("button", { name: "Verify saved APK" }).click();
+    expect(await (await response).json()).toEqual({ androidDebugCertificate: false });
+    await expect(page.getByText("APK signature verified", { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("APK signature verified", { exact: true })).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("verified-draft.png"), fullPage: true });
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page.getByLabel("Category", { exact: true })).toHaveValue("GAMES");
+    await page.getByRole("button", { name: "Review beta", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Submit for admin review" })).toBeDisabled();
+    expect(writes).toEqual([new URL(verify).pathname]);
+    expect(await db.release.findUniqueOrThrow({ where: { id: draft.id }, include: { buildAsset: true, betaListing: true } }))
+      .toMatchObject({ status: "DRAFT", invitationDraft, betaListing: null, buildAsset: { signerSha256: signer, androidDebugCertificate: false } });
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.allSettled(contexts.map(c => c.close()));
+    try {
+      await storage.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+      if (ownerId) {
+        await db.auditLog.deleteMany({ where: { actorUserId: ownerId } });
+        await db.user.deleteMany({ where: { id: ownerId, email } });
+      }
+    } finally { storage.destroy(); await db.$disconnect(); }
+  }
+});
 
 test("a signed public upload shows the verified certificate to its owner but stays closed pending review", async ({
   browser, browserName,

@@ -13,7 +13,7 @@ export function requireOpenBetas() {
 
 export function assertPublicCertificate(debug: boolean | null | undefined) {
   if (debug == null) throw new AppError(
-    "This signing certificate still needs verification. Upload a release-signed APK or publish privately and use Change visibility to recheck it.",
+    "This signing certificate still needs verification. Open the saved draft and choose Verify saved APK. No new upload is needed.",
     409, "SIGNER_REQUIRED",
   );
   if (debug) throw new AppError(

@@ -11,7 +11,7 @@ const execute = promisify(execFile);
 
 // Run AFTER next build: node --test scripts/apk-worker-artifact.test.mjs
 // APK_ARTIFACT_PROJECT_DIR can select a separately built copy without touching a running server.
-for (const route of ["uploads/releases/[sessionId]/finalize", "releases/[releaseId]/visibility"]) {
+for (const route of ["uploads/releases/[sessionId]/finalize", "releases/[releaseId]/visibility", "releases/[releaseId]/verify"]) {
   test(`real ${route} NFT deploys both native and compiled APK workers without checkout modules`,
     { timeout: 60_000 }, () => verifyWorkerArtifact(route));
 }

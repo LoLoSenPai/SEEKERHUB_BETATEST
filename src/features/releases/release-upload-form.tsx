@@ -26,6 +26,7 @@ const headings = ["Choose your build", "Guide your testers", "Choose who can tes
 
 type SavedDraft = {
   id: string; version: string; notes: string; policy?: Policy; invitation?: PublishReleaseInput["invitation"];
+  certificate?: "unknown" | "verified" | "debug";
 };
 
 export function ReleaseUploadForm({ projectId, projectSlug, projectName, packageName, previous, counts, groups, limits, draft,
@@ -61,7 +62,9 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
   const [emptyConfirmed, setEmptyConfirmed] = useState(false);
   const draftInFlight = useRef(false);
   const [error, setError] = useState("");
-  const [stage, setStage] = useState<Stage | null>(null);
+  const [stage, setStage] = useState<Stage | "verifying" | null>(null);
+  const [checked, setChecked] = useState<"verified" | "debug" | null>(null);
+  const certificate = checked ?? draft?.certificate;
   const [progress, setProgress] = useState(0);
   const [retry, setRetry] = useState<"validation" | "publication" | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
@@ -72,12 +75,13 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
   const reviewedBeta = review?.invitation.beta;
   const submittingForReview = reviewedBeta?.mode === "PUBLIC";
   const matching = review?.invitation.scope === "existing" ? existingTesters(counts, review.accessPolicy.testerGroupId) : null;
-  const awaitingConfirmation = (needsConsent && !confirmed) || (matching === 0 && !emptyConfirmed) || (reviewedBeta && !openBetasEnabled);
+  const awaitingConfirmation = (needsConsent && !confirmed) || (matching === 0 && !emptyConfirmed) || (reviewedBeta && !openBetasEnabled)
+    || (draft && submittingForReview && certificate !== "verified");
   const publishLabel = submittingForReview ? (draft ? "Submit for admin review" : "Upload and submit for review")
     : reviewedBeta ? (draft ? "Publish unlisted beta" : "Upload and publish unlisted")
     : !draft ? "Upload and publish" : matching !== null ? "Publish without a new link"
     : review?.accessPolicy.requireInviteAcceptance ? "Publish and create link" : "Publish for allowed wallets";
-  const actionLabel = busy ? (submittingForReview ? "Submitting..." : "Publishing...")
+  const actionLabel = stage === "verifying" ? "Verifying..." : busy ? (submittingForReview ? "Submitting..." : "Publishing...")
     : retry === "publication" ? (submittingForReview ? "Retry submission" : "Retry publication")
     : retry === "validation" ? "Retry APK validation" : publishLabel;
 
@@ -121,6 +125,27 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
       field.focus();
       field.setSelectionRange(updated.length, updated.length);
       field.scrollTop = field.scrollHeight;
+    }
+  }
+
+  async function verifySavedApk() {
+    if (!draft || busy || draftInFlight.current) return;
+    draftInFlight.current = true;
+    setError("");
+    setStage("verifying");
+    try {
+      const response = await fetch(`/api/releases/${draft.id}/verify`, { method: "POST" });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || typeof data?.androidDebugCertificate !== "boolean") {
+        throw new Error(data?.error ?? "Verification failed. Your draft is saved. Try again later.");
+      }
+      setChecked(data.androidDebugCertificate ? "debug" : "verified");
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not verify the saved APK.");
+    } finally {
+      draftInFlight.current = false;
+      setStage(null);
     }
   }
 
@@ -191,6 +216,18 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
       <h2 ref={heading} tabIndex={-1} className="mb-4 text-xl font-semibold tracking-tight focus:outline-none">
         {submittingForReview ? "Review before submitting" : headings[step]}
       </h2>
+      {draft && beta?.mode === "PUBLIC" && <div className="mb-4 text-sm leading-6" aria-live="polite">
+        {certificate === "verified" ? <p className="flex items-center gap-2 font-semibold text-success">
+          <Check className="size-4" aria-hidden="true" />APK signature verified
+        </p> : certificate === "debug" ? <p className="rounded-xl bg-warm p-3 text-warm-foreground">
+          This APK uses an Android Debug certificate. Choose Private or Unlisted, or upload a new build signed with your release key for Explore.
+        </p> : <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted p-4">
+          <p className="min-w-0 flex-1 basis-52">Verify the signing certificate before submitting to Explore. This won&apos;t upload or publish anything.</p>
+          <Button type="button" disabled={busy} onClick={verifySavedApk}>
+            {stage === "verifying" ? <><Loader2 aria-hidden="true" className="size-4 animate-spin" />Verifying...</> : "Verify saved APK"}
+          </Button>
+        </div>}
+      </div>}
       {limits ? <fieldset hidden={step !== 0} disabled={busy || Boolean(retry)} className="min-w-0 space-y-4">
         <div className="grid min-w-0 gap-3 rounded-2xl border border-dashed border-brand/40 bg-brand/5 p-4 sm:p-6">
           <Input id="apk" name="apk" type="file" accept=".apk,application/vnd.android.package-archive,application/octet-stream"
@@ -281,8 +318,8 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
     <div className={cn("min-w-0 space-y-3 lg:col-start-1", !review && "max-lg:row-start-2",
       draft && "sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 rounded-2xl border border-border bg-card p-3 shadow-lg lg:bottom-3")}>
       {stage ? <div role="status" className="space-y-2 rounded-2xl bg-muted p-4 text-sm">
-        <p>{stage === "reserving" ? "Reserving storage..." : stage === "uploading" ? `Uploading APK: ${progress}%` : stage === "validating" ? "Checking the APK and reading its version..." : submittingForReview ? "Submitting for admin review..." : "Publishing your release..."} Keep this page open.</p>
-        <progress className="w-full accent-brand" max={100} value={stage === "uploading" ? progress : undefined} aria-label="APK upload progress" />
+        <p>{stage === "verifying" ? "Verifying the saved APK..." : stage === "reserving" ? "Reserving storage..." : stage === "uploading" ? `Uploading APK: ${progress}%` : stage === "validating" ? "Checking the APK and reading its version..." : submittingForReview ? "Submitting for admin review..." : "Publishing your release..."} Keep this page open.</p>
+        <progress className="w-full accent-brand" max={100} value={stage === "uploading" ? progress : undefined} aria-label={stage === "verifying" ? "APK verification progress" : "APK upload progress"} />
       </div> : null}
       {error ? <div role="alert" className="space-y-2 rounded-2xl border border-danger/30 p-4 text-sm">
         <p className="text-danger">{error}</p>
@@ -293,7 +330,7 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
           <ArrowLeft className="size-4" />Back
         </Button> : <span />}
         {step !== 3 ? <Button key="continue" type="button" onClick={next}
-          disabled={(step === 0 && (!file || Boolean(fileError))) || (step === 2 && !beta && !audience)}>
+          disabled={busy || (step === 0 && (!file || Boolean(fileError))) || (step === 2 && !beta && !audience)}>
           {step === 2 && beta ? "Review beta" : "Continue"}<ArrowRight className="size-4" />
         </Button> : <Button key="publish" className="h-auto min-h-11 max-w-full py-2" type={draft ? "submit" : "button"} disabled={busy || Boolean(awaitingConfirmation)} onClick={draft ? undefined : publish}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : null}

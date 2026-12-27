@@ -133,7 +133,7 @@ function verifySignature(id, spki, data, signature) {
     assert(verify(hash, data, key, signature));
   } else {
     assert([0x0101, 0x0102, 0x0103, 0x0104].includes(id));
-    assert(key.asymmetricKeyType === "rsa" && [2048, 4096, 8192, 16384].includes(details?.modulusLength ?? 0));
+    assert(key.asymmetricKeyType === "rsa" && [2048, 3072, 4096, 8192, 16384].includes(details?.modulusLength ?? 0));
     const options = id <= 0x0102
       ? { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: constants.RSA_PSS_SALTLEN_DIGEST }
       : { key, padding: constants.RSA_PKCS1_PADDING };

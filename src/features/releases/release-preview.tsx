@@ -1,17 +1,18 @@
 import { Box, Check, Smartphone, Square } from "lucide-react";
 import { Card } from "@/src/components/ui/card";
 import { formatBytes } from "@/src/lib/utils";
-import { betaCategories, type Beta, type Group, type LinkSettings, type Policy } from "./release-wizard";
+import { betaCategories, listingCategory, type BetaDraft, type Group, type LinkSettings, type Policy } from "./release-wizard";
 
 export function betaRequirement(policy: Policy) {
   if (policy.requireVerifiedSeeker) return "Linked Solana wallet with a verified Seeker Genesis Token";
   return policy.requireLinkedWallet ? "Linked Solana wallet" : "Android · No wallet required";
 }
 
-export function BetaSummary({ beta }: { beta: Beta }) {
+export function BetaSummary({ beta }: { beta: BetaDraft }) {
+  const category = listingCategory(beta.mode, beta.category);
   return <div className="space-y-2 rounded-2xl border border-brand/25 bg-brand/5 p-4 text-sm leading-6">
     <h4 className="font-semibold text-brand">{beta.mode === "PUBLIC" ? "Public · Explore" : "Unlisted · Link only"}</h4>
-    <p>{beta.publisherName.trim() || "Publisher name"} · {betaCategories[beta.category]}</p>
+    <p>{beta.publisherName.trim() || "Publisher name"} · {category ? betaCategories[category] : "Choose a category"}</p>
     <p className="whitespace-pre-wrap">{beta.testingFocus.trim() || "Your testing focus will appear here."}</p>
   </div>;
 }
@@ -47,7 +48,7 @@ export function ReleasePreview({ projectName, file, notes, groups, policy, link,
   policy: Policy | null;
   link: LinkSettings;
   review: boolean;
-  beta?: Beta;
+  beta?: BetaDraft;
 }) {
   return <aside aria-label="Tester preview" className="min-w-0 self-start lg:sticky lg:top-5 lg:col-start-2 lg:row-start-1 lg:row-span-2">
     <Card className="overflow-hidden rounded-3xl text-sm [overflow-wrap:anywhere]">

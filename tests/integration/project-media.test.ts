@@ -122,6 +122,47 @@ describe.skipIf(!enabled)("project media local PostgreSQL + private S3 lifecycle
     expect((await profile(owner.userId)).usedStorageBytes).toBe(BigInt(image.data.length));
   });
 
+  it("keeps a shared public original until its last approved reference disappears, ignoring pending revisions", async () => {
+    const owner = await fixture();
+    const { projectId, userId } = owner;
+    await service.storeProjectMedia({ ...owner, kind: "ICON", ...image });
+    const [original] = await media(projectId);
+    const snapshot = {
+      name: "Media test", publisherName: "Builder", category: "TOOLS" as const,
+      testingFocus: "Check the icon", mediaIds: [original.id],
+    };
+    for (const versionCode of [1, 2]) {
+      await prisma.release.create({ data: {
+        projectId, createdById: userId, versionCode, versionName: String(versionCode), changelog: "Icon",
+        betaListing: { create: { ...snapshot, mode: "PUBLIC", review: "APPROVED" } },
+      } });
+    }
+    await service.storeProjectMedia({ ...owner, kind: "ICON", ...image });
+    const [current] = await query(projectId);
+    expect(current.id).not.toBe(original.id);
+    const readOriginal = () => prisma.projectMedia.findUniqueOrThrow({ where: { id: original.id } });
+    expect(await readOriginal()).toMatchObject({ status: "RETAINED", deletedAt: null, readyAt: original.readyAt });
+    const [first, second] = await prisma.betaListing.findMany({ where: { release: { projectId } } });
+    expect(await query(projectId, first)).toMatchObject([{ id: original.id }]);
+    expect(await query(projectId, { ...first, review: "PENDING" })).toEqual([]);
+    expect(await query(projectId, { ...first, mode: "UNLISTED" })).toEqual([]);
+    await prisma.betaListing.update({
+      where: { id: first.id }, data: { mediaIds: [current.id], revision: { create: snapshot } },
+    });
+    await cleanup.queueExpiredProjectMedia(new Date(), Date.now() + 5000);
+    expect((await readOriginal()).status).toBe("RETAINED");
+    expect(await prisma.storageDeletionTask.findUnique({ where: { storageKey: original.storageKey } })).toBeNull();
+    expect((await storage.headObject(original.storageKey)).ContentLength).toBe(image.data.length);
+
+    await prisma.betaListing.update({ where: { id: second.id }, data: { withdrawnAt: new Date() } });
+    await cleanup.queueExpiredProjectMedia(new Date(), Date.now() + 5000);
+    expect((await readOriginal()).status).toBe("DELETING");
+    expect((await profile(userId)).usedStorageBytes).toBe(2n * BigInt(image.data.length));
+    await purgeMedia(original.storageKey);
+    expect((await profile(userId)).usedStorageBytes).toBe(BigInt(image.data.length));
+    expect((await query(projectId)).map(item => item.id)).toEqual([current.id]);
+  });
+
   it("tracks an acknowledged-by-storage but failed PUT transaction until safe pending cleanup", async () => {
     const owner = await fixture();
     const originalSend = storage.storageClient.send.bind(storage.storageClient);

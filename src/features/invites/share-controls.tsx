@@ -99,7 +99,9 @@ function QrPanel({ url, audience }: { url: string; audience: Audience }) {
 
   return <div className="mt-3 space-y-3">
     <p className="text-sm leading-6 text-muted-foreground">{guidance[audience]}</p>
-    <canvas ref={canvas} role="img" aria-label={`QR code for ${audience} access`} hidden={!png} className="aspect-square w-full" />
+    {/* Override qrcode's inline PNG dimensions only for the on-screen preview. */}
+    <canvas ref={canvas} role="img" aria-label={`QR code for ${audience} access`} hidden={!png}
+      className="mx-auto aspect-square h-auto! w-full! max-w-[clamp(9rem,100dvh-16rem,20rem)] rounded-xl" />
     {png ? <a download={`seekerhub-${audience}-qr.png`} href={png} className={buttonVariants({ className: "w-full" })}>
       <Download className="size-4" />Download QR code (PNG)
     </a> : <p role="status">{png === null ? "Creating QR code..." : "Could not create a QR code. Close this window and copy the link instead."}</p>}

@@ -21,15 +21,16 @@ export default async function BetaReviewPage({ searchParams }: Props) {
     <header className="flex items-center justify-between gap-3">
       <div>
         <Link href="/admin" className="text-sm font-bold text-brand hover:underline">Back to admin</Link>
-        <h1 className="mt-1 text-3xl font-semibold">Beta review</h1>
+        <h1 className="mt-1 text-3xl font-bold sm:text-4xl">Beta review</h1>
       </div>
       <ThemeToggle />
     </header>
-    <nav aria-label="Review queues" className="flex flex-wrap gap-2">
+    <nav aria-label="Review queues" className="flex flex-wrap gap-2 border-b border-border pb-4">
       {Object.entries(reviewViews).map(([key, label]) => <Link key={key} href={`/admin/betas?view=${key}`}
         prefetch={false} aria-current={key === view ? "page" : undefined}
-        className={buttonVariants({ variant: key === view ? "primary" : "outline", size: "sm" })}>
-        {label}
+        className={buttonVariants({ variant: key === view ? "primary" : "outline", size: "sm",
+          className: key === view ? "bg-brand text-card" : undefined })}>
+        {key === "rejected" && label === "Rejected" ? "Rejected & changes requested" : label}
       </Link>)}
     </nav>
     {items.map(item => <AdminReviewCard key={item.report?.id ?? item.listing.id} {...item} />)}

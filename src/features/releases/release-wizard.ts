@@ -28,8 +28,9 @@ export type Audience = {
 export type LinkSettings = { scope: "release" | "project" | "existing"; limit: string; expiry: string };
 export const initialLink: LinkSettings = { scope: "release", limit: "", expiry: "" };
 export type Beta = NonNullable<PublishReleaseInput["invitation"]["beta"]>;
+export type BetaDraft = Omit<Beta, "category"> & { category: Beta["category"] | "" };
 export type BetaAudience = "android" | "wallet" | "seeker";
-export type Distribution = Omit<Beta, "mode"> & {
+export type Distribution = Omit<BetaDraft, "mode"> & {
   mode: "PRIVATE" | Beta["mode"];
   audience: BetaAudience;
   link: LinkSettings;
@@ -48,7 +49,7 @@ export function initialDistribution(publisherName?: string | null, draft?: {
   const policy = saved ? draft?.policy : undefined;
   return {
     mode: saved?.mode ?? "PRIVATE",
-    category: saved?.category ?? "OTHER",
+    category: saved?.category ?? "",
     publisherName: saved?.publisherName ?? publisherName?.trim() ?? "",
     testingFocus: saved?.testingFocus ?? "",
     audience: policy?.requireVerifiedSeeker ? "seeker" : policy?.requireLinkedWallet ? "wallet" : "android",
@@ -187,17 +188,29 @@ function prepareLink({ scope, limit, expiry }: LinkSettings): PublishReleaseInpu
   return { scope, maxUses, expiresAt: date?.toISOString() ?? null };
 }
 
-export function prepareBetaPublication(notes: string, settings: Distribution): PublishReleaseInput {
-  const { mode, category, audience, link } = settings;
-  if (mode === "PRIVATE") throw new Error("Choose how to share this beta.");
+// Keep the unlisted fallback out of the draft when the builder switches to Public.
+export function listingCategory(mode: Distribution["mode"], category: BetaDraft["category"]) {
+  return mode === "UNLISTED" && !category ? "OTHER" : category;
+}
+
+export function prepareListingDetails(mode: Beta["mode"], settings: Omit<BetaDraft, "mode">): Omit<Beta, "mode"> {
+  const category = listingCategory(mode, settings.category);
   const publisherName = settings.publisherName.trim();
   const testingFocus = settings.testingFocus.trim();
   if (publisherName.length < 2 || publisherName.length > 64) throw new Error("Enter a public publisher name (2 to 64 characters).");
+  if (!category || !Object.hasOwn(betaCategories, category)) throw new Error("Choose a category for your public listing.");
   if (!testingFocus || testingFocus.length > 500) throw new Error("Describe what to test (1 to 500 characters).");
+  return { publisherName, category, testingFocus };
+}
+
+export function prepareBetaPublication(notes: string, settings: Distribution): PublishReleaseInput {
+  const { mode, audience, link } = settings;
+  if (mode === "PRIVATE") throw new Error("Choose how to share this beta.");
+  const details = prepareListingDetails(mode, settings);
   return {
     changelog: checkNotes(notes),
     accessPolicy: betaPolicy(audience),
-    invitation: { ...prepareLink({ ...link, scope: "release" }), beta: { mode, category, publisherName, testingFocus } },
+    invitation: { ...prepareLink({ ...link, scope: "release" }), beta: { mode, ...details } },
   };
 }
 

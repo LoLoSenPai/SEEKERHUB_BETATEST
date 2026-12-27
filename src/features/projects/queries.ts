@@ -109,7 +109,7 @@ export async function getReleaseForOwner(slug: string, releaseId: string, userId
         },
       },
       buildAsset: true,
-      betaListing: true,
+      betaListing: { include: { revision: true } },
       _count: { select: { enrollments: true, feedbackReports: true } },
       accessPolicy: {
         include: {

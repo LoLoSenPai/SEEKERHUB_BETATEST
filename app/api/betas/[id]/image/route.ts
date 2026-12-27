@@ -15,7 +15,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     });
     if (!listing) return missing();
     const media = await prisma.projectMedia.findMany({
-      where: { projectId: listing.release.projectId, id: { in: listing.mediaIds }, status: "READY",
+      where: { projectId: listing.release.projectId, id: { in: listing.mediaIds },
+        status: { in: ["READY", "RETAINED"] },
         deletedAt: null, kind: { in: ["ICON", "BANNER"] } },
       select: { kind: true, storageKey: true, fileSizeBytes: true },
     });

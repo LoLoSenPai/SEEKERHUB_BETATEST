@@ -1,20 +1,57 @@
 import type { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ head: vi.fn(), query: vi.fn(), media: { findUnique: vi.fn(), updateMany: vi.fn(), delete: vi.fn() }, profile: { updateMany: vi.fn() } }));
-vi.mock("@/src/lib/db", () => ({ prisma: {} }));
+const mocks = vi.hoisted(() => ({
+  head: vi.fn(), query: vi.fn(), shortlist: vi.fn(), transaction: vi.fn(), listing: vi.fn(), task: vi.fn(),
+  media: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn(), delete: vi.fn() }, profile: { updateMany: vi.fn() },
+}));
+vi.mock("@/src/lib/db", () => ({ prisma: { $queryRaw: mocks.shortlist, $transaction: mocks.transaction } }));
 vi.mock("@/src/lib/storage/s3", () => ({ headObject: mocks.head }));
-vi.mock("@/src/features/project-media/service", () => ({ MEDIA_CLEANUP_GRACE_MS: 60 * 60_000, queueMediaDeletion: vi.fn() }));
-import { assertMediaDeletionAllowed, assertMediaObjectAbsent, settleMediaDeletion } from "@/src/lib/storage/cleanup-media";
+vi.mock("@/src/lib/storage/project-media", () => ({ uploadNormalizedMedia: vi.fn() }));
+import { assertMediaDeletionAllowed, assertMediaObjectAbsent, queueExpiredProjectMedia, settleMediaDeletion } from "@/src/lib/storage/cleanup-media";
 
 const task = { resourceId: "m", resourceType: "ProjectMedia", storageKey: "key" };
 const now = new Date();
-const db = { $queryRaw: mocks.query, projectMedia: mocks.media, builderProfile: mocks.profile } as unknown as Prisma.TransactionClient;
-beforeEach(() => { vi.resetAllMocks(); mocks.profile.updateMany.mockResolvedValue({ count: 1 }); });
+const db = {
+  $queryRaw: mocks.query, projectMedia: mocks.media, builderProfile: mocks.profile,
+  betaListing: { findFirst: mocks.listing }, storageDeletionTask: { upsert: mocks.task },
+} as unknown as Prisma.TransactionClient;
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.profile.updateMany.mockResolvedValue({ count: 1 });
+  mocks.transaction.mockImplementation(action => action(db));
+});
+
+describe("retained media cleanup", () => {
+  const row = { id: "m", projectId: "p", status: "RETAINED", storageKey: "key", readyAt: now, project: { deletedAt: null } };
+  beforeEach(() => {
+    mocks.shortlist.mockResolvedValue([{ id: "m", projectId: "p" }]);
+    mocks.media.findUnique.mockResolvedValue(row);
+  });
+  it("rechecks under locks and skips an image pinned since the shortlist was read", async () => {
+    mocks.listing.mockResolvedValue({ id: "another-listing" });
+    expect(await queueExpiredProjectMedia(now, Date.now() + 5000)).toBe(0);
+    expect(mocks.query).toHaveBeenCalledTimes(2);
+    expect(mocks.query).toHaveBeenCalledBefore(mocks.listing);
+    expect(mocks.media.update).not.toHaveBeenCalled();
+    expect(mocks.task).not.toHaveBeenCalled();
+  });
+  it.each([false, true])("queues once unpinned or at project purge (purging: %s) without refunding bytes", async (purging) => {
+    if (purging) {
+      mocks.media.findUnique.mockResolvedValue({ ...row, project: { deletedAt: new Date(0), purgeAfter: now } });
+      mocks.listing.mockResolvedValue({ id: "still-referenced" });
+    }
+    expect(await queueExpiredProjectMedia(now, Date.now() + 5000)).toBe(1);
+    expect(mocks.media.update).toHaveBeenCalledWith({ where: { id: "m" }, data: { status: "DELETING", deletedAt: expect.any(Date) } });
+    expect(mocks.task).toHaveBeenCalledWith(expect.objectContaining({ create: { ...task, scheduledFor: now } }));
+    expect(mocks.profile.updateMany).not.toHaveBeenCalled();
+    expect(mocks.media.delete).not.toHaveBeenCalled();
+  });
+});
 
 describe("media physical deletion and accounting fences", () => {
   it("refuses visible, in-flight, missing or mismatched resources before S3", async () => {
-    for (const row of [null, { storageKey: "other", status: "DELETING" }, { storageKey: "key", status: "READY" }, { storageKey: "key", status: "PENDING", expiresAt: now }]) {
+    for (const row of [null, { storageKey: "other", status: "DELETING" }, { storageKey: "key", status: "READY" }, { storageKey: "key", status: "RETAINED" }, { storageKey: "key", status: "PENDING", expiresAt: now }]) {
       mocks.media.findUnique.mockResolvedValue(row);
       await expect(assertMediaDeletionAllowed(db, task, now)).rejects.toThrow();
     }

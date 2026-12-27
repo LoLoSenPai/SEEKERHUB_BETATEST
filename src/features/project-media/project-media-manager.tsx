@@ -18,6 +18,7 @@ export function ProjectMediaManager({ projectId, initialMedia }: { projectId: st
       <h2 className="text-lg font-semibold">App images</h2>
       <p className="text-sm text-muted-foreground">Images are optional and saved as you add them.</p>
       <p className="text-xs text-muted-foreground">JPEG, PNG or WebP, up to 3 MiB. Drop files onto a slot to add or replace images. Click an image to replace it.</p>
+      <p className="text-xs text-muted-foreground">Public betas keep the original image until a listing update is approved. Removing an image instead hides it from all listings that use it.</p>
     </div>
     {editor.error ? <div className="space-y-2 rounded-xl border border-danger/30 bg-danger/10 p-3">
       <p role="alert" className="text-sm text-danger">{editor.error}</p>
@@ -48,7 +49,7 @@ export function ProjectMediaManager({ projectId, initialMedia }: { projectId: st
         <p>Icons are saved at 512 x 512 and banners at 1200 x 600, matching the dApp Store dimensions. Use a solid icon background. Other icon/banner ratios are center-cropped. Screenshots keep their proportions and are never cropped.</p>
         <p>For Store screenshots, prepare 1080 x 1920 or 1920 x 1080 images with consistent dimensions. SeekerHub beta images remain optional; this is not a Store submission check.</p>
         <a href="https://docs.solanamobile.com/dapp-store/listing-page-guidelines" target="_blank" rel="noreferrer" className="w-fit underline underline-offset-4">Solana Mobile listing guidelines</a>
-        <p>Static images only, up to 4096 px per side and 16 MP. We remove metadata and optimize to WebP. Screenshots are saved up to 1920 px on the longest side. The project image limit is 8 MiB; removed images count until cleanup completes.</p>
+        <p>Static images only, up to 4096 px per side and 16 MP. We remove metadata and optimize to WebP. Screenshots are saved up to 1920 px on the longest side. The 8 MiB project limit includes originals kept for public betas and images awaiting cleanup.</p>
         <p>Your selection appears immediately on this device. Wait for the saved confirmation before leaving. Other testers see only images saved successfully.</p>
         <Button type="button" variant="ghost" size="sm" className="w-fit" disabled={disabled || dragging} onClick={editor.refresh}><RefreshCw className="size-4" aria-hidden="true" /> Refresh previews</Button>
       </div>

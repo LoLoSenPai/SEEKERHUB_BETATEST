@@ -77,6 +77,7 @@ enum ProjectMediaStatus {
   PENDING
   READY
   DELETING
+  RETAINED
 }
 
 enum BuilderStatus {
@@ -352,6 +353,8 @@ model BetaListing {
   privateGrantsUntil DateTime?
   // Unlike an ordinary visibility change, a moderation hold pauses every participant.
   reapprovalRequired Boolean @default(false)
+  changesRequested Boolean @default(false)
+  revision      BetaListingRevision?
   reviewedAt    DateTime?
   reviewNote    String?
   featured      Boolean      @default(false)
@@ -362,6 +365,29 @@ model BetaListing {
 
   @@index([mode, review, closedAt, createdAt])
   @@index([review, updatedAt])
+}
+
+enum ListingRevisionStatus {
+  PENDING
+  CHANGES_REQUESTED
+  REJECTED
+}
+
+// Only an already-approved listing needs a second, non-public snapshot.
+model BetaListingRevision {
+  listingId     String                @id
+  listing       BetaListing           @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  status        ListingRevisionStatus @default(PENDING)
+  name          String
+  description   String?
+  mediaIds      String[]
+  publisherName String
+  category      BetaCategory
+  testingFocus  String
+  reviewNote    String?
+  updatedAt     DateTime              @updatedAt
+
+  @@index([status, updatedAt])
 }
 
 model BetaReport {

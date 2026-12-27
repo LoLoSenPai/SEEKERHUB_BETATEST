@@ -9,6 +9,7 @@ import { hashInviteToken } from "@/src/lib/invite";
 import { resolveWalletSgtContext } from "@/src/lib/solana/wallet-sgt-context";
 import { manageBeta, manageInput } from "@/src/features/betas/publication";
 import { getBetaDetail, getExplore } from "@/src/features/betas/queries";
+import { getReviewPage } from "@/src/features/betas/admin-queries";
 import { exploreFilters } from "@/src/features/betas/catalog";
 import { reviewBeta, reviewInput, restoreAfterPurge } from "@/src/features/betas/moderation";
 import { getAccessibleReleasesForUser, getReleaseForOwner, getTesterRelease } from "@/src/features/projects/queries";
@@ -172,6 +173,77 @@ integration("open beta lifecycle", () => {
   }
 
   const listingDetails = { publisherName: "Studio", category: "GAMES", testingFocus: "Try a second playthrough." };
+
+  it("reviews the exact submitted revision, keeping the previous snapshot and tester access until approval", async () => {
+    const app = await project();
+    const tester = await person();
+    const { id, releaseId, updatedAt } = await publish(input("PUBLIC", 1), app);
+    const current = () => prisma.betaListing.findUniqueOrThrow({ where: { id }, include: { revision: true } });
+    const stamp = async () => (await current()).updatedAt.toISOString();
+    const submit = async (category: string) => manageBeta(id, owner, manageInput.parse({
+      action: "resubmit", updatedAt: await stamp(), consent: true, details: { ...listingDetails, category },
+    }));
+    const decide = async (action: string) => reviewBeta(id, admin, reviewInput.parse({
+      action, updatedAt: await stamp(), revision: true, note: "Check the category",
+    }));
+    expect(reviewInput.safeParse({ action: "requestChanges", updatedAt: await stamp() }).success).toBe(false);
+    await submit("TOOLS");
+    await expect(reviewBeta(id, admin, { action: "approve", updatedAt: updatedAt.toISOString() }))
+      .rejects.toMatchObject({ code: "BETA_CHANGED" });
+    await expect(decide("approve")).rejects.toMatchObject({ code: "BETA_CHANGED" });
+    await review(id, "requestChanges");
+    expect(await current()).toMatchObject({ review: "REJECTED", changesRequested: true, reviewNote: "Manual review" });
+    await submit("GAMES");
+    expect(await current()).toMatchObject({ review: "PENDING", changesRequested: false, reviewNote: null, revision: null });
+    await review(id, "approve");
+    await joinBeta(id, tester);
+    await prisma.appProject.update({ where: { id: app }, data: { description: "New description" } });
+    await submit("SOCIAL");
+    const stale = await stamp();
+    await submit("TOOLS");
+    await expect(reviewBeta(id, admin, { action: "approve", updatedAt: stale, revision: true }))
+      .rejects.toMatchObject({ code: "BETA_CHANGED" });
+    await expect(review(id, "approve")).rejects.toMatchObject({ code: "BETA_CHANGED" });
+    const queue = await getReviewPage({ view: "pending" });
+    expect(queue.items.find(item => item.listing.id === id)).toMatchObject({
+      isUpdate: true, profileChanged: false,
+      listing: { review: "PENDING", category: "TOOLS", description: "New description", updatedAt: (await current()).updatedAt },
+    });
+    for (const action of ["requestChanges", "reject"] as const) {
+      await decide(action);
+      expect(await current()).toMatchObject({ review: "APPROVED", reviewNote: "Manual review",
+        revision: { status: action === "reject" ? "REJECTED" : "CHANGES_REQUESTED", reviewNote: "Check the category" } });
+      await expect(decide("approve")).rejects.toMatchObject({ code: "BETA_CHANGED" });
+      await submit("TOOLS");
+      const live = await getBetaDetail(id, tester);
+      expect(live).toMatchObject({ releaseId, description: "Test with us", category: "GAMES", joined: true, seats: "full" });
+      expect(live).not.toHaveProperty("revision");
+    }
+    await decide("approve");
+    expect(await current()).toMatchObject({ review: "APPROVED", revision: null, category: "TOOLS", description: "New description" });
+    expect(await getBetaDetail(id, tester)).toMatchObject({ releaseId, joined: true, seats: "full", category: "TOOLS" });
+    expect((await getTesterRelease(releaseId, tester))?.decision.canDownload).toBe(true);
+    await expect(decide("approve")).rejects.toMatchObject({ code: "BETA_CHANGED" });
+  });
+
+  it("refuses approval of missing media and never applies a rejected update after a suspension", async () => {
+    const { id } = await publish(input("PUBLIC"), await project());
+    await prisma.betaListing.update({ where: { id }, data: { mediaIds: ["missing"] } });
+    await expect(review(id, "approve")).rejects.toMatchObject({ code: "BETA_MEDIA_MISSING" });
+    const current = () => prisma.betaListing.findUniqueOrThrow({ where: { id }, include: { revision: true } });
+    const submit = async () => manageBeta(id, owner, manageInput.parse({
+      action: "resubmit", updatedAt: (await current()).updatedAt.toISOString(), consent: true, details: listingDetails,
+    }));
+    await submit();
+    await review(id, "approve");
+    await submit();
+    await prisma.betaListingRevision.update({ where: { listingId: id }, data: { mediaIds: ["missing"] } });
+    await expect(reviewBeta(id, admin, { action: "approve", revision: true, updatedAt: (await current()).updatedAt.toISOString() }))
+      .rejects.toMatchObject({ code: "BETA_MEDIA_MISSING" });
+    expect(await getBetaDetail(id)).not.toBeNull();
+    await review(id, "suspend");
+    expect(await current()).toMatchObject({ revision: null, review: "SUSPENDED" });
+  });
   async function changeInput(releaseId: string, mode: "PRIVATE" | "PUBLIC" | "UNLISTED", maxSeats: number | null = null) {
     const release = await prisma.release.findUniqueOrThrow({
       where: { id: releaseId }, include: { accessPolicy: true, betaListing: true },

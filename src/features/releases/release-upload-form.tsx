@@ -17,7 +17,7 @@ import { BetaSummary, InviteExplanation, ReleasePreview, betaRequirement, requir
 import {
   apkError, appendTestTask, audienceFromPolicy, capacityError, checkNotes, existingTesters, linkFromInvitation,
   betaPolicy, initialDistribution, needsConfirmation, policyFor, prepareBetaPublication, preparePublication,
-  type AppWideCounts, type Audience, type Beta, type Group, type Limits, type Policy, type PreviousRelease,
+  type AppWideCounts, type Audience, type BetaDraft, type Group, type Limits, type Policy, type PreviousRelease,
 } from "./release-wizard";
 import { createPublication, publishDraft, type Stage } from "./upload-publication";
 import type { PublishReleaseInput } from "./publish-input";
@@ -50,7 +50,7 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
   const [file, setFile] = useState<File | null>(null);
   const [notes, setNotes] = useState(draft?.notes ?? "");
   const [distribution, setDistribution] = useState(() => initialDistribution(publisherName, openBetasEnabled ? draft : undefined));
-  const beta: Beta | undefined = openBetasEnabled && distribution.mode !== "PRIVATE" ? {
+  const beta: BetaDraft | undefined = openBetasEnabled && distribution.mode !== "PRIVATE" ? {
     mode: distribution.mode, category: distribution.category, publisherName: distribution.publisherName, testingFocus: distribution.testingFocus,
   } : undefined;
   // Switching back to Private must never reuse the beta's invite-free policy or limits.

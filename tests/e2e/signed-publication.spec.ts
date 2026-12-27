@@ -261,6 +261,33 @@ test("a signed public upload shows the verified certificate to its owner but sta
       expect(await db.betaEnrollment.count({ where: { releaseId: release.id } })).toBe(0);
     });
 
+    await test.step("Edit the first pending submission without opening enrollment", async () => {
+      if (!release.betaListing) throw new Error("Missing public listing.");
+      const { id, updatedAt } = release.betaListing;
+      await expect(page.getByRole("link", { name: "Edit app name, description and images" }))
+        .toHaveAttribute("href", projectPath + "/profile?releaseId=" + release.id);
+      await page.getByRole("button", { name: "Edit public listing" }).click();
+      await expect(page.getByLabel("Category", { exact: true })).toHaveValue("TOOLS");
+      const focus = "Save two trails and try opening them offline.";
+      await page.getByLabel("Testing focus", { exact: true }).fill(focus);
+      const submit = page.getByRole("button", { name: "Resubmit for review" });
+      await expect(submit).toBeDisabled();
+      await page.getByRole("checkbox", { name: /I agree to resubmit/ }).check();
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.url() === `${baseUrl}/api/betas/${id}/manage` && r.request().method() === "POST"),
+        submit.click(),
+      ]);
+      expect(response.status(), await response.text()).toBe(200);
+      expect(response.request().postDataJSON()).toEqual({
+        action: "resubmit", updatedAt: updatedAt.toISOString(), consent: true,
+        details: { publisherName, category: "TOOLS", testingFocus: focus },
+      });
+      await expect(page.getByRole("button", { name: "Edit public listing" })).toBeVisible();
+      await expect(page.getByText(focus, { exact: true })).toBeVisible();
+      await expect(page.getByText("Pending admin review", { exact: true })).toBeVisible();
+      await expect(page.locator('a[href*="/beta/"]')).toHaveCount(0);
+    });
+
     await test.step("Correct a rejected listing without replacing the APK or bypassing review", async () => {
       if (!release.betaListing) throw new Error("Missing public listing.");
       const where = { id: release.betaListing.id };
@@ -368,6 +395,55 @@ test("a signed public upload shows the verified certificate to its owner but sta
       expect(await db.betaListing.findUnique({ where: listing })).toBeNull();
       expect(await db.releaseUploadSession.count({ where: { projectId: project.id } })).toBe(1);
       expect(uploads).toEqual([]);
+    });
+
+    await test.step("Keep the approved listing online and resume its proposed update", async () => {
+      const approved = await db.betaListing.update({
+        where: { releaseId: release.id }, data: { review: "APPROVED", reviewedAt: new Date() },
+      });
+      await db.appProject.update({
+        where: { id: project.id }, data: { approvedSignerSha256: signerSha256, description: "New trail guide" },
+      });
+      await page.reload();
+      const link = page.locator(`a[href$="/beta/${approved.id}"]`);
+      await expect(link).toBeVisible();
+      await expect(page.getByText(/approved listing stays online/)).toBeVisible();
+      await expect(page.getByText(/Profile changes since your last submission/)).toBeVisible();
+      const edit = page.getByRole("button", { name: "Edit public listing" });
+      await edit.click();
+      const editor = page.getByRole("group", { name: "Edit public listing" });
+      await expect(editor.getByText("New trail guide", { exact: true })).toBeVisible();
+      const details = { publisherName: "Trail Maps", category: "GAMES", testingFocus: "Find the hidden checkpoint." };
+      await page.getByLabel("Public publisher name").fill(details.publisherName);
+      await page.getByLabel("Category", { exact: true }).selectOption(details.category);
+      await page.getByLabel("Testing focus", { exact: true }).fill(details.testingFocus);
+      const send = page.getByRole("button", { name: "Submit changes for review" });
+      await expect(send).toBeDisabled();
+      await page.getByRole("checkbox", { name: /I agree to resubmit/ }).check();
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.url() === `${baseUrl}/api/betas/${approved.id}/manage` && r.request().method() === "POST"),
+        send.click(),
+      ]);
+      expect(response.status(), await response.text()).toBe(200);
+      expect(response.request().postDataJSON()).toEqual({
+        action: "resubmit", updatedAt: approved.updatedAt.toISOString(), consent: true, details,
+      });
+      await expect(page.getByText("Update pending review", { exact: true })).toBeVisible();
+      await expect(link).toBeVisible();
+      await expect(page.getByRole("button", { name: "Close enrollment" })).toBeVisible();
+      await expect(page.getByText(/Profile changes since your last submission/)).toHaveCount(0);
+      await edit.click();
+      await expect(page.getByLabel("Public publisher name")).toHaveValue(details.publisherName);
+      await expect(page.getByLabel("Category", { exact: true })).toHaveValue(details.category);
+      await expect(page.getByLabel("Testing focus", { exact: true })).toHaveValue(details.testingFocus);
+      await expect(send).toBeDisabled();
+      expect(await db.release.findUniqueOrThrow({ where: { id: release.id }, include: { buildAsset: true, betaListing: true } }))
+        .toMatchObject({
+          status: "PUBLISHED", buildAsset: { id: release.buildAsset?.id, sha256Checksum },
+          betaListing: { id: approved.id, review: "APPROVED", publisherName, category: "TOOLS", testingFocus,
+            description: approved.description, closedAt: null },
+        });
+      expect(await db.releaseUploadSession.count({ where: { projectId: project.id } })).toBe(1);
     });
   } finally {
     try {

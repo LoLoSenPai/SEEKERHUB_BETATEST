@@ -85,7 +85,9 @@ export async function manageBeta(id: string, userId: string, input: z.infer<type
   return withAccessTransaction(async tx => {
     const listing = await tx.betaListing.findFirst({
       where: { id, withdrawnAt: null, release: {
-        status: "PUBLISHED", deletedAt: null, project: { ownerId: userId, deletedAt: null, betaSuspendedAt: null },
+        status: "PUBLISHED", deletedAt: null, project: {
+          ownerId: userId, deletedAt: null, betaSuspendedAt: null, owner: { builderProfile: { status: "ACTIVE" } },
+        },
       } },
       include: { release: { include: { project: true, buildAsset: { select: { signerSha256: true, androidDebugCertificate: true } } } } },
     });
@@ -93,26 +95,38 @@ export async function manageBeta(id: string, userId: string, input: z.infer<type
     const { action } = input;
     const stale = new AppError("This beta changed. Refresh and try again.", 409, "BETA_CHANGED");
     if (listing.updatedAt.getTime() !== Date.parse(input.updatedAt)) throw stale;
-    const resubmit = action === "resubmit";
-    if (resubmit) {
-      if (listing.mode !== "PUBLIC" || listing.review !== "REJECTED") throw stale;
+    const updatedAt = new Date(Math.max(Date.now(), listing.updatedAt.getTime() + 1));
+    const editLive = action === "resubmit" && listing.review === "APPROVED";
+    let data: Prisma.BetaListingUpdateManyMutationInput;
+    if (action === "resubmit") {
+      if (listing.mode !== "PUBLIC" || listing.review === "SUSPENDED" || !input.consent) throw stale;
       assertPublicCertificate(listing.release.buildAsset?.androidDebugCertificate);
       assertSigner(listing.release.project, listing.release.buildAsset?.signerSha256 ?? null);
-    } else if (listing.review !== "APPROVED" || Boolean(listing.closedAt) !== (action === "reopen")) throw stale;
-    if (action !== "close" && listing.closesAt && listing.closesAt <= new Date()) {
+      const submitted = { ...await snapshot(tx, listing.release.project), ...input.details };
+      if (editLive) {
+        // Keep the entire approved snapshot, URL and enrollment policy in service until approval.
+        const proposal = { ...submitted, status: "PENDING" as const, reviewNote: null, updatedAt };
+        await tx.betaListingRevision.upsert({
+          where: { listingId: id }, create: { listingId: id, ...proposal }, update: proposal,
+        });
+        data = { updatedAt };
+      } else {
+        data = { ...submitted, review: "PENDING", changesRequested: false, reviewedAt: null, reviewNote: null, updatedAt };
+      }
+    } else {
+      if (listing.review !== "APPROVED" || Boolean(listing.closedAt) !== (action === "reopen")) throw stale;
+      data = { closedAt: action === "close" ? new Date() : null, featured: false, updatedAt };
+    }
+    if (action !== "close" && !editLive && listing.closesAt && listing.closesAt <= new Date()) {
       throw new AppError("The closing date has passed. Publish a new version instead.", 409, "BETA_EXPIRED");
     }
     const saved = await tx.betaListing.updateMany({
-      where: { id, updatedAt: listing.updatedAt },
-      data: resubmit ? {
-        ...await snapshot(tx, listing.release.project), ...input.details,
-        review: "PENDING", reviewedAt: null, reviewNote: null,
-      } : { closedAt: action === "close" ? new Date() : null, featured: false },
+      where: { id, updatedAt: listing.updatedAt }, data,
     });
     if (saved.count !== 1) throw stale;
-    if (resubmit) await queueNotification(tx, { kind: "BETA_REVIEW", subjectId: id });
+    if (action === "resubmit") await queueNotification(tx, { kind: "BETA_REVIEW", subjectId: id });
     await tx.auditLog.create({ data: {
-      actorUserId: userId, action: "beta." + action, targetType: "BetaListing", targetId: id,
+      actorUserId: userId, action: editLive ? "beta.revision.submit" : "beta." + action, targetType: "BetaListing", targetId: id,
     } });
     return { id };
   });

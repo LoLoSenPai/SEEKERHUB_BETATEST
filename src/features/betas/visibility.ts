@@ -103,6 +103,7 @@ export async function changeVisibility(userId: string, releaseId: string, input:
       FOR UPDATE OF r, a, p, owner`;
     const release = await loadRelease(tx, userId, releaseId, input);
     const { betaListing: old, current, project, buildAsset } = release;
+    if (old) await tx.betaListingRevision.deleteMany({ where: { listingId: old.id } });
     const now = new Date();
     const updatedAt = new Date(Math.max(now.getTime(), release.updatedAt.getTime() + 1, (old?.updatedAt.getTime() ?? 0) + 1));
     await tx.release.update({ where: { id: releaseId }, data: { updatedAt } });
@@ -136,7 +137,7 @@ export async function changeVisibility(userId: string, releaseId: string, input:
         maxSeats: input.maxSeats, closesAt: input.closesAt ? new Date(input.closesAt) : null,
         review: input.mode === "PUBLIC" ? "PENDING" : "APPROVED",
         privateGrantsUntil: current === "PRIVATE" ? now : old?.privateGrantsUntil,
-        withdrawnAt: null, featured: false, reviewedAt: null, reviewNote: null, closedAt: null, updatedAt,
+        withdrawnAt: null, featured: false, reviewedAt: null, reviewNote: null, changesRequested: false, closedAt: null, updatedAt,
       } satisfies Prisma.BetaListingUpdateInput;
       if (old) await tx.betaListing.update({ where: { id: old.id }, data });
       else await tx.betaListing.create({ data: { ...data, releaseId } });

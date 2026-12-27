@@ -1,6 +1,5 @@
 "use client";
 
-import type { BetaCategory } from "@prisma/client";
 import { Globe, Link2, LockKeyhole } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -9,7 +8,7 @@ import { Button } from "@/src/components/ui/button";
 import { DialogPanel } from "@/src/components/ui/dialog-panel";
 import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
-import { localExpiry, type Distribution } from "@/src/features/releases/release-wizard";
+import { localExpiry, prepareListingDetails, type Distribution } from "@/src/features/releases/release-wizard";
 import styles from "@/src/features/releases/release-audience.module.css";
 import { ListingFields, type ListingDetails } from "./listing-fields";
 
@@ -21,7 +20,7 @@ type Props = {
   current: Mode;
   revision: string;
   publisherName: string;
-  category: BetaCategory;
+  category: ListingDetails["category"];
   testingFocus: string;
   maxSeats: number | null;
   closesAt: string | null;
@@ -52,10 +51,7 @@ export function prepareVisibilityChange(
   if (mode === "PRIVATE") return { mode, revision, consent };
   if (restricted) throw new Error(restriction);
 
-  const publisherName = details.publisherName.trim();
-  const testingFocus = details.testingFocus.trim();
-  if (publisherName.length < 2 || publisherName.length > 64) throw new Error("Enter a public publisher name (2 to 64 characters).");
-  if (!testingFocus || testingFocus.length > 500) throw new Error("Describe what to test (1 to 500 characters).");
+  const listingDetails = prepareListingDetails(mode, details);
   const maxSeats = limit === "" ? null : Number(limit);
   const minimum = Math.max(1, enrolled);
   if (maxSeats !== null && (!/^\d+$/.test(limit) || maxSeats < minimum || maxSeats > 10_000)) {
@@ -65,7 +61,7 @@ export function prepareVisibilityChange(
   const deadline = expiry ? new Date(expiry) : null;
   if (deadline && !(deadline.getTime() > Date.now())) throw new Error("Choose a future enrollment deadline or clear the date.");
   return {
-    mode, revision, consent, details: { publisherName, testingFocus, category: details.category },
+    mode, revision, consent, details: listingDetails,
     maxSeats, closesAt: deadline?.toISOString() ?? null,
   };
 }
@@ -190,7 +186,7 @@ function VisibilityForm(props: Props & { onClose: (mode?: Mode) => void; onDebug
             {needsSigner && mode === "PUBLIC" && <p>We will recheck this APK before submitting it. Keep this window open.</p>}
             {current === "PRIVATE" && <p>Private invitations for this version will pause. Places already granted by invitation do not use the new enrollment limit.</p>}
           </div>
-          <ListingFields details={details} onChange={value => edit({ details: value })} />
+          <ListingFields mode={mode} details={details} onChange={value => edit({ details: value })} />
           <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))]">
             <div className="grid min-w-0 content-start gap-2">
               <Label htmlFor={`${id}-limit`}>Tester places (optional)</Label>

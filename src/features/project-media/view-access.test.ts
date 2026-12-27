@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ session: vi.fn(), rate: vi.fn(), media: vi.fn(), user: vi.fn(), releases: vi.fn(), invite: vi.fn(), hash: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: vi.fn(), rate: vi.fn(), media: vi.fn(), user: vi.fn(), releases: vi.fn(), invite: vi.fn(), hash: vi.fn(), listing: vi.fn() }));
 vi.mock("@/src/lib/auth", () => ({ auth: { api: { getSession: mocks.session } } }));
-vi.mock("@/src/lib/db", () => ({ prisma: { projectMedia: { findFirst: mocks.media }, user: { findUnique: mocks.user }, release: { findMany: mocks.releases }, inviteLink: { findFirst: mocks.invite } } }));
+vi.mock("@/src/lib/db", () => ({ prisma: { projectMedia: { findFirst: mocks.media }, user: { findUnique: mocks.user }, release: { findMany: mocks.releases }, inviteLink: { findFirst: mocks.invite }, betaListing: { findFirst: mocks.listing } } }));
 vi.mock("@/src/lib/env", () => ({ getServerEnv: () => ({ BETTER_AUTH_URL: "https://app.example" }) }));
 vi.mock("@/src/lib/rate-limit", () => ({ consumeRateLimit: mocks.rate }));
 vi.mock("@/src/lib/invite", () => ({ hashInviteToken: mocks.hash }));
@@ -14,6 +14,54 @@ beforeEach(() => {
   mocks.session.mockResolvedValue(null); mocks.invite.mockResolvedValue(null); mocks.hash.mockReturnValue("hashed-token");
   mocks.user.mockResolvedValue({ wallets: [], testerMemberships: [], testerAccesses: [], inviteClaims: [], deviceProfiles: [] });
   mocks.releases.mockResolvedValue([]);
+});
+
+describe("public snapshot URL renewal", () => {
+  const listingId = "9a7a78a4-3c62-4534-bf75-f3841da49dec";
+  const detail = request({ referer: `https://app.example/beta/${listingId}` });
+  beforeEach(() => { vi.stubEnv("PUBLIC_BETAS_ENABLED", "true"); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it("binds a retained original to the exact approved public listing and active project", async () => {
+    mocks.listing.mockResolvedValue({ id: listingId });
+    await expect(authorizeMediaRenewal(detail, "m")).resolves.toBe("private/key");
+    expect(mocks.media.mock.lastCall?.[0].where.OR).toEqual([
+      { status: "READY" },
+      { status: "RETAINED", project: { releases: { some: { betaListing: {
+        id: listingId, mode: "PUBLIC", review: "APPROVED", withdrawnAt: null, mediaIds: { has: "m" },
+      } } } } },
+    ]);
+    expect(mocks.listing.mock.lastCall?.[0].where).toMatchObject({
+      id: listingId, review: "APPROVED", mediaIds: { has: "m" },
+      release: { projectId: "p", status: "PUBLISHED", deletedAt: null, betaListing: { withdrawnAt: null } },
+    });
+  });
+  it("limits Explore renewal to artwork on open public listings", async () => {
+    mocks.listing.mockResolvedValue({ id: listingId });
+    await expect(authorizeMediaRenewal(request({ referer: "https://app.example/explore" }), "m")).resolves.toBe("private/key");
+    expect(mocks.media.mock.lastCall?.[0].where.kind).toEqual({ in: ["ICON", "BANNER"] });
+    expect(mocks.listing.mock.lastCall?.[0].where).toMatchObject({
+      mode: "PUBLIC", review: "APPROVED", closedAt: null, mediaIds: { has: "m" },
+    });
+  });
+  it("does not fall back to owner or tester rights for a pending replacement on the listing", async () => {
+    mocks.listing.mockResolvedValue(null);
+    mocks.session.mockResolvedValue({ user: { id: "owner" } });
+    await expect(authorizeMediaRenewal(detail, "new")).rejects.toMatchObject({ status: 404 });
+    expect(mocks.user).not.toHaveBeenCalled();
+    expect(mocks.invite).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["owner", undefined], ["owner", "https://app.example/builder"],
+    ["tester", "https://app.example/tester"], [null, "https://app.example/invite/valid-bearer-token-1234567890"],
+    [null, `https://evil.example/beta/${listingId}`],
+  ])("excludes retained rows for %s with referrer %s", async (user, referer) => {
+    mocks.session.mockResolvedValue(user ? { user: { id: user } } : null);
+    mocks.media.mockResolvedValue(null);
+    await expect(authorizeMediaRenewal(request(referer ? { referer } : {}), "m")).rejects.toMatchObject({ status: 404 });
+    expect(mocks.media.mock.lastCall?.[0].where).toEqual({ id: "m", status: "READY", deletedAt: null, project: { deletedAt: null } });
+    expect(mocks.listing).not.toHaveBeenCalled();
+  });
 });
 
 describe("expired image renewal reauthorizes instead of creating public media", () => {

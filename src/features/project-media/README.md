@@ -5,8 +5,9 @@
 `getProjectMedia(projectId)` is server-only. Call it **after** ownership,
 `canViewMetadata`, or valid-invite authorization. It does not authorize viewers.
 It returns serializable `ProjectMediaItem[]` (no keys or BigInts) and always
-excludes pending/deleting media and soft-deleted projects. Do not cache its result
-across users or persist the signed URLs. No public listing endpoint exists.
+excludes pending, retained or deleting media and soft-deleted projects. Passing
+snapshot IDs only narrows this query. Do not cache its result across users or
+persist the signed URLs.
 
 `AppIcon`, `AppBanner`, `AppScreenshots` in `app-media.tsx` render authorized media.
 The banner fallback is `/images/workspace-atmosphere.png`; no fake screenshots
@@ -29,8 +30,9 @@ tries once to renew through the no-store same-origin `/api/project-media/[id]/ur
 endpoint. This endpoint rechecks a current session's ownership or metadata access
 using the existing access evaluator. An anonymous invite preview can renew only
 with a still-valid invite bearer token in the **same-origin** referring page URL;
-no token is sent to S3. Missing/stripped referrers fail closed. No new public
-project/media listing exists. The manager also has an explicit refresh button.
+no token is sent to S3. Missing/stripped referrers fail closed for invite and
+listing access. Only a live public listing reference can renew retained artwork
+on its detail page or Explore. The manager also has an explicit refresh button.
 Soft deletion prevents **new** URLs immediately, but does not revoke previously
 issued bearer URLs before their remaining 60-second lifetime expires.
 
@@ -76,9 +78,14 @@ object. The writer locks project+media during its bounded 20-second PUT.
 Pending rows expire after 5 minutes, with one hour of extra cleanup safety.
 Abandoned uploads can block a slot/capacity until that cleanup succeeds.
 
-Cron detects expired pending rows and trashed-project retention expiry, then
+Replacing a READY image referenced by a non-withdrawn PUBLIC APPROVED listing
+keeps it RETAINED, still charged but outside profile slots. A pending revision
+does not pin images. Explicit removal always queues the selected READY image.
+Publication and cleanup must lock AppProject before checking/changing references.
+
+Cron detects expired pending rows, unreferenced retained images and trashed-project retention expiry, then
 uses the existing leased deletion worker. Manual admin purge recognizes the
-same `ProjectMedia` task type and cannot delete READY or in-flight media.
+same `ProjectMedia` task type and cannot delete READY, RETAINED or in-flight media.
 DELETE plus confirmed HEAD 404 precedes transactional, once-only quota release.
 Failed accounting leaves the task retryable and quota charged. Media has a
 RESTRICT project FK and project pruning requires zero media rows, so projects

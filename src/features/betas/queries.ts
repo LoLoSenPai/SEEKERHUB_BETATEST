@@ -27,22 +27,22 @@ function audience({ release }: Listing) {
   return release.accessPolicy?.requireVerifiedSeeker ? "SGT" : release.accessPolicy?.requireLinkedWallet ? "WALLET" : "ANDROID";
 }
 
-// Fetch/sign only the media on the requested page. Deleted or replaced images
-// disappear immediately; newer profile images never inherit review approval.
-export async function snapshotMedia(listings: { id: string; mediaIds: string[]; release: { projectId: string } }[], includeScreenshots: boolean) {
+// Replacements never inherit review approval. Retained originals belong only to approved public snapshots.
+export async function snapshotMedia(listings: (Pick<Listing, "id" | "mediaIds" | "mode" | "review"> & { release: { projectId: string } })[], includeScreenshots: boolean) {
   const ids = listings.flatMap(item => item.mediaIds);
   const items = ids.length ? await prisma.projectMedia.findMany({
     where: {
-      id: { in: ids }, status: "READY", deletedAt: null, project: { deletedAt: null },
+      id: { in: ids }, status: { in: ["READY", "RETAINED"] }, deletedAt: null, project: { deletedAt: null },
       ...(!includeScreenshots ? { kind: { in: ["ICON", "BANNER"] } } : {}),
     },
-    select: { id: true, kind: true, projectId: true, storageKey: true, width: true, height: true },
+    select: { id: true, status: true, kind: true, projectId: true, storageKey: true, width: true, height: true },
   }) : [];
   const media = new Map(items.map(item => [item.id, item]));
   const result = new Map<string, ProjectMediaItem[]>();
   await Promise.all(listings.map(async listing => {
     const matches = listing.mediaIds.flatMap(id => {
       const row = media.get(id);
+      if (row?.status === "RETAINED" && (listing.mode !== "PUBLIC" || listing.review !== "APPROVED")) return [];
       return row && row.projectId === listing.release.projectId ? [row] : [];
     });
     result.set(listing.id, await Promise.all(matches.map(async ({ id, kind, width, height, storageKey }, position) =>

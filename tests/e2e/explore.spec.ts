@@ -30,7 +30,7 @@ test("moderators control Explore, visitors browse before joining and reports sto
       builderProfile: { create: { isAdmin: admin, maxProjects: 8 } },
     } });
     users.push(user.id);
-    if (admin) await db.account.create({ data: {
+    await db.account.create({ data: {
       userId: user.id, accountId: user.id, providerId: "credential", password: await hashPassword(password),
     } });
     return user;
@@ -107,7 +107,8 @@ test("moderators control Explore, visitors browse before joining and reports sto
   }
 
   try {
-    ownerId = (await person(false)).id;
+    const publisher = await person(false);
+    ownerId = publisher.id;
     const admin = await person(true);
     const main = await sample("Aster Trails", "Tiny Peaks", "GAMES", "Glide across a chain of floating islands in a one-thumb racing adventure.", { pending: true, banner: "seeker-coast.webp" });
     const direct = await sample("Studio secret", "Studio hidden", "GAMES", "Unlisted beta", { unlisted: true });
@@ -144,6 +145,25 @@ test("moderators control Explore, visitors browse before joining and reports sto
       await expect(moderator).toHaveURL(baseUrl + "/admin/betas", { timeout: 20_000 });
       await expect(pending).toContainText(main.name);
       await expect(pending.getByRole("button", { name: "Approve", exact: true })).toBeVisible();
+      await expect(pending.getByText("Project profile differs.", { exact: true })).toBeVisible();
+      await expect(pending.getByRole("img", { name: main.name + " icon" })).toBeVisible();
+      await expect(pending.getByRole("img", { name: /App screenshot/ })).toHaveCount(2);
+      const download = pending.getByRole("link", { name: "Inspect APK" });
+      await expect(download).toBeHidden();
+      await pending.locator("summary").click();
+      await expect(download).toBeVisible();
+      await pending.locator("summary").click();
+      for (const [decision, confirm] of [["Request changes", "Confirm request"], ["Reject", "Confirm rejection"]] as const) {
+        await pending.getByRole("button", { name: decision, exact: true }).click();
+        const note = pending.getByLabel("Review note");
+        const submit = pending.getByRole("button", { name: confirm, exact: true });
+        await expect(note).toHaveValue("");
+        await note.fill(" 1234 ");
+        await expect(submit).toBeDisabled();
+        await note.fill("Please clarify the testing focus.");
+        await expect(submit).toBeEnabled();
+        await pending.getByRole("button", { name: "Cancel" }).click();
+      }
       await capture(moderator, "review", [390, 1440]);
       await axe(moderator);
       const inspect = await moderator.request.get(apk, { maxRedirects: 0 });
@@ -227,6 +247,50 @@ test("moderators control Explore, visitors browse before joining and reports sto
       await guest.getByLabel("What happened?").fill("The publisher name appears to belong to someone else.");
       await guest.getByRole("button", { name: "Send report" }).click();
       await expect(guest.getByText(/report was sent to SeekerHub/)).toBeVisible();
+    });
+
+    await test.step("A builder corrects an approved listing without replacing the live content until reviewed", async () => {
+      const builder = await reviewPage(browser, contexts, errors);
+      const path = "/builder/apps/explore-" + run + "-0/releases/" + main.releaseId;
+      await db.appProject.update({ where: { id: projects[0] }, data: { name: main.name, description: "A colorful island race." } });
+      await builder.goto(baseUrl + "/sign-in?method=password&returnTo=" + encodeURIComponent(path));
+      await builder.getByLabel("Email", { exact: true }).fill(publisher.email);
+      await builder.getByLabel("Password", { exact: true }).fill(password);
+      await builder.getByRole("button", { name: "Sign in", exact: true }).click();
+      await expect(builder).toHaveURL(baseUrl + path);
+      await builder.getByRole("button", { name: "QR code", exact: true }).click();
+      const dialog = builder.getByRole("dialog");
+      await expect(dialog.locator("canvas")).toBeVisible();
+      expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+      await dialog.screenshot({ path: testInfo.outputPath("public-qr.png") });
+      await builder.keyboard.press("Escape");
+      for (const action of ["Request changes", "Approve"]) {
+        await builder.getByRole("button", { name: "Edit public listing" }).click();
+        const editor = builder.getByRole("group", { name: "Edit public listing" });
+        const focus = editor.getByLabel("Testing focus");
+        if (action === "Approve") await expect(focus).toHaveValue("Check the race.");
+        await focus.fill(action === "Approve" ? "Race twice and check your saved lap time." : "Check the race.");
+        await editor.getByRole("checkbox").check();
+        await editor.getByRole("button", { name: "Submit changes for review" }).click();
+        await expect(builder.getByText("Update pending review", { exact: true })).toBeVisible();
+        await guest.goto(detailUrl);
+        await expect(guest.getByText(main.testingFocus)).toBeVisible();
+        expect(await guest.content()).not.toContain("A colorful island race.");
+        await moderator.goto(baseUrl + "/admin/betas");
+        await expect(pending).toContainText("Listing update");
+        await expect(pending).toContainText("A colorful island race.");
+        await pending.getByRole("button", { name: action, exact: true }).click();
+        if (action === "Request changes") {
+          await pending.getByLabel("Review note").fill("Tell players what to check after the race.");
+          await pending.getByRole("button", { name: "Confirm request" }).click();
+        }
+        await expect(pending).toHaveCount(0);
+        await builder.reload();
+        if (action === "Request changes") await expect(builder.getByText("Tell players what to check after the race.")).toBeVisible();
+      }
+      await guest.reload();
+      await expect(guest.getByText("Race twice and check your saved lap time.")).toBeVisible();
+      await expect(guest.getByRole("link", { name: /Open beta/ })).toHaveAttribute("href", "/tester/releases/" + main.releaseId);
     });
 
     await test.step("A new public version is discoverable in My betas but does not take a place", async () => {

@@ -52,13 +52,6 @@ export async function authorizeMediaRenewal(request: Request, id: string) {
       (request.headers.has("origin") && request.headers.get("origin") !== appOrigin)) throw denied();
   const session = await auth.api.getSession({ headers: request.headers });
   await consumeRateLimit({ request, userId: session?.user.id, action: "project-media.renew", limit: 120, windowMs: 10 * 60_000 });
-  const media = await prisma.projectMedia.findFirst({
-    where: { id, status: "READY", deletedAt: null, project: { deletedAt: null } },
-    select: { storageKey: true, projectId: true, project: { select: { ownerId: true } } },
-  });
-  if (!media) throw denied();
-  if (session?.user.id === media.project.ownerId || (session && await testerCanViewMedia(session.user.id, media.projectId, id))) return media.storageKey;
-
   // Invite previews may be anonymous. A same-origin referring invite URL carries
   // the existing bearer credential; validate it, never trust Referer as authorization.
   // Missing/referrer-stripped requests fail closed instead of inventing public access.
@@ -70,7 +63,34 @@ export async function authorizeMediaRenewal(request: Request, id: string) {
     const match = /^\/invite\/([a-zA-Z0-9_-]{20,512})\/?$/.exec(referrer.pathname);
     if (referrer.origin === appOrigin && match) token = match[1];
   } catch { /* No usable invite credential. */ }
-  if (path && await canRenewListingMedia(id, media.projectId, path)) return media.storageKey;
+  const listingId = path && /^\/beta\/([^/]+)$/.exec(path)?.[1];
+  if (path && (listingId || path === "/explore")) {
+    // The referrer selects a scope, not a grant. In particular, a detail page
+    // can be UNLISTED, so constrain retained artwork to this exact public listing.
+    const media = await prisma.projectMedia.findFirst({
+      where: {
+        id, deletedAt: null, project: { deletedAt: null },
+        ...(path === "/explore" ? { kind: { in: ["ICON", "BANNER"] } } : {}),
+        OR: [
+          { status: "READY" },
+          { status: "RETAINED", project: { releases: { some: { betaListing: {
+            ...(listingId ? { id: listingId } : {}), mode: "PUBLIC", review: "APPROVED",
+            withdrawnAt: null, mediaIds: { has: id },
+          } } } } },
+        ],
+      },
+      select: { storageKey: true, projectId: true },
+    });
+    if (media && await canRenewListingMedia(id, media.projectId, path)) return media.storageKey;
+    throw denied();
+  }
+
+  const media = await prisma.projectMedia.findFirst({
+    where: { id, status: "READY", deletedAt: null, project: { deletedAt: null } },
+    select: { storageKey: true, projectId: true, project: { select: { ownerId: true } } },
+  });
+  if (!media) throw denied();
+  if (session?.user.id === media.project.ownerId || (session && await testerCanViewMedia(session.user.id, media.projectId, id))) return media.storageKey;
   if (token) {
     const invite = await getInvitePreview(token, session?.user.id);
     if (invite && !invite.isFull && invite.project.id === media.projectId) return media.storageKey;

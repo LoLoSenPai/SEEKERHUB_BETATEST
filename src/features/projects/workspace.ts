@@ -21,7 +21,7 @@ export const getProjectWorkspace = cache(async (slug: string) => {
         select: {
           id: true, versionName: true, versionCode: true, status: true,
           buildAsset: { select: { fileSizeBytes: true } },
-          betaListing: { select: { mode: true, review: true, withdrawnAt: true } },
+          betaListing: { select: { mode: true, review: true, changesRequested: true, withdrawnAt: true } },
         },
       },
     },

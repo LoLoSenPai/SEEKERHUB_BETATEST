@@ -25,7 +25,7 @@ export default async function TesterReleaseDetailPage({ params }: { params: Prom
   if (!result?.decision.canViewMetadata) notFound();
   const { release, decision, user } = result;
   const [media, versions, recentView, checks] = await Promise.all([
-    getProjectMedia(release.projectId, release.betaListing?.mediaIds),
+    getProjectMedia(release.projectId, release.betaListing),
     decision.canSubmitFeedback || release.accessPolicy?.allowPreviousReleases
       ? getAccessibleReleasesForUser(session.user.id, release.projectId) : [],
     prisma.releaseViewEvent.findFirst({ where: { releaseId, userId: session.user.id }, select: { id: true } }),

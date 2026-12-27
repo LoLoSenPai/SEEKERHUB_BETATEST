@@ -97,6 +97,11 @@ test("builder publishes a one-seat unlisted Android beta and a new guest joins w
       await expect(page.getByLabel("Public publisher name")).toHaveValue(publisherName);
       await page.getByLabel("Testing focus", { exact: true }).fill(focus);
       await audience.selectOption("seeker");
+      const category = page.getByLabel("Category", { exact: true });
+      await expect(category).toHaveValue("");
+      await reviewButton.click();
+      await expect(page.locator("form").getByRole("alert")).toContainText("Choose a category");
+      await category.selectOption("TOOLS");
       await reviewButton.click();
       await expect(review).toContainText("A verified APK signer is required.");
       await expect(review).toContainText("verified Seeker Genesis Token");

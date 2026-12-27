@@ -59,7 +59,7 @@ function BetaFields({ distribution, onDistribution }: DistributionProps) {
         : "Anyone with the link can share it. This beta will not appear in Explore."}
       {" "}Eligible testers can join this release without an invitation.
     </p>
-    <ListingFields details={distribution} onChange={update} />
+    <ListingFields mode={mode} details={distribution} onChange={update} />
     <div className="grid gap-2 border-t border-border pt-5">
       <Label htmlFor="beta-audience">Who can join?</Label>
       <Select id="beta-audience" name="betaAudience" value={audience} aria-describedby="beta-requirement"

@@ -31,6 +31,18 @@ async function serializable<T>(action: (tx: Prisma.TransactionClient) => Promise
   }
 }
 
+// Call under the project lock, shared with publication. Closing recruitment or
+// temporarily hiding a release does not invalidate its approved snapshot.
+export async function hasApprovedMediaReference(tx: Prisma.TransactionClient, media: Pick<ProjectMedia, "id" | "projectId">) {
+  return Boolean(await tx.betaListing.findFirst({
+    where: {
+      mode: "PUBLIC", review: "APPROVED", withdrawnAt: null,
+      release: { projectId: media.projectId }, mediaIds: { has: media.id },
+    },
+    select: { id: true },
+  }));
+}
+
 export async function queueMediaDeletion(tx: Prisma.TransactionClient, media: ProjectMedia, scheduledFor = new Date()) {
   await tx.projectMedia.update({ where: { id: media.id }, data: { status: "DELETING", deletedAt: new Date() } });
   await tx.storageDeletionTask.upsert({
@@ -57,7 +69,7 @@ export async function reserveMediaQuota(input: {
     const projectBytes = rows.reduce((sum, row) => sum + row.fileSizeBytes, 0n);
     if (projectBytes + bytes > BigInt(MAX_PROJECT_MEDIA_BYTES)) throw new AppError("Project media needs free capacity within its 8 MiB limit. Wait for cleanup or remove an image.", 413, "PROJECT_MEDIA_QUOTA_EXCEEDED");
     if (profile.usedStorageBytes + profile.reservedStorageBytes + bytes > profile.maxStorageBytes) throw new AppError("Not enough storage capacity for this image and any replaced image awaiting cleanup.", 413, "STORAGE_QUOTA_EXCEEDED");
-    const active = rows.filter((row) => row.kind === input.kind && row.status !== "DELETING");
+    const active = rows.filter((row) => row.kind === input.kind && (row.status === "READY" || row.status === "PENDING"));
     const original = input.replaceId
       ? active.find((row) => row.id === input.replaceId && row.status === "READY")
       : input.kind === "SCREENSHOT" ? undefined : active.find((row) => row.status === "READY");
@@ -107,7 +119,11 @@ export async function storeProjectMedia(input: {
     if (media.replacesId) {
       const original = await tx.projectMedia.findUnique({ where: { id: media.replacesId } });
       if (!original || original.projectId !== media.projectId || original.status !== "READY") throw new AppError("The original image changed. Please retry.", 409, "MEDIA_REPLACEMENT_CHANGED");
-      await queueMediaDeletion(tx, original);
+      if (await hasApprovedMediaReference(tx, original)) {
+        await tx.projectMedia.update({ where: { id: original.id }, data: { status: "RETAINED" } });
+      } else {
+        await queueMediaDeletion(tx, original);
+      }
     }
     const moved = await tx.builderProfile.updateMany({
       where: { userId: input.userId, reservedStorageBytes: { gte: media.fileSizeBytes } },

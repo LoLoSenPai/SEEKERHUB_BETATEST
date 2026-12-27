@@ -27,6 +27,7 @@ function versionInfo(build: ProjectWorkspace["releases"][number]) {
   if (build.status === "ARCHIVED") return { label: "Archived", icon: null };
   if (!build.betaListing) return { label: "Private", icon: LockKeyhole };
   if (build.betaListing.mode === "UNLISTED") return { label: "Unlisted", icon: Link2 };
+  if (build.betaListing.changesRequested) return { label: "Changes requested", icon: Globe };
   const labels = { PENDING: "In review", APPROVED: "Public", REJECTED: "Rejected", SUSPENDED: "Suspended" };
   return { label: labels[build.betaListing.review], icon: Globe };
 }
@@ -64,7 +65,7 @@ async function Preview({ release, workspace }: { release: OwnerBuild; workspace:
   const listing = release.betaListing;
   const profile = listing ?? workspace.project;
   // A published listing can have a different name, banner and screenshots from the current app profile.
-  const media = listing ? await getProjectMedia(workspace.project.id, listing.mediaIds) : workspace.media;
+  const media = listing ? await getProjectMedia(workspace.project.id, listing) : workspace.media;
   return <div className="min-w-0">
     {media.some(item => item.kind === "BANNER") && <div className="hidden min-[800px]:block"><AppBanner media={media} /></div>}
     <TesterPreview>
@@ -135,7 +136,8 @@ export async function Builds({ slug, releaseId, invite, published }: {
     </div>
     <div className={styles.detail} key={selected}>
       {release ? isDraft ? <Draft release={release} />
-        : <BuildDetail release={release} published={published} invite={invite} />
+        : <BuildDetail release={release} published={published} invite={invite}
+            profile={{ name: project.name, description: project.description, mediaIds: workspace.media.map(item => item.id) }} />
         : <section>
           <h2 className="text-2xl font-bold">{draft ? "Finish your draft" : "No active build"}</h2>
           <p className="my-4 text-muted-foreground">{draft ? "Choose who can test before sharing." : "Choose an archived build to manage it or upload a new one."}</p>

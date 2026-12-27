@@ -3,11 +3,12 @@ import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
 import { Select } from "@/src/components/ui/select";
 import { Textarea } from "@/src/components/ui/textarea";
-import { betaCategories, type Beta } from "@/src/features/releases/release-wizard";
+import { betaCategories, listingCategory, type BetaDraft, type Distribution } from "@/src/features/releases/release-wizard";
 
-export type ListingDetails = Omit<Beta, "mode">;
+export type ListingDetails = Omit<BetaDraft, "mode">;
 
-export function ListingFields({ details, onChange }: {
+export function ListingFields({ details, onChange, mode = "PUBLIC" }: {
+  mode?: Distribution["mode"];
   details: ListingDetails;
   onChange: (value: ListingDetails) => void;
 }) {
@@ -24,8 +25,9 @@ export function ListingFields({ details, onChange }: {
       </div>
       <div className="grid min-w-0 content-start gap-2">
         <Label htmlFor={prefix + "-beta-category"}>Category</Label>
-        <Select id={prefix + "-beta-category"} name="betaCategory" value={category}
+        <Select id={prefix + "-beta-category"} name="betaCategory" required value={listingCategory(mode, category)}
           onChange={event => update({ category: event.target.value as ListingDetails["category"] })}>
+          {mode === "PUBLIC" && <option value="" disabled>Choose a category</option>}
           {Object.entries(betaCategories).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </Select>
       </div>

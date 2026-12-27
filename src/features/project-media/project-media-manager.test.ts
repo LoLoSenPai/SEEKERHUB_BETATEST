@@ -104,5 +104,7 @@ describe("project media hydration boundary", () => {
     expect(markup).toContain('aria-label="Remove app icon"');
     expect(markup).not.toContain('>Replace app icon<');
     expect(markup).toContain("Click an image to replace it.");
+    expect(markup).toContain("Public betas keep the original image until a listing update is approved.");
+    expect(markup).toContain("originals kept for public betas");
   });
 });

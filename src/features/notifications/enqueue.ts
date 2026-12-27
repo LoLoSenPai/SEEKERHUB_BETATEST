@@ -4,7 +4,8 @@ export const hour = 3_600_000;
 
 type Alert =
   | { kind: "FEEDBACK" | "BETA_REPORT" | "SITE_FEEDBACK" | "BETA_REVIEW"; subjectId: string }
-  | { kind: "APPROVED" | "REJECTED" | "SUSPENDED" | "RESTORED"; subjectId: string; eventId: string };
+  | { kind: "APPROVED" | "REJECTED" | "CHANGES_REQUESTED" | "REVISION_CHANGES" | "REVISION_REJECTED" |
+      "SUSPENDED" | "RESTORED"; subjectId: string; eventId: string };
 
 export const inboxWindows: Readonly<Record<string, number>> = {
   FEEDBACK: hour,

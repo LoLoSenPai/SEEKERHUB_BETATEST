@@ -1,5 +1,5 @@
 import type { NotificationJob, Prisma } from "@prisma/client";
-import { activeBetaRelease, openBetasEnabled } from "@/src/features/betas/policy";
+import { openBetasEnabled, pendingReviews } from "@/src/features/betas/policy";
 import { sendTransactionalEmail } from "@/src/lib/email";
 import type { EmailInput } from "@/src/lib/email-template";
 import { getServerEnv } from "@/src/lib/env";
@@ -34,7 +34,7 @@ async function resolveMessage(db: Prisma.TransactionClient, { kind, subjectId }:
       };
     }
     if (!openBetasEnabled()) return null;
-    const where = { review: "PENDING", mode: "PUBLIC", withdrawnAt: null, release: activeBetaRelease } as const;
+    const where = pendingReviews;
     const count = await db.betaListing.count({ where });
     if (!count) return null;
     const path = "/admin/betas?view=pending";
@@ -43,12 +43,13 @@ async function resolveMessage(db: Prisma.TransactionClient, { kind, subjectId }:
       path, actionLabel: "Review submissions",
     };
     const pending = await db.betaListing.findFirst({ where, select: {
-      ...listingFields, release: { select: { projectId: true, versionName: true } },
+      ...listingFields, revision: { select: listingFields }, release: { select: { projectId: true, versionName: true } },
     } });
-    const app = pending && await emailApp(db, pending, pending.release);
+    const app = pending && await emailApp(db, pending.revision ?? pending, pending.release);
     return app && {
       ...common, app, subject: `${app.label} is ready for review`, heading: "Ready for review",
-      text: "Check the build and its public listing before it appears in Explore.",
+      text: pending?.revision ? "Review the proposed changes before they replace the approved listing."
+        : "Check the build and its public listing before it appears in Explore.",
       path, actionLabel: "Review submission",
     };
   }
@@ -88,32 +89,39 @@ async function resolveMessage(db: Prisma.TransactionClient, { kind, subjectId }:
       path: "/builder/apps/" + encodeURIComponent(project.slug), actionLabel: "View project",
     };
   }
-  if (kind !== "APPROVED" && kind !== "REJECTED") return null;
+  const approved = kind === "APPROVED";
+  const revision = kind === "REVISION_CHANGES" || kind === "REVISION_REJECTED";
+  const changes = kind === "CHANGES_REQUESTED" || kind === "REVISION_CHANGES";
+  if (!approved && !revision && !changes && kind !== "REJECTED") return null;
   const release = await db.release.findFirst({
     where: {
       id: subjectId, status: "PUBLISHED", deletedAt: null,
-      betaListing: { mode: "PUBLIC", review: kind, withdrawnAt: null },
+      betaListing: {
+        mode: "PUBLIC", review: approved || revision ? "APPROVED" : "REJECTED", withdrawnAt: null,
+        changesRequested: !revision && changes,
+        revision: revision ? { status: changes ? "CHANGES_REQUESTED" : "REJECTED" } : null,
+      },
       project: { owner, deletedAt: null, betaSuspendedAt: null },
     },
     select: {
       projectId: true, versionName: true,
       project: { select: { slug: true, owner: { select: { email: true } } } },
-      betaListing: { select: { ...listingFields, id: true } },
+      betaListing: { select: { ...listingFields, id: true, revision: { select: listingFields } } },
     },
   });
   if (!release?.betaListing || needsAccountEmail(release.project.owner.email)) return null;
-  const approved = kind === "APPROVED";
-  const app = await emailApp(db, release.betaListing, release);
+  const app = await emailApp(db, release.betaListing.revision ?? release.betaListing, release);
   const manage = "/builder/apps/" + encodeURIComponent(release.project.slug) + "/releases/" + encodeURIComponent(subjectId);
   const showListing = approved && openBetasEnabled();
   return {
     to: release.project.owner.email, section: "Publishing", footer: publisherFooter, app,
-    subject: approved ? `${app.label} has been approved!` : `${app.label} needs changes`,
-    heading: approved ? "Your beta is approved" : "Changes requested",
+    subject: approved ? `${app.label} has been approved!` : changes ? `${app.label} needs changes` : `${app.label}: submission rejected`,
+    heading: approved ? "Your beta is approved" : changes ? "Changes requested" : "Submission rejected",
     text: approved
       ? showListing ? "Check enrollment on your public listing, then share it with your community."
         : "Public listings are currently paused. You can still manage your build."
-      : "Read the review notes, update your listing and submit it again.",
+      : (revision ? "Your approved listing has not changed. " : "") +
+        (changes ? "Read the review notes, update your listing and submit it again." : "Read the review notes to see why this submission was rejected."),
     path: showListing ? "/beta/" + encodeURIComponent(release.betaListing.id) : manage,
     actionLabel: showListing ? "View public listing" : approved ? "Manage build" : "View review notes",
     secondary: showListing ? { label: "Manage build", path: manage } : undefined,

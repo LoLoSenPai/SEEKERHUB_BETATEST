@@ -1,45 +1,158 @@
-.columns {
+.card {
+  container: review / inline-size;
   display: grid;
-  gap: 1.25rem;
   grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding: clamp(1rem, 2vw, 1.65rem);
+  border: 1px solid var(--border);
+  border-radius: 1.5rem;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--brand) 4%, transparent), transparent 28rem), var(--card);
+  font-size: .9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
+
+.meta, .facts, .controls, .decisions, .otherActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .6rem;
+}
+
+.meta {
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border);
+  font-weight: 650;
+}
+
+.meta time {
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: .8rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.status, .eyebrow {
+  color: var(--brand);
+  font-weight: 750;
+  font-size: .72rem;
+  letter-spacing: .11em;
+  text-transform: uppercase;
+}
+
+.status {
+  padding: .3rem .7rem;
+  border-radius: 2rem;
+  background: var(--brand-soft);
+}
+
+.columns, .preview, .panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 1rem;
+}
+
+.columns { gap: clamp(1.25rem, 3cqw, 2.5rem); }
+.identity { display: flex; align-items: center; gap: clamp(.75rem, 2cqw, 1.2rem); }
+.identity .icon { width: clamp(3.75rem, 8cqw, 5.75rem); height: auto; aspect-ratio: 1; border-radius: 22%; }
+.identity p { color: var(--muted-foreground); }
+.identity h2 {
+  margin-block: .2rem;
+  font-size: clamp(1.55rem, 3.5cqw, 2.65rem);
+  font-weight: 800;
+  line-height: 1.08;
+}
+
+/* The generic banner fallback isn't part of the submitted snapshot. */
+.banner:has(img[src="/images/workspace-atmosphere.png"]) { display: none; }
+
+.facts {
+  gap: .4rem 1rem;
+  padding-block: .85rem;
+  border-block: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: .855rem;
+  font-weight: 600;
+}
+
+.card h3 { font-weight: 750; font-size: 1.2rem; line-height: 1.2; }
+.copy p { margin-top: .45rem; font-size: 1rem; line-height: 1.55; white-space: pre-line; }
+
+.noMedia, .warning, .notice {
+  padding: .75rem 1rem;
+  border-radius: var(--radius);
+}
+
+.noMedia { border: 1px dashed var(--border); color: var(--muted-foreground); }
+.warning {
+  background: color-mix(in srgb, var(--danger) 7%, var(--card));
+  border-left: 3px solid var(--danger);
+}
+.warning strong { color: var(--danger); }
+.notice { background: var(--brand-soft); }
+.notice strong { color: var(--brand); }
 
 .panel {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+  gap: .8rem;
+}
+
+.checklist {
   display: grid;
-  align-content: start;
-  min-width: 0;
-  gap: 0.75rem;
+  gap: .65rem;
+  list-style: disc;
+  padding: 0 0 1.2rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: .35rem;
 }
 
-.panel dt {
-  color: var(--muted-foreground);
-  font-size: 0.8125rem;
+.checklist li { padding-left: .2rem; }
+.checklist li::marker { color: var(--brand); }
+.checks {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: .6rem 1rem;
 }
 
-.panel dd {
-  white-space: pre-wrap;
+.panel dt { color: var(--muted-foreground); }
+.panel code { font-size: .825rem; }
+.details { border-top: 1px solid var(--border); }
+.details summary { padding-block: .8rem; font-weight: 700; color: var(--brand); }
+.details dd + dt { margin-top: .65rem; }
+.details dl { user-select: text; }
+
+.controls {
+  justify-content: space-between;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  gap: 1rem;
 }
+.controls form { width: 100%; }
+.controls p[role] { flex-basis: 100%; }
+.otherActions { margin-left: auto; }
+.approve { background: var(--brand); color: var(--card); }
+.reject { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+.reject:hover { background: color-mix(in srgb, var(--danger) 8%, var(--card)); }
 
-.panel dd + dt {
-  margin-top: 0.625rem;
-}
-
-.panel code {
-  font-size: 0.8125rem;
-}
-
-/* AppBanner's generic fallback isn't part of the submitted snapshot. */
-.banner:has(img[src="/images/workspace-atmosphere.png"]) {
-  display: none;
-}
-
-@media (min-width: 52rem) {
-  .columns {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .panel + .panel {
+@container review (min-width: 49rem) {
+  .columns { grid-template-columns: minmax(0, 1.35fr) minmax(21rem, 1fr); }
+  .panel {
     border-left: 1px solid var(--border);
-    padding-left: 1.25rem;
+    border-top: 0;
+    padding: 0 0 0 clamp(1.25rem, 3cqw, 2.5rem);
   }
+}
+
+@container review (max-width: 34rem) {
+  .decisions, .otherActions { width: 100%; }
+  .decisions button, .otherActions button { flex: 1 1 auto; }
+  .decisions + .otherActions { padding-top: 1rem; border-top: 1px solid var(--border); }
+  .meta time { margin-left: 0; }
+}
+
+@container review (max-width: 26rem) {
+  .decisions { flex-direction: column; align-items: stretch; }
 }

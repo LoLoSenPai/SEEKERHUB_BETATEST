@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  transaction: vi.fn(), queryRaw: vi.fn(), put: vi.fn(),
+  transaction: vi.fn(), queryRaw: vi.fn(), put: vi.fn(), listing: vi.fn(),
   project: { findFirst: vi.fn() },
   profile: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   media: { findFirst: vi.fn(), findMany: vi.fn(), findUniqueOrThrow: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
@@ -11,7 +11,7 @@ vi.mock("@/src/lib/db", () => ({ prisma: { $transaction: mocks.transaction } }))
 vi.mock("@/src/lib/storage/project-media", () => ({ uploadNormalizedMedia: mocks.put }));
 import { deleteProjectMedia, reserveMediaQuota, storeProjectMedia } from "./service";
 
-const tx = { $queryRaw: mocks.queryRaw, appProject: mocks.project, builderProfile: mocks.profile, projectMedia: mocks.media, storageDeletionTask: mocks.tasks };
+const tx = { $queryRaw: mocks.queryRaw, appProject: mocks.project, builderProfile: mocks.profile, projectMedia: mocks.media, storageDeletionTask: mocks.tasks, betaListing: { findFirst: mocks.listing } };
 const input = { userId: "owner", projectId: "project", kind: "ICON" as const, bytes: 100, width: 512, height: 512 };
 beforeEach(() => {
   vi.resetAllMocks();
@@ -99,6 +99,15 @@ describe("persistent media quota and lifecycle", () => {
     mocks.media.findMany.mockResolvedValue([{ fileSizeBytes: 8n * 1024n * 1024n, status: "DELETING" }]);
     await expect(reserveMediaQuota(input)).rejects.toMatchObject({ code: "PROJECT_MEDIA_QUOTA_EXCEEDED" });
   });
+  it("charges retained originals without occupying a screenshot slot or permitting another replacement", async () => {
+    const retained = { id: "old", position: 0, kind: "SCREENSHOT", status: "RETAINED", fileSizeBytes: 100n };
+    const screenshot = { ...input, kind: "SCREENSHOT" as const };
+    mocks.media.findMany.mockResolvedValue([retained]);
+    await expect(reserveMediaQuota(screenshot)).resolves.toMatchObject({ position: 0 });
+    await expect(reserveMediaQuota({ ...screenshot, replaceId: "old" })).rejects.toMatchObject({ code: "MEDIA_NOT_FOUND" });
+    mocks.media.findMany.mockResolvedValue([{ ...retained, fileSizeBytes: 8n * 1024n * 1024n }]);
+    await expect(reserveMediaQuota(screenshot)).rejects.toMatchObject({ code: "PROJECT_MEDIA_QUOTA_EXCEEDED" });
+  });
   it("bounds screenshots and prevents duplicate pending slots", async () => {
     mocks.media.findMany.mockResolvedValue([0, 1, 2, 3, 4].map((position) => ({ position, kind: "SCREENSHOT", status: "READY", fileSizeBytes: 1n })));
     await expect(reserveMediaQuota({ ...input, kind: "SCREENSHOT" })).rejects.toMatchObject({ code: "MEDIA_SLOT_LIMIT" });
@@ -123,10 +132,30 @@ describe("persistent media quota and lifecycle", () => {
     expect(mocks.media.update).toHaveBeenCalledWith({ where: { id: "old" }, data: { status: "DELETING", deletedAt: expect.any(Date) } });
     expect(mocks.tasks.delete).toHaveBeenCalledOnce();
   });
-  it("does not free quota on logical deletion", async () => {
+  it("retains a replaced image only for an approved public snapshot of this project", async () => {
+    const old = { id: "old", projectId: "project", kind: "ICON", position: 0, status: "READY", fileSizeBytes: 50n, storageKey: "old-key" };
+    mocks.media.findMany.mockResolvedValue([old]);
+    mocks.media.findUnique.mockResolvedValue(old);
+    mocks.listing.mockResolvedValue({ id: "approved" });
+    await storeProjectMedia({ ...input, replaceId: old.id, data: Buffer.alloc(100) });
+    expect(mocks.listing).toHaveBeenCalledWith({
+      where: { mode: "PUBLIC", review: "APPROVED", withdrawnAt: null, release: { projectId: "project" }, mediaIds: { has: "old" } },
+      select: { id: true },
+    });
+    expect(mocks.media.update).toHaveBeenNthCalledWith(1, { where: { id: "old" }, data: { status: "RETAINED" } });
+    expect(mocks.media.update).toHaveBeenNthCalledWith(2, { where: { id: expect.any(String) }, data: { status: "READY", readyAt: expect.any(Date) } });
+    expect(mocks.tasks.upsert).not.toHaveBeenCalled();
+    expect(mocks.profile.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: { reservedStorageBytes: { decrement: 100n }, usedStorageBytes: { increment: 100n } },
+    }));
+  });
+  it("queues explicit removal even for a published image without freeing quota", async () => {
+    mocks.listing.mockResolvedValue({ id: "approved" });
     mocks.media.findFirst.mockResolvedValue({ id: "m", status: "READY", storageKey: "key" });
     mocks.media.count.mockResolvedValue(0);
     await deleteProjectMedia("owner", "project", "m");
+    expect(mocks.listing).not.toHaveBeenCalled();
+    expect(mocks.media.update).toHaveBeenCalledWith({ where: { id: "m" }, data: { status: "DELETING", deletedAt: expect.any(Date) } });
     expect(mocks.tasks.upsert).toHaveBeenCalledOnce(); expect(mocks.profile.updateMany).not.toHaveBeenCalled();
   });
 });

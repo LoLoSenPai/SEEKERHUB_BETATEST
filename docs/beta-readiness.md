@@ -1,5 +1,12 @@
 # Beta readiness checkpoint
 
+## Public listing corrections (2026-12-28)
+
+- Apply `20261228010000_public_listing_revisions` after the first thirteen migrations, before deploying the matching client. It adds a review flag, a separate proposed snapshot and a retained media state. It does not publish or edit existing listings. Keep the schema and a revision-aware build when rolling back after writes.
+- In **Builds > Edit public listing**, choose the category explicitly and confirm the current app profile and images. Editing the profile alone does not submit changes. An approved listing stays online at its existing address until the next approval. Its APK, audience, places and prior enrollments do not change.
+- In **Admin > Beta review**, inspect the submitted visuals, publisher, package, claims and testing instructions. Verify that the APK and signer make sense; automated checks are not a safety guarantee. No images is a warning; missing submitted files block approval. Both **Request changes** and **Reject** require a note visible to the builder. A decision on an update does not take down the approved version; suspension is a separate project-wide action.
+- Replacing an image preserves the approved original until no approved public listing needs it. Explicit deletion still removes the selected image. Retained originals count against storage until cleanup. Changing visibility or suspending the project cancels pending updates.
+
 ## Community launch and APK verification (2026-12-27)
 
 - After the first eleven migrations, deploy `20261227190000_community_launch` and `20261227193000_apk_signing_hint` in order. Both are additive; no historical consent, certificate assessment or public listing is inferred. Rehearse on an isolated branch from a Neon backup. Rebuild the app and Prisma client from the same commit, rather than deploying local QA output.

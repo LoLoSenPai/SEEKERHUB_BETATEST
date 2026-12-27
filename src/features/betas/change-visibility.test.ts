@@ -42,6 +42,16 @@ describe("ChangeVisibility", () => {
     });
   });
 
+  it("only falls back to Other for Unlisted and preserves a saved Other category", () => {
+    const blank = { ...draft, details: { ...details, category: "" as const } };
+    const fromPrivate = { ...release, current: "PRIVATE" as const };
+    expect(() => prepareVisibilityChange(fromPrivate, blank)).toThrow(/category/);
+    expect(prepareVisibilityChange(fromPrivate, { ...blank, mode: "UNLISTED" }))
+      .toMatchObject({ details: { category: "OTHER" } });
+    expect(prepareVisibilityChange(release, { ...draft, details: { ...details, category: "OTHER" } }))
+      .toMatchObject({ details: { category: "OTHER" } });
+  });
+
   it("allows exactly the enrolled count and converts a local deadline to ISO", () => {
     const expiry = "2099-06-02T14:30";
     expect(prepareVisibilityChange({ ...release, current: "PRIVATE" }, {

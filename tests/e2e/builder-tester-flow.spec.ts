@@ -101,7 +101,20 @@ test("uploads a synthetic APK through the UI and serves the exact bytes to a gue
     expect(release.buildAsset?.hasApkSignature).toBe(true);
     expect(release.buildAsset?.fileSizeBytes).toBe(BigInt(apk.length));
     await page.getByRole("button", { name: "QR code" }).click();
-    await expect(page.getByRole("dialog").locator("canvas")).toBeVisible();
+    const qrDialog = page.getByRole("dialog");
+    const qr = qrDialog.locator("canvas");
+    await expect(qr).toBeVisible();
+    await expect(qr).toHaveAttribute("width", "1024");
+    await expect(qr).toHaveAttribute("height", "1024");
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: width === 390 ? 700 : 1000 });
+      expect(await qrDialog.evaluate(dialog =>
+        dialog.scrollWidth <= dialog.clientWidth && dialog.scrollHeight <= dialog.clientHeight)).toBe(true);
+      const bounds = await qr.boundingBox();
+      expect(bounds!.width).toBeGreaterThan(200);
+      expect(bounds!.height).toBeCloseTo(bounds!.width, 0);
+      await qrDialog.screenshot({ path: testInfo.outputPath(`qr-${width}.png`) });
+    }
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Copy invite link" }).click();
     await expect(page.getByRole("button", { name: "Invite link copied" })).toBeVisible();

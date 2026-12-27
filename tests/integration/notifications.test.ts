@@ -340,10 +340,31 @@ integration("PostgreSQL notification outbox", () => {
     const mail = send.mock.calls[0][0];
     expect(mail).toMatchObject({
       to: owner.email, actionUrl: kind === "APPROVED" ? url("/beta/" + listing.id) : manage,
-      subject: kind === "APPROVED" ? "Orchard v1 has been approved!" : "Orchard v1 needs changes",
+      subject: kind === "APPROVED" ? "Orchard v1 has been approved!" : "Orchard v1: submission rejected",
     });
     expect(mail.secondary?.url).toBe(kind === "APPROVED" ? manage : undefined);
     expect(JSON.stringify(send.mock.calls)).not.toMatch(/CONFIDENTIAL|private\.example\.test|secret-token/);
+  });
+
+  it("uses the submitted update in review mail and skips superseded decisions", async () => {
+    vi.stubEnv("PUBLIC_BETAS_ENABLED", "true");
+    const { owner, listing, release } = await beta("APPROVED");
+    await db.betaListingRevision.create({ data: {
+      listingId: listing.id, name: "Orchard", category: "GAMES", publisherName: "Studio",
+      testingFocus: "Check the island", mediaIds: [],
+    } });
+    await queueNotification(db, { kind: "BETA_REVIEW", subjectId: listing.id }, new Date(randomInt(1, 200_000) * hour));
+    await drain();
+    expect(send.mock.calls[0][0]).toMatchObject({ subject: "Orchard v1 is ready for review", to: process.env.MODERATION_EMAIL });
+    await db.betaListingRevision.update({ where: { listingId: listing.id }, data: { status: "CHANGES_REQUESTED" } });
+    for (const kind of ["APPROVED", "REVISION_REJECTED", "REVISION_CHANGES"] as const) {
+      await queueNotification(db, { kind, subjectId: release.id, eventId: randomUUID() });
+    }
+    await drain();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0]).toMatchObject({
+      subject: "Orchard v1 needs changes", to: owner.email, text: expect.stringContaining("approved listing has not changed"),
+    });
   });
 
   it("keeps the build link but omits public URLs when Explore is disabled", async () => {

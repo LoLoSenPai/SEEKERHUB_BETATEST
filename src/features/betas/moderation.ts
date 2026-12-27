@@ -7,11 +7,13 @@ import { assertPublicCertificate, assertSigner, requireOpenBetas } from "./publi
 import { queueNotification } from "@/src/features/notifications/enqueue";
 
 export const reviewInput = z.strictObject({
-  action: z.enum(["approve", "reject", "feature", "unfeature", "suspend", "restore", "resolve"]),
+  action: z.enum(["approve", "requestChanges", "reject", "feature", "unfeature", "suspend", "restore", "resolve"]),
+  revision: z.literal(true).optional(),
   updatedAt: z.iso.datetime(),
   note: z.string().trim().min(5).max(500).optional(),
   reportId: z.cuid().optional(),
-}).refine(value => !["reject", "suspend", "restore", "resolve"].includes(value.action) || value.note, "Please explain this decision.")
+}).refine(value => !["requestChanges", "reject", "suspend", "restore", "resolve"].includes(value.action) || value.note, "Please explain this decision.")
+  .refine(value => !value.revision || ["approve", "requestChanges", "reject"].includes(value.action), "Select a review decision.")
   .refine(value => (value.action === "resolve") === Boolean(value.reportId), "Select a specific report to resolve.");
 
 export async function assertModerator(tx: Prisma.TransactionClient, userId: string) {
@@ -53,7 +55,7 @@ export async function reviewBeta(id: string, userId: string, input: z.infer<type
   return withAccessTransaction(async tx => {
     await assertModerator(tx, userId);
     const listing = await tx.betaListing.findUnique({
-      where: { id }, include: { release: { include: {
+      where: { id }, include: { revision: true, release: { include: {
         project: true, buildAsset: { select: { signerSha256: true, androidDebugCertificate: true } }, _count: { select: { enrollments: true } },
       } } },
     });
@@ -78,6 +80,7 @@ export async function reviewBeta(id: string, userId: string, input: z.infer<type
       if (suspend ? project.betaSuspendedAt : (!project.betaSuspendedAt || listing.review !== "SUSPENDED")) throw stale;
       await tx.appProject.update({ where: { id: project.id }, data: { betaSuspendedAt: suspend ? now : null } });
       if (suspend) {
+        await tx.betaListingRevision.deleteMany({ where: { listing: { release: { projectId: project.id } } } });
         update.reapprovalRequired = listing.mode === "PUBLIC" && !listing.withdrawnAt;
         await tx.betaListing.updateMany({
           where: { id: { not: id }, mode: "PUBLIC", withdrawnAt: null, release: { projectId: project.id } },
@@ -90,24 +93,39 @@ export async function reviewBeta(id: string, userId: string, input: z.infer<type
       }
       // A suspended public build may never appear merely because enforcement was lifted.
       update.review = suspend ? "SUSPENDED" : listing.mode === "PUBLIC" ? "PENDING" : "APPROVED";
+      update.changesRequested = false;
       update.reviewNote = note;
       update.reviewedAt = now;
       update.featured = false;
     } else {
       if (project.betaSuspendedAt || listing.withdrawnAt || listing.mode !== "PUBLIC") throw stale;
-      if (action === "approve" || action === "feature") {
+      if (action !== "unfeature") {
         const live = await tx.release.findFirst({ where: { id: release.id, ...activeBetaRelease }, select: { id: true } });
         const closed = availability(listing, release._count.enrollments, now) !== "open";
         // Full or closed builds with testers may need re-approval after a hold.
-        if (!live || (closed && (action !== "approve" || (!release._count.enrollments && !listing.reapprovalRequired)))) throw stale;
+        if (!live || (closed && (action === "feature" || (action === "approve" && !input.revision &&
+          !release._count.enrollments && !listing.reapprovalRequired)))) throw stale;
       }
       if (action === "feature" || action === "unfeature") {
         if (listing.review !== "APPROVED" || listing.featured === (action === "feature")) throw stale;
         if (action === "feature") await tx.betaListing.updateMany({ where: { featured: true }, data: { featured: false } });
         update.featured = action === "feature";
       } else {
-        if (listing.review !== "PENDING" || (action !== "reject" && action !== "approve")) throw stale;
+        if (action !== "reject" && action !== "approve" && action !== "requestChanges") throw stale;
+        const revision = listing.revision;
+        if (input.revision
+          ? listing.review !== "APPROVED" || revision?.status !== "PENDING"
+          : listing.review !== "PENDING" || revision) throw stale;
         if (action === "approve") {
+          // Serialize approval with media replacement and cleanup. Never approve
+          // a partial snapshot or pick a different image from the current profile.
+          await tx.$queryRaw`SELECT id FROM "AppProject" WHERE id = ${project.id} FOR UPDATE`;
+          const { mediaIds } = revision ?? listing;
+          if (mediaIds.length && await tx.projectMedia.count({
+            where: { projectId: project.id, id: { in: mediaIds }, status: "READY", deletedAt: null },
+          }) !== mediaIds.length) {
+            throw new AppError("Submitted images are missing. Ask the builder to resubmit the listing.", 409, "BETA_MEDIA_MISSING");
+          }
           assertPublicCertificate(release.buildAsset?.androidDebugCertificate);
           update.reapprovalRequired = false;
           const identity = assertSigner(project, release.buildAsset?.signerSha256 ?? null);
@@ -116,18 +134,32 @@ export async function reviewBeta(id: string, userId: string, input: z.infer<type
           });
           assertSigner({ ...project, approvedSignerSha256: pin.signerSha256 }, identity.signerSha256);
           await tx.appProject.update({ where: { id: project.id }, data: { approvedSignerSha256: pin.signerSha256 } });
+          if (revision) {
+            const { name, description, mediaIds, publisherName, category, testingFocus } = revision;
+            Object.assign(update, { name, description, mediaIds, publisherName, category, testingFocus });
+            await tx.betaListingRevision.delete({ where: { listingId: id } });
+          }
         }
-        update.review = action === "approve" ? "APPROVED" : "REJECTED";
-        update.reviewNote = note ?? null;
-        update.reviewedAt = now;
+        if (revision && action !== "approve") {
+          await tx.betaListingRevision.update({
+            where: { listingId: id },
+            data: { status: action === "requestChanges" ? "CHANGES_REQUESTED" : "REJECTED", reviewNote: note },
+          });
+        } else {
+          update.review = action === "approve" ? "APPROVED" : "REJECTED";
+          update.changesRequested = action === "requestChanges";
+          update.reviewNote = note ?? null;
+          update.reviewedAt = now;
+        }
       }
     }
     const saved = await tx.betaListing.updateMany({ where: { id, updatedAt: listing.updatedAt }, data: update });
     if (saved.count !== 1) throw stale;
-    if (action === "approve" || action === "reject") {
-      await queueNotification(tx, {
-        kind: action === "approve" ? "APPROVED" : "REJECTED", subjectId: release.id, eventId: input.updatedAt,
-      });
+    if (action === "approve" || action === "reject" || action === "requestChanges") {
+      const kind = action === "approve" ? "APPROVED" : action === "requestChanges"
+        ? input.revision ? "REVISION_CHANGES" : "CHANGES_REQUESTED"
+        : input.revision ? "REVISION_REJECTED" : "REJECTED";
+      await queueNotification(tx, { kind, subjectId: release.id, eventId: input.updatedAt });
     } else if (action === "suspend" || action === "restore") {
       await queueNotification(tx, {
         kind: action === "suspend" ? "SUSPENDED" : "RESTORED", subjectId: project.id, eventId: input.updatedAt,
@@ -135,7 +167,7 @@ export async function reviewBeta(id: string, userId: string, input: z.infer<type
       if (action === "restore") await queueNotification(tx, { kind: "BETA_REVIEW", subjectId: project.id });
     }
     await tx.auditLog.create({ data: {
-      actorUserId: userId, action: "beta." + action, targetType: "BetaListing", targetId: id,
+      actorUserId: userId, action: (input.revision ? "beta.revision." : "beta.") + action, targetType: "BetaListing", targetId: id,
       metadataJson: { projectId: release.projectId, previousReview: listing.review, note, reportId },
     } });
     return { id };

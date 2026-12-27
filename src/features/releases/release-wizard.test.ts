@@ -165,6 +165,21 @@ describe("open beta distribution", () => {
   const draftFields = { projectId, versionCode: 1, versionName: "1" };
   const beta = { mode: "PUBLIC", category: "GAMES", publisherName: "Studio One", testingFocus: "Try multiplayer" } as const;
 
+  it("requires a category for a new public listing, even after visiting Unlisted", () => {
+    const fresh = { ...initialDistribution("Studio"), testingFocus: "Try maps" };
+    const props = { previous, counts, groups, audience: null, link: initialLink,
+      onAudience: vi.fn(), onLink: vi.fn(), onDistribution: vi.fn() };
+    const unlisted = { ...fresh, mode: "UNLISTED" as const };
+    const publicBeta = { ...fresh, mode: "PUBLIC" as const };
+    expect(prepareBetaPublication("Notes", unlisted).invitation.beta?.category).toBe("OTHER");
+    expect(() => prepareBetaPublication("Notes", publicBeta)).toThrow(/category/);
+    const render = (distribution: Distribution) => renderToStaticMarkup(createElement(ReleaseAudience, { ...props, distribution }));
+    expect(render(unlisted)).toMatch(/<option[^>]*selected=""[^>]*>Other</);
+    expect(render(publicBeta)).toMatch(/<option[^>]*selected=""[^>]*>Choose a category</);
+    const saved = prepareBetaPublication("Notes", { ...publicBeta, category: "OTHER" });
+    expect(render(initialDistribution(null, saved))).toMatch(/<option[^>]*selected=""[^>]*>Other</);
+  });
+
   it.each(["PUBLIC", "UNLISTED"] as const)("round-trips %s with all three audiences and requires fresh consent", mode => {
     for (const audience of ["android", "wallet", "seeker"] as const) {
       const prepared = prepareBetaPublication("Notes", { ...settings, mode, audience });

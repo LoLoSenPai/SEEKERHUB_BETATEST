@@ -5,7 +5,7 @@ import { LinkProgress } from "@/src/components/layout/link-progress";
 import { PendingSubmitButton } from "@/src/components/ui/pending-submit-button";
 import { openBetasEnabled, visibilityRevision } from "@/src/features/betas/policy";
 import { ChangeVisibility } from "@/src/features/betas/change-visibility";
-import { PublisherListing } from "@/src/features/betas/publisher-listing";
+import { PublisherListing, type ListingProfile } from "@/src/features/betas/publisher-listing";
 import { betaSharing, releaseSharing, signerFingerprint } from "@/src/features/invites/share";
 import { ReleaseSharing } from "@/src/features/invites/release-sharing";
 import { setReleaseArchivedAction, trashReleaseAction } from "@/src/features/releases/actions";
@@ -49,7 +49,9 @@ export function AudienceDescription({ release }: { release: OwnerBuild }) {
   </>;
 }
 
-function BuildAccess({ release, invite, published }: { release: OwnerBuild; invite?: string; published?: boolean }) {
+type BuildProps = { release: OwnerBuild; invite?: string; published?: boolean; profile?: ListingProfile };
+
+function BuildAccess({ release, invite, published, profile }: BuildProps) {
   const { project, accessPolicy, previousListing, betaListing } = release;
   const revision = visibilityRevision(release);
   const archived = release.status === "ARCHIVED";
@@ -69,7 +71,7 @@ function BuildAccess({ release, invite, published }: { release: OwnerBuild; invi
         <ChangeVisibility versionName={release.versionName} key={release.id} releaseId={release.id} projectSlug={project.slug}
             revision={revision} current={betaListing?.mode ?? "PRIVATE"}
             publisherName={previousListing?.publisherName ?? project.publisherName ?? ""}
-            category={previousListing?.category ?? "OTHER"} testingFocus={previousListing?.testingFocus ?? ""}
+            category={previousListing?.category ?? ""} testingFocus={previousListing?.testingFocus ?? ""}
             maxSeats={previousListing?.maxSeats ?? null} closesAt={previousListing?.closesAt?.toISOString() ?? null}
             enrolled={release._count.enrollments} requiresWallet={accessPolicy.requireLinkedWallet}
             requiresSgt={accessPolicy.requireVerifiedSeeker}
@@ -77,7 +79,7 @@ function BuildAccess({ release, invite, published }: { release: OwnerBuild; invi
             androidDebugCertificate={release.buildAsset?.androidDebugCertificate === true}
             restricted={Boolean(accessPolicy.testerGroupId || accessPolicy.walletEntries.length)} />}
     </div>
-    {betaListing && !project.betaSuspendedAt && <div className="mt-4"><PublisherListing release={release} /></div>}
+    {betaListing && !project.betaSuspendedAt && <div className="mt-4"><PublisherListing release={release} profile={profile} /></div>}
     {!betaListing && !archived && !project.betaSuspendedAt && <div className="mt-3">
       <ReleaseSharing sharing={releaseSharing(release, project.inviteLinks, invite)}
         href={`/builder/apps/${project.slug}/invites?releaseId=${release.id}`}
@@ -140,7 +142,7 @@ async function BuildAnalytics({ release }: { release: OwnerBuild }) {
   </Disclosure>;
 }
 
-export function BuildDetail({ release, published, invite }: { release: OwnerBuild; published?: boolean; invite?: string }) {
+export function BuildDetail({ release, published, invite, profile }: BuildProps) {
   const { project, downloadEvents, _count } = release;
   const feedback = `/builder/feedback?app=${encodeURIComponent(project.slug)}&release=${release.id}`;
   return <>
@@ -148,7 +150,7 @@ export function BuildDetail({ release, published, invite }: { release: OwnerBuil
     <p className="font-medium text-muted-foreground min-[800px]:mt-1.5 xl:text-xl">
       {release.buildAsset ? formatBytes(release.buildAsset.fileSizeBytes) : "No APK"} · {format(release.publishedAt, "MMM d, yyyy")}
     </p>
-    <BuildAccess release={release} published={published} invite={invite} />
+    <BuildAccess release={release} published={published} invite={invite} profile={profile} />
     <dl className="mt-4 mb-5 grid grid-cols-2 divide-x divide-border border-y border-border py-5 text-sm text-muted-foreground tabular-nums xl:mb-6 xl:py-6 xl:text-lg">
       <div className="flex flex-col-reverse px-3">
         <dt>APK {downloadEvents.length === 1 ? "request" : "requests"}</dt>

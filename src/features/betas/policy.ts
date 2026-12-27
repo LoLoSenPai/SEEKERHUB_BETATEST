@@ -63,6 +63,11 @@ export const activeBetaRelease = {
   ],
 } satisfies Prisma.ReleaseWhereInput;
 
+export const pendingReviews = {
+  mode: "PUBLIC", withdrawnAt: null, release: activeBetaRelease,
+  OR: [{ review: "PENDING" }, { review: "APPROVED", revision: { status: "PENDING" } }],
+} satisfies Prisma.BetaListingWhereInput;
+
 export function testerReleaseScope(userId?: string): Prisma.ReleaseWhereInput {
   const listings: Prisma.ReleaseWhereInput[] = [
     { betaListing: { review: "APPROVED" } },

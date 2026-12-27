@@ -93,7 +93,7 @@ test("builder adds private app images and an invited tester can return to feedba
     const owner = await prisma.user.create({ data: { name: "Media QA builder", email, emailVerified: true, builderProfile: { create: {} } } });
     await prisma.account.create({ data: { userId: owner.id, accountId: owner.id, providerId: "credential", password: await hashPassword(password) } });
     const project = await prisma.appProject.create({ data: { ownerId: owner.id, name: "Orbit Notes", publisherName: "Orbit Labs", slug: `media-${id}`, description: "A quieter place for everyday ideas. Local QA fixture." } });
-    const release = await prisma.release.create({ data: { projectId: project.id, createdById: owner.id, versionName: "0.8.3", versionCode: 83, changelog: "Try saving a note and send us your feedback.", accessPolicy: { create: { requireInviteAcceptance: true } } } });
+    const release = await prisma.release.create({ data: { projectId: project.id, createdById: owner.id, versionName: "0.8.3", versionCode: 83, changelog: "Try saving a note and send us your feedback.\n- [ ] Save a note", accessPolicy: { create: { requireInviteAcceptance: true } } } });
     const token = randomBytes(24).toString("base64url");
     await prisma.inviteLink.create({ data: { projectId: project.id, releaseId: release.id, createdById: owner.id, tokenHash: createHash("sha256").update(token).digest("hex"), label: "Review testers" } });
     const page = await builder.newPage();
@@ -289,15 +289,37 @@ test("builder adds private app images and an invited tester can return to feedba
     }, { timeout: 15_000 });
     await test.step("Screenshot: tester with saved media", () => guest.screenshot({ path: testInfo.outputPath("tester-media-mobile.png"), fullPage: false, caret: "initial", timeout: 5_000 }));
     await expect(guest.getByLabel("Title", { exact: true })).toBeHidden();
+    const saved = guest.waitForResponse(r => r.url().endsWith("/test-checks") && r.ok());
+    await guest.getByRole("checkbox", { name: "Save a note" }).check();
+    await saved;
+    await guest.reload();
+    await expect(guest.getByRole("checkbox", { name: "Save a note" })).toBeChecked();
     await guest.getByRole("button", { name: "Give feedback" }).click();
     await guest.getByRole("radio", { name: "Bug" }).check();
     await guest.getByLabel("Title", { exact: true }).fill("Saved note disappeared");
     await guest.getByLabel("Description", { exact: true }).fill("Reopened the local QA build after saving a note.");
+    await guest.getByLabel("Attach screenshot").setInputFiles({ name: "note.png", mimeType: "image/png", buffer: image });
+    await expect(guest.getByRole("img", { name: "Screenshot preview" })).toBeVisible();
     await guest.getByRole("button", { name: "Submit feedback", exact: true }).click();
     await expect(guest.getByRole("status").filter({ hasText: "Feedback sent to the builder" })).toBeVisible();
+    const report = await prisma.feedbackReport.findFirstOrThrow({ where: { releaseId: release.id } });
+    const evidence = baseUrl + "/api/feedback/" + report.id + "/screenshot";
+    expect((await tester.request.get(evidence)).headers()["content-type"]).toBe("image/webp");
+    expect((await builder.request.get(evidence)).ok()).toBe(true);
+    expect((await outsider.request.get(evidence)).status()).toBe(404);
+    expect(report.notifyByEmail).toBe(false);
+    // Same version name as the SGT-only APK but a different, accessible build.
+    const patch = await prisma.release.create({ data: { projectId: project.id, createdById: owner.id,
+      versionName: "0.8.4", versionCode: 85, changelog: "Save fix",
+      accessPolicy: { create: { requireInviteAcceptance: true } },
+      inviteLinks: { create: { projectId: project.id, createdById: owner.id, tokenHash: randomUUID(), label: "Retest",
+        inviteClaims: { create: { userId: report.userId, grantedAt: new Date() } } } },
+    } });
     await page.setViewportSize({ width: 1536, height: 1024 });
     await page.goto(`${baseUrl}/builder/feedback?app=${project.slug}`);
     const reply = page.getByLabel("Reply to tester", { exact: true });
+    await expect(page.getByRole("link", { name: /Open screenshot/ })).toBeVisible();
+    await page.getByLabel("Target release").selectOption(patch.id);
     await reply.fill("Could you try saving again in 0.8.4?");
     await page.getByRole("button", { name: "Search this page" }).click();
     await page.getByRole("searchbox").fill("no matching report");
@@ -313,8 +335,35 @@ test("builder adds private app images and an invited tester can return to feedba
     await expect(page.getByText("Update saved.")).toBeVisible();
     await guest.getByRole("navigation", { name: "Mobile workspace" }).getByRole("link", { name: "Feedback", exact: true }).click();
     await expect(guest.getByRole("heading", { name: "Saved note disappeared" })).toBeVisible();
+    await expect(guest.getByRole("link", { name: /Retest .*85/ })).toHaveAttribute("href", "/tester/releases/" + patch.id);
+    await guest.getByRole("button", { name: "Fixed", exact: true }).click();
+    await expect(guest.getByRole("heading", { name: "Retest history" })).toBeVisible();
+    expect(await prisma.feedbackRetest.count({ where: { reportId: report.id, releaseId: patch.id, fixed: true } })).toBe(1);
+    await page.setViewportSize({ width: 1536, height: 1024 });
+    await page.goto(baseUrl + "/builder/apps/" + project.slug);
+    await expect(page.getByRole("region", { name: "Beta progress" })).toContainText("Tester-confirmed fixes");
+    await waitForWorkspaceAppearance(page);
+    await page.screenshot({ path: testInfo.outputPath("beta-progress.png") });
+    await prisma.downloadEvent.create({ data: { releaseId: release.id, userId: report.userId } });
     await guest.getByRole("navigation", { name: "Mobile workspace" }).getByRole("link", { name: "My apps", exact: true }).click();
     await expect(guest.getByRole("heading", { name: "Orbit Notes", exact: true })).toBeVisible();
+    await expect(guest.getByText("Newer build available")).toBeVisible();
+    await expect(guest.getByRole("link", { name: "Open that build" })).toHaveAttribute("href", "/tester/releases/" + release.id);
+    await waitForWorkspaceAppearance(guest);
+    await expect(guest.getByText("Feedback sent.", { exact: true })).toBeHidden();
+    await guest.screenshot({ path: testInfo.outputPath("tester-update.png") });
+    await guest.goto(baseUrl + "/tester/releases/" + patch.id);
+    await guest.getByRole("button", { name: "Give feedback" }).click();
+    const version = guest.getByLabel("Which build did you test?");
+    await expect(version).toHaveValue("");
+    await version.selectOption(release.id);
+    const description = "Tested the previous version on my phone.";
+    await guest.getByLabel("Description", { exact: true }).fill(description);
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await guest.getByRole("button", { name: "Submit feedback", exact: true }).click();
+    await expect(guest.getByRole("status").filter({ hasText: "Feedback sent to the builder" })).toBeVisible();
+    expect(await prisma.feedbackReport.findFirstOrThrow({ where: { userId: report.userId, description } })).toMatchObject({ releaseId: release.id });
+    await guest.goto(baseUrl + "/tester");
     await guest.getByRole("navigation", { name: "Mobile workspace" }).getByRole("link", { name: "Account", exact: true }).click();
     await expect(guest.getByRole("button", { name: "Sign out", exact: true })).toHaveCount(0);
     expect(pageErrors).toEqual([]);

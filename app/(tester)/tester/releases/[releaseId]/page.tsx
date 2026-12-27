@@ -5,6 +5,8 @@ import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
 import { BetaHero } from "@/src/features/tester/beta-hero";
 import styles from "@/src/features/tester/beta.module.css";
 import { TestPlan } from "@/src/features/tester/test-plan";
+import { lastRequested } from "@/src/features/tester/latest-apps";
+import { needsAccountEmail } from "@/src/lib/workspace";
 import { ReleaseActions } from "@/src/features/tester/release-actions";
 import { WalletLinkCard } from "@/src/features/wallet/wallet-link-card";
 import { getAccessibleReleasesForUser, getTesterRelease } from "@/src/features/projects/queries";
@@ -21,12 +23,16 @@ export default async function TesterReleaseDetailPage({ params }: { params: Prom
   const result = await getTesterRelease(releaseId, session.user.id);
   if (!result?.decision.canViewMetadata) notFound();
   const { release, decision, user } = result;
-  const [media, previous, recentView] = await Promise.all([
+  const [media, versions, recentView, checks] = await Promise.all([
     getProjectMedia(release.projectId),
-    release.accessPolicy?.allowPreviousReleases ? getAccessibleReleasesForUser(session.user.id).then(items =>
-      items.filter(item => item.projectId === release.projectId && item.publishedAt < release.publishedAt)) : [],
+    decision.canSubmitFeedback || release.accessPolicy?.allowPreviousReleases
+      ? getAccessibleReleasesForUser(session.user.id, release.projectId) : [],
     prisma.releaseViewEvent.findFirst({ where: { releaseId, userId: session.user.id }, select: { id: true } }),
+    release.changelog ? prisma.testCheck.findMany({ where: { releaseId, userId: session.user.id }, select: { task: true } }) : [],
   ]);
+  const previous = release.accessPolicy?.allowPreviousReleases ? versions.filter(item => item.publishedAt < release.publishedAt) : [];
+  const feedbackVersions = versions.filter(item => item.canSubmitFeedback);
+  if (decision.canSubmitFeedback && !feedbackVersions.some(v => v.id === releaseId)) notFound();
   const walletBlock = decision.reasons.some((reason) => reason.blocking && ["WALLET_REQUIRED", "WALLET_NOT_ALLOWLISTED", "SGT_VERIFICATION_REQUIRED", "SGT_VERIFICATION_EXPIRED"].includes(reason.code));
   const seekerBlock = decision.reasons.some((reason) => reason.blocking && ["SGT_VERIFICATION_REQUIRED", "SGT_VERIFICATION_EXPIRED"].includes(reason.code));
   if (!recentView) await prisma.releaseViewEvent.create({ data: { releaseId, userId: session.user.id, deviceProfileId: user.deviceProfiles[0]?.id } });
@@ -41,7 +47,10 @@ export default async function TesterReleaseDetailPage({ params }: { params: Prom
             size={release.buildAsset ? formatBytes(release.buildAsset.fileSizeBytes) : undefined}
             backHref="/tester"
           />
-          {decision.canDownload ? <ReleaseActions releaseId={release.id} feedback={decision.canSubmitFeedback} /> :
+          {decision.canDownload ? <ReleaseActions releaseId={release.id} feedback={decision.canSubmitFeedback}
+            versions={feedbackVersions.map(({ id, versionName, versionCode }) => ({ id, versionName, versionCode }))}
+            lastRequestId={lastRequested(feedbackVersions)?.id}
+            canEmail={Boolean(session.user.emailVerified && !session.user.isAnonymous && !needsAccountEmail(session.user.email))} /> :
             <div className="my-4 rounded-2xl bg-warm p-4 text-sm text-warm-foreground">
               <p className="font-bold">Complete access before downloading</p>
               {decision.reasons.filter(reason => reason.blocking).map(reason => <p key={reason.code} className="mt-2">{reason.message}</p>)}
@@ -51,11 +60,13 @@ export default async function TesterReleaseDetailPage({ params }: { params: Prom
           </section>}
         </div>
         <div className="mt-4 min-w-0 px-1 xl:mt-0">
-          {release.changelog && <TestPlan notes={release.changelog} progressKey={`seekerhub:tasks:${session.user.id}:${release.id}`} />}
+          {release.changelog && <TestPlan notes={release.changelog} releaseId={release.id} completedTasks={checks.map(row => row.task)}
+            progressKey={`seekerhub:tasks:${session.user.id}:${release.id}`} />}
           {decision.canDownload && <details className={styles.disclosure}>
             <summary>Installation help<ChevronDown aria-hidden="true" /></summary>
             <p>Open the APK from Downloads on Android. Only install builds from publishers you trust. Return to <Link className="font-semibold underline" href="/tester">My apps</Link> in this browser to leave feedback. No need to reopen the invitation.</p>
           </details>}
+          <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-muted-foreground underline" href="/abuse" referrerPolicy="no-referrer">Report an unsafe app</Link>
           <details className={styles.disclosure}>
             <summary>Release details<ChevronDown aria-hidden="true" /></summary>
             <div className="space-y-2">

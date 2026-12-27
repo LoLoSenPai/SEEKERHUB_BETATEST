@@ -91,6 +91,22 @@ test("guest cannot publish and a wallet-only account adds email without another 
     await expect(page).toHaveURL(/\/builder\/onboarding/);
     await expect(page.getByRole("heading", { name: "Add your publishing email" })).toBeVisible();
     await expect(page.getByLabel("Account email", { exact: true })).toBeVisible();
+    const newEmail = "tester@example.test";
+    await page.route("**/api/auth/email-otp/request-email-change", async route => {
+      expect(route.request().postDataJSON()).toEqual({ newEmail });
+      await route.fulfill({ json: { success: true } });
+    });
+    await page.route("**/api/auth/email-otp/change-email", async route => {
+      expect(route.request().postDataJSON()).toEqual({ newEmail, otp: "000012" });
+      await route.fulfill({ status: 400, json: { message: "Invalid code" } });
+    });
+    await page.getByLabel("Account email", { exact: true }).fill(newEmail);
+    await page.getByRole("button", { name: "Send verification code" }).click();
+    await page.getByLabel("Verification code", { exact: true }).fill("000012");
+    await page.getByRole("button", { name: "Verify email" }).click();
+    await expect(page.getByText(/Could not verify this code/)).toBeVisible();
+    await page.getByRole("button", { name: "Change email or request a new code" }).click();
+    await expect(page.getByLabel("Account email", { exact: true })).toBeEditable();
     await expect(page.getByRole("button", { name: "Activate publishing" })).toHaveCount(0);
     expect(await prisma.builderProfile.count({ where: { userId } })).toBe(0);
     const denied = await page.request.post("/api/uploads/releases", { data: {} });

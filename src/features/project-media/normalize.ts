@@ -30,7 +30,7 @@ function assertStaticRaster(input: Buffer) {
   throw new Error("Unsupported raster signature");
 }
 
-export async function normalizeProjectMedia(input: Buffer, kind: ProjectMediaKind) {
+export async function normalizeProjectMedia(input: Buffer, kind: ProjectMediaKind | "FEEDBACK") {
   if (!input.length || input.length > MAX_MEDIA_INPUT_BYTES) {
     throw new AppError("Images must be at most 3 MiB.", 413, "MEDIA_TOO_LARGE");
   }
@@ -43,11 +43,12 @@ export async function normalizeProjectMedia(input: Buffer, kind: ProjectMediaKin
         metadata.width * metadata.height > 16_000_000 || (metadata.pages ?? 1) !== 1 || metadata.loop !== undefined) {
       throw new Error("Unsupported image");
     }
-    const maxBytes = kind === "ICON" ? 256 * 1024 : 1024 * 1024;
+    const maxBytes = kind === "FEEDBACK" ? 160 * 1024 : kind === "ICON" ? 256 * 1024 : 1024 * 1024;
     for (const quality of [85, 72, 58, 42]) {
       let pipeline = sharp(input, options).rotate().toColourspace("srgb");
       if (kind === "ICON") pipeline = pipeline.resize(512, 512, { fit: "cover" });
       else if (kind === "BANNER") pipeline = pipeline.resize(1200, 600, { fit: "cover" });
+      else if (kind === "FEEDBACK") pipeline = pipeline.resize(1280, 1280, { fit: "inside", withoutEnlargement: true });
       else pipeline = pipeline.resize(1920, 1920, { fit: "inside", withoutEnlargement: true });
       // No keepMetadata/withMetadata: EXIF, GPS, XMP and ICC are intentionally discarded.
       const { data, info } = await pipeline.webp({ quality, effort: 4 }).timeout({ seconds: 10 }).toBuffer({ resolveWithObject: true });

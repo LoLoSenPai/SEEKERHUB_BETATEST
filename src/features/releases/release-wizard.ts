@@ -4,7 +4,12 @@ import { formatBytes } from "@/src/lib/utils";
 import type { PublishReleaseInput } from "./publish-input";
 
 export type Policy = PublishReleaseInput["accessPolicy"];
-export type PreviousRelease = { version: string; policy: Policy | null; hasProjectPlaces?: boolean };
+export type PreviousRelease = { version: string; policy: Policy | null };
+export type AppWideCounts = { total: number; byGroup: Record<string, number> };
+
+export function existingTesters(counts: AppWideCounts, groupId?: string | null) {
+  return groupId ? counts.byGroup[groupId] ?? 0 : counts.total;
+}
 export type Group = { id: string; name: string };
 export type Limits = {
   maxApkBytes: number; freeBytes: number; effectiveBytes: number;
@@ -23,10 +28,28 @@ export type Audience = {
 export type LinkSettings = { scope: "release" | "project" | "existing"; limit: string; expiry: string };
 export const initialLink: LinkSettings = { scope: "release", limit: "", expiry: "" };
 
-export function copyPolicy({ walletEntries, ...rules }: Omit<Policy, "walletAllowlist"> & {
+export function copyPolicy(policy: Omit<Policy, "walletAllowlist"> & {
   walletEntries: Array<{ address: string }>;
 }): Policy {
-  return { ...rules, walletAllowlist: walletEntries.map(entry => entry.address) };
+  return {
+    requireInviteAcceptance: policy.requireInviteAcceptance, testerGroupId: policy.testerGroupId,
+    requireLinkedWallet: policy.requireLinkedWallet, requireVerifiedSeeker: policy.requireVerifiedSeeker,
+    requireSolanaMobile: policy.requireSolanaMobile, allowPreviousReleases: policy.allowPreviousReleases,
+    walletAllowlist: policy.walletEntries.map(entry => entry.address),
+  };
+}
+
+export function linkFromInvitation(invitation?: PublishReleaseInput["invitation"]): LinkSettings {
+  if (!invitation) return initialLink;
+  return { scope: invitation.scope, limit: invitation.maxUses?.toString() ?? "", expiry: invitation.expiresAt ?? "" };
+}
+
+// Keep the ISO instant until edited, including during a repeated hour at DST end.
+export function localExpiry(value: string) {
+  if (!value.endsWith("Z")) return value;
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString()
+    .replace(/Z$/, "").replace(/\.000$/, "").replace(/(:\d\d):00$/, "$1");
 }
 
 export function audienceFromPolicy(policy?: Policy): Audience {

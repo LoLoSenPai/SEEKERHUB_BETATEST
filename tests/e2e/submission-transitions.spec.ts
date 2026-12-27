@@ -178,7 +178,7 @@ test("publish failure retains review and permits retry; success holds controls t
   await duplicateSubmit(form);
   await expect(page.getByRole("alert").filter({ hasText: "Please retry publication" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Publish and create link", exact: true })).toBeEnabled();
-  await expect(page.getByText("Retain these submitted notes", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Review before publication" }).getByText("Retain these submitted notes", { exact: true })).toBeVisible();
   const navigation = await holdNavigation(page, destination);
   try {
     await duplicateSubmit(form);

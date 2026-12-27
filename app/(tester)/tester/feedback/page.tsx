@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
 import { buttonVariants } from "@/src/components/ui/button";
-import { hasUnreadReply, indexAppLinks } from "@/src/features/feedback/feedback";
+import { buildLabel, hasUnreadReply, reportFollowUpSelect } from "@/src/features/feedback/feedback";
 import { ReplyNotice } from "@/src/features/feedback/feedback-notice";
-import { MarkReplyRead } from "@/src/features/feedback/report-actions";
+import { DisableEmails, MarkReplyRead, RetestActions } from "@/src/features/feedback/report-actions";
+import { RetestHistory } from "@/src/features/feedback/retest-history";
 import { ReportCard } from "@/src/features/feedback/report-card";
 import { getAccessibleReleasesForUser, getTesterIdentity } from "@/src/features/projects/queries";
 import { prisma } from "@/src/lib/db";
@@ -18,11 +19,11 @@ export default async function TesterFeedbackPage() {
     prisma.builderProfile.findUnique({ where: { userId: session.user.id }, select: { id: true } }),
   ]);
   const byId = new Map(releases.map((release) => [release.id, release]));
-  const appLink = indexAppLinks(releases);
   const reports = await prisma.feedbackReport.findMany({
     where: { userId: session.user.id, releaseId: { in: [...byId.keys()] } },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
     select: {
+      ...reportFollowUpSelect, updatedAt: true, notifyByEmail: true,
       id: true, releaseId: true, title: true, description: true, severity: true, createdAt: true,
       type: true, sentiment: true, status: true, targetVersion: true, builderReply: true, repliedAt: true, replyReadAt: true,
     },
@@ -42,16 +43,28 @@ export default async function TesterFeedbackPage() {
           {history.map((report) => {
             const release = byId.get(report.releaseId);
             if (!release) return null;
-            const link = appLink(release.projectId, report);
+            const target = report.targetReleaseId ? byId.get(report.targetReleaseId) : null;
             const isUnread = hasUnreadReply(report);
             return (
               <ReportCard key={report.id} report={report} unread={isUnread}
-                href={`/tester/releases/${release.id}`} releaseName={release.project.name + " · " + release.versionName}>
+                href={`/tester/releases/${release.id}`} releaseName={release.project.name + " · " + buildLabel(release)}>
+                {report.status === "READY_TO_RETEST" && (
+                  target?.canSubmitFeedback && target.projectId === release.projectId ? (
+                    <section className="grid justify-items-start gap-3">
+                      <Link href={"/tester/releases/" + target.id} className={buttonVariants({ variant: "secondary", className: "h-auto min-h-11 max-w-full py-2" })}>
+                        Retest {buildLabel(target)}
+                      </Link>
+                      <RetestActions key={report.updatedAt.toISOString()} id={report.id} releaseId={target.id} updatedAt={report.updatedAt.toISOString()} />
+                    </section>
+                  ) : <p className="text-sm font-semibold">This retest build is unavailable. Ask the builder for access or an updated target.</p>
+                )}
+                <RetestHistory results={report.retests} label={id => {
+                  const build = byId.get(id);
+                  return build?.projectId === release.projectId ? buildLabel(build) : undefined;
+                }} />
                 <div className="flex flex-wrap items-center gap-3">
                   {isUnread && report.repliedAt ? <MarkReplyRead id={report.id} repliedAt={report.repliedAt.toISOString()} /> : null}
-                  {link ? <Link href={link.href} className={buttonVariants({ variant: "secondary", className: "h-auto min-h-11 max-w-full py-2" })}>
-                    {link.label}
-                  </Link> : null}
+                  {report.notifyByEmail && <DisableEmails id={report.id} />}
                 </div>
               </ReportCard>
             );

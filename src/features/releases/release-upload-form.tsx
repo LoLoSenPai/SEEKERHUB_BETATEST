@@ -11,52 +11,64 @@ import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
 import { Textarea } from "@/src/components/ui/textarea";
 import { cn, formatBytes } from "@/src/lib/utils";
-import { ReleaseAudience } from "./release-audience";
+import { ExistingTesters, ReleaseAudience } from "./release-audience";
 import { InviteExplanation, ReleasePreview, requirements } from "./release-preview";
 import {
-  apkError, appendTestTask, audienceFromPolicy, capacityError, checkNotes, initialLink,
+  apkError, appendTestTask, audienceFromPolicy, capacityError, checkNotes, existingTesters, linkFromInvitation,
   needsConfirmation, policyFor, preparePublication,
-  type Audience, type Group, type Limits, type PreviousRelease,
+  type AppWideCounts, type Audience, type Group, type Limits, type Policy, type PreviousRelease,
 } from "./release-wizard";
-import { createPublication, type Stage } from "./upload-publication";
+import { createPublication, publishDraft, type Stage } from "./upload-publication";
 import type { PublishReleaseInput } from "./publish-input";
 
 const steps = ["APK", "Release notes", "Audience", "Share"];
 const headings = ["Choose your build", "Guide your testers", "Choose who can test", "Review before publishing"];
 
-export function ReleaseUploadForm({ projectId, projectSlug, projectName, packageName, previous, groups, limits }: {
+type SavedDraft = {
+  id: string; version: string; notes: string; policy?: Policy; invitation?: PublishReleaseInput["invitation"];
+};
+
+export function ReleaseUploadForm({ projectId, projectSlug, projectName, packageName, previous, counts, groups, limits, draft }: {
   projectId: string;
   projectSlug: string;
   projectName: string;
   packageName: string | null;
   previous: PreviousRelease | null;
+  counts: AppWideCounts;
   groups: Group[];
-  limits: Limits;
-}) {
+} & ({ limits: Limits; draft?: never } | { draft: SavedDraft; limits?: never })) {
   const router = useRouter();
   const form = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const attempt = useRef<ReturnType<typeof createPublication> | null>(null);
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(draft ? 1 : 0);
   const [file, setFile] = useState<File | null>(null);
-  const [notes, setNotes] = useState("");
-  const [audience, setAudience] = useState<Audience | null>(() => previous ? null : audienceFromPolicy());
-  const [link, setLink] = useState(initialLink);
+  const [notes, setNotes] = useState(draft?.notes ?? "");
+  const [audience, setAudience] = useState<Audience | null>(() =>
+    draft?.policy || !previous ? audienceFromPolicy(draft?.policy) : null);
+  const [link, setLink] = useState(() => linkFromInvitation(draft?.invitation));
   const [review, setReview] = useState<PublishReleaseInput | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [emptyConfirmed, setEmptyConfirmed] = useState(false);
+  const draftInFlight = useRef(false);
   const [error, setError] = useState("");
   const [stage, setStage] = useState<Stage | null>(null);
   const [progress, setProgress] = useState(0);
   const [retry, setRetry] = useState<"validation" | "publication" | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
-  const blocked = capacityError(limits);
-  const fileError = file ? apkError(file, limits) : blocked;
+  const blocked = limits ? capacityError(limits) : "";
+  const fileError = file && limits ? apkError(file, limits) : blocked;
   const busy = stage !== null;
   const needsConsent = review && needsConfirmation(previous, review);
+  const matching = review?.invitation.scope === "existing" ? existingTesters(counts, review.accessPolicy.testerGroupId) : null;
+  const awaitingConfirmation = (needsConsent && !confirmed) || (matching === 0 && !emptyConfirmed);
+  const publishLabel = !draft ? "Upload and publish" : matching !== null ? "Publish without a new link"
+    : review?.accessPolicy.requireInviteAcceptance ? "Publish and create link" : "Publish for allowed wallets";
 
   function moveTo(next: number) {
     setError("");
     setConfirmed(false);
+    setEmptyConfirmed(false);
     if (next !== 3) setReview(null);
     setStep(next);
     requestAnimationFrame(() => {
@@ -96,16 +108,28 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
   }
 
   async function publish() {
-    if (busy || step !== 3 || !review || !file || (needsConsent && !confirmed)) return;
+    if (busy || draftInFlight.current || step !== 3 || !review || awaitingConfirmation) return;
     setError("");
+    const input = {
+      ...review,
+      confirmAudienceBroadening: Boolean(needsConsent && confirmed),
+      confirmEmptyAudience: matching === 0 && emptyConfirmed,
+    };
     try {
+      if (draft) {
+        draftInFlight.current = true;
+        setStage("publishing");
+        router.push(await publishDraft(draft.id, input));
+        return;
+      }
+      if (!file) return;
       if (!attempt.current) {
         const invalid = apkError(file, limits);
         if (invalid) throw new Error(invalid);
         if (review.invitation.expiresAt && Date.parse(review.invitation.expiresAt) <= Date.now()) {
           throw new Error("This link has expired. Go back and choose a future date.");
         }
-        attempt.current = createPublication(projectId, file, review);
+        attempt.current = createPublication(projectId, file, input);
       }
       const destination = await attempt.current.run((status, percent) => {
         setStage(status);
@@ -113,6 +137,10 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
       });
       if (destination) router.push(destination);
     } catch (cause) {
+      if (draft) {
+        draftInFlight.current = false;
+        router.refresh();
+      }
       setError(cause instanceof Error ? cause.message : "Publication failed. Please try again.");
       setStage(null);
       if (attempt.current?.releaseId) {
@@ -127,8 +155,12 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
     }
   }
 
-  return <form ref={form} noValidate onSubmit={event => event.preventDefault()}
-    className="grid min-w-0 scroll-mt-4 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,32%)] lg:grid-rows-[auto_1fr] lg:gap-6">
+  return <form ref={form} noValidate onSubmit={event => {
+    event.preventDefault();
+    if (draft && step === 3) void publish();
+  }} className={cn("grid min-w-0 scroll-mt-4 gap-4 lg:gap-6",
+    !(draft && review) && "lg:grid-cols-[minmax(0,1fr)_minmax(16rem,32%)] lg:grid-rows-[auto_1fr]",
+    draft && "[&_input]:scroll-mb-52 [&_select]:scroll-mb-52 [&_textarea]:scroll-mb-52 [&_summary]:scroll-mb-52")}>
     <Card className="rounded-3xl p-4 sm:p-6">
       <ol aria-label="Release preparation" className="mb-6 grid grid-cols-4 gap-2 text-xs sm:text-sm">
         {steps.map((label, index) => <li key={label} aria-current={index === step ? "step" : undefined}
@@ -140,7 +172,7 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
         </li>)}
       </ol>
       <h2 ref={heading} tabIndex={-1} className="mb-4 text-xl font-semibold tracking-tight focus:outline-none">{headings[step]}</h2>
-      <fieldset hidden={step !== 0} disabled={busy || Boolean(retry)} className="min-w-0 space-y-4">
+      {limits ? <fieldset hidden={step !== 0} disabled={busy || Boolean(retry)} className="min-w-0 space-y-4">
         <div className="grid min-w-0 gap-3 rounded-2xl border border-dashed border-brand/40 bg-brand/5 p-4 sm:p-6">
           <Input id="apk" name="apk" type="file" accept=".apk,application/vnd.android.package-archive,application/octet-stream"
             className="peer sr-only size-px p-0" disabled={Boolean(blocked)} onChange={event => {
@@ -166,10 +198,10 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
           <summary className="cursor-pointer font-medium text-foreground">Which file should I use?</summary>
           <p className="mt-2 leading-6">Use a signed release APK, not a ZIP or AAB. We check the archive, manifest and signature marker, not malware or the full signature.</p>
         </details>
-      </fieldset>
-      {step === 1 ? <div className="space-y-3">
+      </fieldset> : <p className="mb-4 text-sm text-muted-foreground">APK checked and saved privately. Changes here are not saved until you publish.</p>}
+      {step === 1 || draft ? <div hidden={step !== 1} className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label htmlFor="release-notes">What to test</Label>
+          <Label htmlFor="release-notes">{draft ? `What should testers try in v${draft.version}?` : "What to test"}</Label>
           <Button type="button" variant="outline" size="sm" onClick={addTask} disabled={appendTestTask(notes).length > 8_000}>
             <ListPlus className="size-4" aria-hidden="true" />Add test task
           </Button>
@@ -180,21 +212,30 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
           placeholder={"What's new\n\n- [ ] Complete sign-in\n- [ ] Reopen the app\n\nKnown issues"} className="min-h-56" />
         <p className="text-right text-xs text-muted-foreground">{notes.length} / 8,000</p>
       </div> : null}
-      {step === 2 ? <ReleaseAudience previous={previous} groups={groups} audience={audience} link={link}
+      {step === 2 ? <ReleaseAudience previous={previous} counts={counts} groups={groups} audience={audience} link={link}
         onAudience={value => { setAudience(value); setError(""); }} onLink={value => { setLink(value); setError(""); }} /> : null}
-      {review && file ? <section aria-label="Review before publication" className="space-y-4 text-sm leading-6 [overflow-wrap:anywhere]">
-        <p>We will upload and check this APK, then publish it automatically if it passes. No invitations are sent for you.</p>
+      {review && (file || draft) ? <section aria-label="Review before publication" className="space-y-4 text-sm leading-6 [overflow-wrap:anywhere]">
+        <p>{draft ? "Publish the saved APK with these settings." : "We will upload and check this APK, then publish it automatically if it passes."} No invitations are sent for you.</p>
         <dl className="space-y-3 rounded-2xl bg-muted/50 p-4 [&_dt]:font-semibold">
-          <div><dt>Android APK</dt><dd>{file.name} ({formatBytes(file.size)})</dd></div>
+          <div><dt>Android APK</dt><dd>{file ? `${file.name} (${formatBytes(file.size)})` : `v${draft?.version} · ${packageName ?? "Unknown package"}`}</dd></div>
           <div><dt>Access</dt><dd>{requirements(review.accessPolicy, groups).join(" + ")}</dd></div>
           {review.accessPolicy.walletAllowlist.length ? <div><dt>Allowed wallets</dt><dd className="max-h-32 overflow-auto whitespace-pre-line font-mono text-xs">{review.accessPolicy.walletAllowlist.join("\n")}</dd></div> : null}
           <div><dt>Older versions</dt><dd>{review.accessPolicy.allowPreviousReleases ? "Earlier published builds included if their own requirements are met." : "No additional access granted."}</dd></div>
-          {review.invitation.scope === "existing" ? <div><dt>Existing app-wide access</dt><dd>No new link. Existing links keep their limits and expiry.</dd></div> : review.accessPolicy.requireInviteAcceptance ? <div>
+          {matching !== null ? <div><dt>Existing app-wide access</dt><dd>
+            <ExistingTesters count={matching} grouped={Boolean(review.accessPolicy.testerGroupId)} />
+            Existing links keep their limits and expiry.
+          </dd></div> : review.accessPolicy.requireInviteAcceptance ? <div>
             <dt>{review.invitation.scope === "project" ? "New project link" : "New version link"}</dt>
             <dd>{review.invitation.scope === "project" ? "This app, including future eligible versions" : review.accessPolicy.allowPreviousReleases ? "This release and eligible older builds" : "This release only"} · {review.invitation.maxUses ?? "Unlimited"} places · {review.invitation.expiresAt ? `Expires ${new Date(review.invitation.expiresAt).toLocaleString()}` : "No expiration"}</dd>
           </div> : <div><dt>Tester dashboard</dt><dd>No invite link will be created.</dd></div>}
         </dl>
+        {draft ? <div className="whitespace-pre-wrap break-words">{review.changelog}</div> : null}
         {previous && review.accessPolicy.requireInviteAcceptance ? <InviteExplanation /> : null}
+        {matching === 0 ? <label className="flex items-start gap-3 rounded-2xl border border-danger/40 p-4">
+          <input type="checkbox" className="mt-1 size-4 shrink-0" name="confirmEmptyAudience" checked={emptyConfirmed}
+            disabled={busy || Boolean(retry)} onChange={event => setEmptyConfirmed(event.target.checked)} />
+          I want to publish without a new link even though no existing app-wide testers match this audience.
+        </label> : null}
         {needsConsent ? <label className="flex items-start gap-3 rounded-2xl border border-danger/40 p-4">
           <input type="checkbox" className="mt-1 size-4 shrink-0" name="confirmAudienceBroadening" checked={confirmed}
             disabled={busy || Boolean(retry)} onChange={event => setConfirmed(event.target.checked)} />
@@ -202,9 +243,10 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
         </label> : null}
       </section> : null}
     </Card>
-    <ReleasePreview projectName={projectName} file={file} notes={notes} groups={groups} link={link}
-      policy={review?.accessPolicy ?? (audience ? policyFor(audience) : null)} review={Boolean(review)} />
-    <div className={cn("min-w-0 space-y-3 lg:col-start-1", !review && "max-lg:row-start-2")}>
+    {draft && review ? null : <ReleasePreview projectName={projectName} file={file} notes={notes} groups={groups} link={link}
+      policy={review?.accessPolicy ?? (audience ? policyFor(audience) : null)} review={Boolean(review)} />}
+    <div className={cn("min-w-0 space-y-3 lg:col-start-1", !review && "max-lg:row-start-2",
+      draft && "sticky bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 rounded-2xl border border-border bg-card p-3 shadow-lg lg:bottom-3")}>
       {stage ? <div role="status" className="space-y-2 rounded-2xl bg-muted p-4 text-sm">
         <p>{stage === "reserving" ? "Reserving storage..." : stage === "uploading" ? `Uploading APK: ${progress}%` : stage === "validating" ? "Checking the APK and reading its version..." : "Publishing your release..."} Keep this page open.</p>
         <progress className="w-full accent-brand" max={100} value={stage === "uploading" ? progress : undefined} aria-label="APK upload progress" />
@@ -214,15 +256,15 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
         {savedId ? <Link className="font-semibold underline" href={`/builder/apps/${projectSlug}/releases/${savedId}`}>Open saved release</Link> : null}
       </div> : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {step > 0 && !retry ? <Button type="button" variant="secondary" disabled={busy} onClick={() => moveTo(step - 1)}>
+        {step > (draft ? 1 : 0) && !retry ? <Button type="button" variant="secondary" disabled={busy} onClick={() => moveTo(step - 1)}>
           <ArrowLeft className="size-4" />Back
         </Button> : <span />}
         {step !== 3 ? <Button key="continue" type="button" onClick={next}
           disabled={(step === 0 && (!file || Boolean(fileError))) || (step === 2 && !audience)}>
           Continue<ArrowRight className="size-4" />
-        </Button> : <Button key="publish" type="button" disabled={busy || Boolean(needsConsent && !confirmed)} onClick={publish}>
+        </Button> : <Button key="publish" type={draft ? "submit" : "button"} disabled={busy || Boolean(awaitingConfirmation)} onClick={draft ? undefined : publish}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : null}
-          {busy ? "Publishing..." : retry === "publication" ? "Retry publication" : retry === "validation" ? "Retry APK validation" : "Upload and publish"}
+          {busy ? "Publishing..." : retry === "publication" ? "Retry publication" : retry === "validation" ? "Retry APK validation" : publishLabel}
         </Button>}
       </div>
     </div>

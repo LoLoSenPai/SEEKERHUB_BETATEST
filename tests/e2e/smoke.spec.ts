@@ -29,6 +29,7 @@ test("mobile landing keeps the primary actions visible", async ({ page }) => {
   await page.goto("/");
 
   await expect(page.getByRole("link", { name: "Start a beta", exact: true })).toBeInViewport();
+  await expect(page.getByRole("banner").getByRole("link", { name: "My apps" })).toBeInViewport();
   await expect(page.getByRole("button", { name: /theme/i })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
@@ -64,7 +65,7 @@ test("the landing page keeps readable type and actions on large desktops", async
   }
 });
 
-test("the interactive walkthrough never sends a real invite or feedback", async ({ page }) => {
+test("the interactive walkthrough never sends a real invite or feedback", async ({ page }, testInfo) => {
   await page.goto("/");
   const mutations: string[] = [];
   page.on("request", request => { if (request.method() !== "GET") mutations.push(request.url()); });
@@ -74,10 +75,13 @@ test("the interactive walkthrough never sends a real invite or feedback", async 
   await tour.getByRole("button", { name: "Seeker Genesis Token" }).click();
   await tour.getByRole("button", { name: "Preview invite" }).click();
   await expect(tour.getByText(/verified SGT ownership/)).toBeVisible();
-  await tour.getByRole("button", { name: /offline map/ }).click();
+  await tour.screenshot({ path: testInfo.outputPath("demo-invitation.png") });
+  await tour.getByRole("button", { name: /offline map/i }).click();
   await tour.getByRole("button", { name: "Send sample feedback" }).click();
   await tour.getByRole("button", { name: /request a retest/ }).click();
   await expect(tour.getByText("Idea · Ready to retest")).toBeVisible();
+  await tour.getByRole("button", { name: "Still happening" }).click();
+  await expect(tour.getByRole("status")).toContainText("back in progress");
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();
   expect(mutations).toEqual([]);

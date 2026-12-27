@@ -1,2 +1,22 @@
-import Link from "next/link";
-export default function PrivacyPage() { return <main className="page-shell max-w-3xl"><div className="section-eyebrow">Legal draft</div><h1 className="text-4xl font-semibold">Privacy</h1><div className="grid gap-4 text-sm leading-7 text-muted-foreground"><p>SeekerHub stores account identifiers, invite and download events, feedback, linked public wallet addresses, and privacy-safe derived device context needed to operate private beta access.</p><p>Raw private keys are never requested. Device capability hints are advisory and Seeker access requires a recent server-verified Genesis Token check.</p><p>Builders control their tester cohorts. Operational records and trashed APKs are retained only as required for service security and the documented seven-day recovery window.</p></div><Link href="/" className="font-semibold">Back to SeekerHub</Link></main>; }
+import { InformationPage } from "@/src/components/layout/information-page";
+
+export const metadata = { title: "Privacy | SeekerHub" };
+
+export default function PrivacyPage() {
+  return <InformationPage title="Privacy" contact="Questions, access, corrections or deletion requests"
+    summary="Your testing library is private. The publisher sees activity and feedback for their own apps, not the contents of your phone.">
+    <h2>Accounts and invitations</h2>
+    <p>SeekerHub uses session cookies, account identifiers and saved preferences to keep you signed in and restore your workspace. A guest has a browser-specific identity. Signing in can transfer your guest tests and reports to your account.</p>
+    <p>We record invitations, places, page views, APK link requests and checklist progress to manage access and show publishers how a beta is going. A link request is not proof of installation. Publishers can see their tester list, including account emails where available.</p>
+    <h2>What you share</h2>
+    <p>Reports, replies and retest results are shared with the publisher. You can turn off browser and operating system names before sending feedback. Optional screenshots are re-encoded without metadata. They are accessible for up to 30 days and queued for automatic removal after that.</p>
+    <p>Only opt in to email on a report if you want reply and retest alerts. Turn them off in Feedback. Account verification, login and password recovery emails are separate.</p>
+    <h2>Wallets and devices</h2>
+    <p>We store linked public addresses and verification results. Public blockchain data may be queried through a Solana RPC provider to check token ownership or display a name. An SGT check is valid for 24 hours and does not identify a physical phone. We never need a seed phrase or private key.</p>
+    <h2>Storage and access</h2>
+    <p>SeekerHub uses Vercel for hosting, Neon for database records, Cloudflare R2 for APKs and app artwork, and Resend for email. Technical logs and rate limits help us operate the service and prevent abuse. Support administrators may need access when investigating a report.</p>
+    <p>Account records and beta history are kept to provide access and track reports. Trashed builds normally have a seven-day recovery period before cleanup. Publishers may retain copies of feedback. Chat services can cache invitation previews when someone shares a link.</p>
+    <h2>Your choices</h2>
+    <p>Contact us about your information or to request deletion. Include your account email or public address, never credentials. We may ask you to verify ownership. You can also contact your local data protection authority.</p>
+  </InformationPage>;
+}

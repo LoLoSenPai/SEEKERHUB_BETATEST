@@ -98,6 +98,57 @@ export async function removeGroupMemberAction(formData: FormData) {
   revalidatePath(`/builder/apps/${slug}/groups`);
 }
 
+export type GroupInviteState = { error: string } | { email: string } | null;
+
+export async function allowGroupInviteAction(
+  _previous: GroupInviteState,
+  formData: FormData,
+): Promise<GroupInviteState> {
+  const session = await requireBuilderSession();
+  if (formData.get("confirmGroupInvite") !== "allow") {
+    return { error: "Confirm that this tester can use a new group invitation." };
+  }
+  const membershipId = String(formData.get("membershipId") ?? "");
+  const result = await withAccessTransaction(async (tx) => {
+    const membership = await tx.testerMembership.findFirst({
+      where: { id: membershipId, revokedAt: { not: null }, project: { ownerId: session.user.id, deletedAt: null } },
+      select: {
+        projectId: true, testerGroupId: true, userId: true, revokedAt: true, inviteLinkId: true,
+        project: { select: { slug: true } }, testerGroup: { select: { projectId: true } },
+        user: { select: { email: true } },
+      },
+    });
+    if (!membership?.testerGroupId || !membership.revokedAt || membership.testerGroup?.projectId !== membership.projectId) {
+      return { error: "Revoked group membership not found. Refresh the page and try again." };
+    }
+    const { projectId, testerGroupId, userId, revokedAt } = membership;
+    const access = await tx.testerAccess.findFirst({
+      where: { projectId, userId, revokedAt: null },
+      select: { id: true },
+    });
+    if (!access) return { error: "Reactivate project access first." };
+
+    // Close any leftover claims (including pending ones) without releasing occupied places.
+    await tx.inviteClaim.updateMany({
+      where: { userId, revokedAt: null, inviteLink: { projectId, testerGroupId } },
+      data: { revokedAt: new Date() },
+    });
+    // Clearing revokedAt would grant access. Only a new eligible claim may create membership.
+    await tx.testerMembership.delete({ where: { id: membershipId, projectId, testerGroupId, userId, revokedAt } });
+    await tx.auditLog.create({
+      data: {
+        actorUserId: session.user.id, action: "tester.group_invite_allowed", targetType: "TesterMembership",
+        targetId: membershipId,
+        metadataJson: { projectId, testerGroupId, userId, revokedAt: revokedAt.toISOString(), inviteLinkId: membership.inviteLinkId },
+      },
+    });
+    return { slug: membership.project.slug, email: membership.user.email };
+  });
+  if (result.error !== undefined) return { error: result.error };
+  revalidatePath(`/builder/apps/${result.slug}/groups`);
+  return { email: result.email };
+}
+
 export async function revokeTesterAccessAction(formData: FormData) {
   const session = await requireBuilderSession();
   if (formData.get("confirmProjectRevocation") !== "revoke") {
@@ -125,18 +176,22 @@ export async function revokeTesterAccessAction(formData: FormData) {
 
 export async function reactivateTesterAccessAction(formData: FormData) {
   const session = await requireBuilderSession();
+  if (formData.get("confirmProjectReactivation") !== "reactivate") {
+    throw new Error("Confirm project reactivation first.");
+  }
   const projectId = String(formData.get("projectId"));
   const userId = String(formData.get("userId"));
-  const projectSlug = String(formData.get("projectSlug"));
-  const project = await prisma.appProject.findFirst({
-    where: { id: projectId, ownerId: session.user.id, deletedAt: null },
-  });
-  if (!project) throw new Error("Project not found.");
-  await prisma.$transaction([
-    prisma.testerAccess.updateMany({ where: { projectId, userId }, data: { revokedAt: null } }),
-    prisma.auditLog.create({
+  const slug = await withAccessTransaction(async (tx) => {
+    const access = await tx.testerAccess.findFirst({
+      where: { projectId, userId, revokedAt: { not: null }, project: { ownerId: session.user.id, deletedAt: null } },
+      select: { id: true, project: { select: { slug: true } } },
+    });
+    if (!access) throw new Error("Revoked project access not found.");
+    await tx.testerAccess.update({ where: { id: access.id }, data: { revokedAt: null } });
+    await tx.auditLog.create({
       data: { actorUserId: session.user.id, action: "tester.reactivated", targetType: "User", targetId: userId, metadataJson: { projectId } },
-    }),
-  ]);
-  revalidatePath(`/builder/apps/${projectSlug}/groups`);
+    });
+    return access.project.slug;
+  });
+  revalidatePath(`/builder/apps/${slug}/groups`);
 }

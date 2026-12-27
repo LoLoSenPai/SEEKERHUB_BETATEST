@@ -6,7 +6,7 @@ import { FeedbackNotice } from "@/src/features/feedback/feedback-notice";
 import { prisma } from "@/src/lib/db";
 import { requireTesterSession } from "@/src/lib/session";
 import { getTesterIdentityLabel } from "@/src/lib/tester-identity";
-import { latestApps } from "@/src/features/tester/latest-apps";
+import { latestApps, lastRequested } from "@/src/features/tester/latest-apps";
 import { AppIcon } from "@/src/features/project-media/app-media";
 import { getProjectMedia } from "@/src/features/project-media/queries";
 
@@ -34,11 +34,20 @@ export default async function TesterDashboardPage() {
         if (!entry) return null;
         const { decision } = entry;
         const renewal = decision.reasons.some((reason) => reason.blocking && ["SGT_VERIFICATION_REQUIRED", "SGT_VERIFICATION_EXPIRED"].includes(reason.code));
-        return <Link key={release.projectId} href={`/tester/releases/${release.id}`} className="group flex min-w-0 flex-col gap-4 rounded-[1.5rem] border border-border bg-card p-5 transition hover:border-brand/50 hover:shadow-md">
+        const last = lastRequested(releases.filter(item => item.projectId === release.projectId));
+        const update = last && last.id !== release.id;
+        return <article key={release.projectId} className="flex min-w-0 flex-col rounded-[1.5rem] border border-border bg-card transition hover:border-brand/50 hover:shadow-md">
+          <Link href={`/tester/releases/${release.id}`} className="flex min-w-0 flex-1 flex-col gap-4 rounded-[1.5rem] p-5">
+          {update && <span className="w-fit rounded-full bg-brand-soft px-3 py-1 text-xs font-bold text-brand">Newer build available</span>}
           <div className="flex items-start justify-between gap-3"><AppIcon media={entry.media} name={release.project.name} className="size-14" /><ArrowUpRight className="size-5 shrink-0 text-muted-foreground" /></div>
           <div className="min-w-0"><h2 className="break-words text-lg font-semibold">{release.project.name}</h2><p className="mt-1 line-clamp-2 text-sm leading-6 text-muted-foreground">{release.project.description || "Private Android beta"}</p></div>
           <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-sm"><span className="break-all text-muted-foreground">Version {release.versionName}</span><span className="font-semibold text-brand">{decision.canDownload ? "Download or give feedback" : renewal ? "Verify Seeker to download" : decision.reasons.some(reason => reason.code === "INVITE_FULL") ? "Invitation full" : "Access action needed"}</span></div>
-        </Link>;
+          </Link>
+          {last && <div className="mx-5 flex flex-wrap items-center justify-between gap-2 border-t border-border py-3 text-xs">
+            <span className="break-all text-muted-foreground">Last APK requested: {last.versionName} (#{last.versionCode})</span>
+            {update && <Link className="inline-flex min-h-9 items-center font-bold underline" href={`/tester/releases/${last.id}`}>Open that build</Link>}
+          </div>}
+        </article>;
       })}
     </div> : <div className="rounded-[1.5rem] border border-border bg-card p-6"><h2 className="text-lg font-semibold">No apps yet</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">Open an invitation from a builder, or link the wallet used for your beta access.</p><Link href="/tester/account" className="mt-4 inline-block font-semibold underline">Go to account</Link></div>}
   </DashboardFrame>;

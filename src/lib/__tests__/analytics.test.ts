@@ -2,15 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { releaseAnalyticsClaimScope, summarizeClaims, summarizeIdentities } from "@/src/lib/analytics";
 
 const mocks = vi.hoisted(() => ({
-  projects: vi.fn(), projectCount: vi.fn(), release: vi.fn(), releaseCount: vi.fn(),
-  claims: vi.fn(), downloads: vi.fn(), downloadCount: vi.fn(), views: vi.fn(), feedbackCount: vi.fn(),
+  projects: vi.fn(), release: vi.fn(), stats: vi.fn(),
+  claims: vi.fn(), downloads: vi.fn(), views: vi.fn(),
 }));
 vi.mock("@/src/lib/db", () => ({ prisma: {
-  appProject: { findMany: mocks.projects, count: mocks.projectCount },
-  release: { findFirst: mocks.release, count: mocks.releaseCount },
+  $queryRaw: mocks.stats,
+  appProject: { findMany: mocks.projects },
+  release: { findFirst: mocks.release },
   inviteClaim: { findMany: mocks.claims },
-  downloadEvent: { findMany: mocks.downloads, count: mocks.downloadCount },
-  releaseViewEvent: { findMany: mocks.views }, feedbackReport: { count: mocks.feedbackCount },
+  downloadEvent: { findMany: mocks.downloads },
+  releaseViewEvent: { findMany: mocks.views },
 } }));
 import { getBuilderDashboard, getReleaseForOwner } from "@/src/features/projects/queries";
 
@@ -68,28 +69,44 @@ describe("analytics definitions", () => {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.projects.mockResolvedValue([]);
-  mocks.projectCount.mockResolvedValue(2);
-  mocks.releaseCount.mockResolvedValue(3);
   mocks.claims.mockResolvedValue(claims);
-  mocks.downloads.mockResolvedValue(events);
-  mocks.downloadCount.mockResolvedValue(8);
-  mocks.views.mockResolvedValue(events.filter((event) => event.userId));
-  mocks.feedbackCount.mockResolvedValue(1);
 });
 
+const statsRow = {
+  claims: 5n, pendingClaims: 1n, revokedClaims: 2n, grantedPlaces: 2n, occupiedPlaces: 3n,
+  uniqueTesters: 1n, uniqueViews: 3n, viewerAccounts: 1n, viewerGuests: 1n,
+  downloaderAccounts: 2n, downloaderGuests: 1n, downloads: 8n, feedback: 1n,
+  retainedProjectCount: 2n, retainedReleaseCount: 3n,
+};
+
 describe("owner analytics query contracts", () => {
-  it("preserves existing stats and adds globally deduplicated identity totals without per-user queries", async () => {
-    const result = await getBuilderDashboard("builder");
-    expect(result.stats).toMatchObject({ claims: 5, grantedPlaces: 2, uniqueTesters: 1,
-      uniqueViews: 3, downloads: 8, uniqueDownloaders: 2, pendingClaims: 1, revokedClaims: 2,
-      viewers: { accounts: 1, guests: 1, total: 2 }, downloaders: { accounts: 1, guests: 1, total: 2 } });
-    expect(mocks.views).toHaveBeenCalledExactlyOnceWith({
-      where: { userId: { not: null }, release: { project: { ownerId: "builder" } } },
-      distinct: ["releaseId", "userId"],
-      select: { releaseId: true, userId: true, user: { select: { isAnonymous: true } } },
+  it("returns numeric dashboard stats from one owner-bound aggregate without loading events", async () => {
+    const ownerId = "builder's id";
+    const projects = [{ releases: [{}, {}] }];
+    mocks.projects.mockResolvedValue(projects);
+    mocks.stats.mockResolvedValue([statsRow]);
+    const result = await getBuilderDashboard(ownerId);
+    expect(result.projects).toBe(projects);
+    expect(result.stats).toEqual({
+      projectCount: 1, releaseCount: 2, retainedProjectCount: 2, retainedReleaseCount: 3,
+      ...summarizeClaims(claims), uniqueViews: 3, viewers: summarizeIdentities(events),
+      downloads: 8, uniqueDownloaders: 3, downloaders: { accounts: 2, guests: 1, total: 3 }, feedback: 1,
     });
-    expect(mocks.downloads.mock.calls[0][0].distinct).toEqual(["userId"]);
-    expect(mocks.claims).toHaveBeenCalledTimes(1);
+    expect(mocks.projects.mock.calls[0][0].where).toEqual({ ownerId, deletedAt: null });
+    expect(mocks.stats).toHaveBeenCalledTimes(1);
+    const [sql, ...params] = mocks.stats.mock.calls[0];
+    expect(params).toEqual([ownerId]);
+    expect(sql.join("?")).toContain('"ownerId" = ?');
+    expect(mocks.views).not.toHaveBeenCalled();
+    expect(mocks.downloads).not.toHaveBeenCalled();
+    expect(mocks.claims).not.toHaveBeenCalled();
+  });
+
+  it("does not truncate large counts or silently round unsafe totals", async () => {
+    mocks.stats.mockResolvedValueOnce([{ ...statsRow, downloads: 4_294_967_296n }]);
+    expect((await getBuilderDashboard("builder")).stats.downloads).toBe(4_294_967_296);
+    mocks.stats.mockResolvedValueOnce([{ ...statsRow, downloads: 9_007_199_254_740_993n }]);
+    await expect(getBuilderDashboard("builder")).rejects.toThrow(RangeError);
   });
 
   it("adds scoped analytics without replacing version-specific invites or event arrays", async () => {

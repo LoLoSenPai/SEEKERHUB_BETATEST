@@ -119,6 +119,10 @@ export default async function InvitePage({ params }: Props) {
               <p>{invite.release?.versionName ? `Version ${invite.release.versionName}` : "Project invitation"} · {invite.expiresAt ? `Expires ${invite.expiresAt.toLocaleString()}` : "No expiry"}</p>
             </div>
           </details>
+          <p className="mt-4 text-sm leading-6 text-muted-foreground">
+            Only install APKs from publishers you trust.{" "}
+            <a href="/abuse" referrerPolicy="no-referrer" className="font-semibold underline">Report an unsafe app</a>
+          </p>
         </div>
       </main>
     </>

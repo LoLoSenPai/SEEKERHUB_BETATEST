@@ -18,7 +18,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ rel
     const result = await publishRelease(session.user.id, releaseId, input);
     const { release, alreadyPublished } = result;
     const path = `/builder/apps/${release.project.slug}`;
-    if (!alreadyPublished) {
+    // Reusing existing places must not allocate pending claims or enroll testers in groups.
+    if (!alreadyPublished && input.invitation.scope !== "existing") {
       // Publication has committed. Invitation retries must not turn its response into an error.
       after(async () => {
         try {

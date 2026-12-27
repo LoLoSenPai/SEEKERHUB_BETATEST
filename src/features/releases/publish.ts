@@ -4,6 +4,8 @@ import { AppError } from "@/src/lib/errors";
 import { createInviteToken, encryptInviteToken, hashInviteToken } from "@/src/lib/invite";
 import { isTransactionConflict } from "@/src/lib/prisma-errors";
 import type { PublishReleaseInput } from "./publish-input";
+import { appWideCounts, previousRelease } from "./publication-context";
+import { existingTesters, needsConfirmation } from "./release-wizard";
 
 export async function publishRelease(userId: string, releaseId: string, input: PublishReleaseInput) {
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -28,6 +30,15 @@ export async function publishRelease(userId: string, releaseId: string, input: P
         if (policy.testerGroupId && !await tx.testerGroup.findFirst({ where: { id: policy.testerGroupId, projectId: release.projectId } })) {
           throw new AppError("Choose a tester group from this app.", 400, "INVALID_TESTER_GROUP");
         }
+        if (!input.confirmAudienceBroadening && needsConfirmation(await previousRelease(tx, release.projectId), input)) {
+          throw new AppError("Review and confirm the wider audience in the saved draft.", 409, "AUDIENCE_CONFIRMATION_REQUIRED");
+        }
+        if (input.invitation.scope === "existing") {
+          const counts = await appWideCounts(tx, release.projectId);
+          if (!existingTesters(counts, policy.testerGroupId) && !input.confirmEmptyAudience) {
+            throw new AppError("No matching app-wide testers. Review and confirm the empty audience in the saved draft.", 409, "NO_EXISTING_PLACES");
+          }
+        }
         const publishedAt = new Date();
         // A committed publication can be recovered with its original payload,
         // even when that invitation has since expired.
@@ -36,7 +47,7 @@ export async function publishRelease(userId: string, releaseId: string, input: P
         }
         const updated = await tx.release.updateMany({
           where: { id: releaseId, status: "DRAFT", deletedAt: null },
-          data: { status: "PUBLISHED", changelog: input.changelog, publishedAt },
+          data: { status: "PUBLISHED", changelog: input.changelog, publishedAt, invitationDraft: Prisma.DbNull },
         });
         if (updated.count !== 1) throw new AppError("This draft changed. Refresh before publishing.", 409, "DRAFT_CHANGED");
         const { walletAllowlist, ...policyFields } = policy;
@@ -51,13 +62,7 @@ export async function publishRelease(userId: string, releaseId: string, input: P
         });
 
         let inviteId: string | null = null;
-        if (input.invitation.scope === "existing") {
-          const existing = await tx.inviteClaim.findFirst({
-            where: { grantedAt: { not: null }, revokedAt: null, inviteLink: { projectId: release.projectId, releaseId: null } },
-            select: { id: true },
-          });
-          if (!existing) throw new AppError("No current app-wide places. Open the saved release to create a link.", 409, "NO_EXISTING_PLACES");
-        } else if (policy.requireInviteAcceptance) {
+        if (input.invitation.scope !== "existing" && policy.requireInviteAcceptance) {
           const token = createInviteToken();
           const invite = await tx.inviteLink.create({ data: {
             projectId: release.projectId,
@@ -73,7 +78,7 @@ export async function publishRelease(userId: string, releaseId: string, input: P
           inviteId = invite.id;
         }
         await tx.auditLog.create({ data: { actorUserId: userId, action: "release.published", targetType: "Release", targetId: releaseId, metadataJson: { inviteId } } });
-        return { release: { ...release, status: "PUBLISHED" as const, changelog: input.changelog, publishedAt }, alreadyPublished: false, inviteId };
+        return { release: { ...release, invitationDraft: null, status: "PUBLISHED" as const, changelog: input.changelog, publishedAt }, alreadyPublished: false, inviteId };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     } catch (error) {
       if (isTransactionConflict(error) && attempt < 2) continue;

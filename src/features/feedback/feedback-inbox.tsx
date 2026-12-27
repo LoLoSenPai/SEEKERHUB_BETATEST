@@ -1,18 +1,23 @@
 "use client";
 
-import type { FeedbackReport } from "@prisma/client";
+import type { FeedbackReport, FeedbackRetest } from "@prisma/client";
+import { FeedbackEvidence } from "@/src/features/feedback/feedback-evidence";
+import { RetestHistory } from "./retest-history";
 import { Bug, Check, ChevronDown, Download, Lightbulb, MessageSquare, Search, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
-import { sentimentLabels, severityLabels, statusLabels, typeLabels } from "./feedback";
+import { buildLabel, sentimentLabels, severityLabels, statusLabels, typeLabels, type ReportEvidence, type TargetBuild } from "./feedback";
 import { BuilderReplyForm } from "./report-actions";
 import styles from "./feedback-inbox.module.css";
 
 type Report = Pick<FeedbackReport,
   "id" | "type" | "title" | "description" | "severity" | "sentiment" | "status" | "createdAt" |
-  "updatedAt" | "builderReply" | "targetVersion" | "repliedAt"
-> & { release: { id: string; versionName: string; project: { slug: string; name: string } } };
+  "updatedAt" | "builderReply" | "targetVersion" | "targetReleaseId" | "repliedAt"
+> & ReportEvidence & {
+  retests: Omit<FeedbackRetest, "reportId">[];
+  release: TargetBuild & { project: { slug: string; name: string } };
+};
 
 const icons = { BUG: Bug, GENERAL: MessageSquare, IDEA: Lightbulb, INSTALLATION: Download };
 const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
@@ -41,15 +46,20 @@ function Status({ status }: { status: Report["status"] }) {
   </span>;
 }
 
-function Detail({ report, showApp }: { report: Report; showApp: boolean }) {
+function Detail({ report, showApp, builds }: { report: Report; showApp: boolean; builds: TargetBuild[] }) {
   const { release, type, status, severity, sentiment, targetVersion, builderReply } = report;
+  const label = (id: string) => {
+    const build = builds.find(item => item.id === id);
+    return build && buildLabel(build);
+  };
+  const target = report.targetReleaseId ? label(report.targetReleaseId) ?? "Build unavailable" : targetVersion;
   const Icon = icons[type];
   return <article id={report.id} aria-labelledby={report.id + "-title"}>
     <div className={styles.meta}>
       <strong><Icon aria-hidden="true" />{typeLabels[type]}</strong>
       <span aria-hidden="true">/</span>
       <Link href={`/builder/apps/${release.project.slug}/releases/${release.id}`}>
-        {showApp && release.project.name + " · "}{/^\d/.test(release.versionName) && "v"}{release.versionName}
+        {showApp && release.project.name + " · "}{/^\d/.test(release.versionName) && "v"}{buildLabel(release)}
       </Link>
       <Status status={status} />
     </div>
@@ -61,20 +71,23 @@ function Detail({ report, showApp }: { report: Report; showApp: boolean }) {
       {sentiment && <span>Feeling: {sentimentLabels[sentiment]}</span>}
     </div>
     <p className={styles.description}>{report.description}</p>
-    {(builderReply || targetVersion) && <section className={styles.reply}>
+    <FeedbackEvidence report={report} />
+    {(builderReply || target) && <section className={styles.reply}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         {builderReply && <h3 className="font-bold">Builder reply</h3>}
         {report.repliedAt && <time dateTime={report.repliedAt.toISOString()}>{date.format(report.repliedAt)}</time>}
-        {targetVersion && <span>Version: {targetVersion}</span>}
+        {target && <span>{report.targetReleaseId ? "Target: " : "Previous version note: "}{target}</span>}
       </div>
       {builderReply && <p className="mt-1 whitespace-pre-wrap">{builderReply}</p>}
     </section>}
-    <BuilderReplyForm id={report.id} status={status} targetVersion={targetVersion} builderReply={builderReply}
-      updatedAt={report.updatedAt.toISOString()} versionList={"versions-" + release.project.slug} />
+    <RetestHistory results={report.retests} label={label} />
+    <BuilderReplyForm id={report.id} status={status} targetReleaseId={report.targetReleaseId} builderReply={builderReply}
+      updatedAt={report.updatedAt.toISOString()} builds={builds} />
   </article>;
 }
 
-export function FeedbackInbox({ reports, showApp, latestHref, olderHref, children }: {
+export function FeedbackInbox({ reports, targets, showApp, latestHref, olderHref, children }: {
+  targets: (TargetBuild & { slug: string })[];
   reports: Report[]; showApp: boolean; latestHref?: string; olderHref?: string; children: ReactNode;
 }) {
   const [selected, setSelected] = useState(reports[0].id);
@@ -126,7 +139,7 @@ export function FeedbackInbox({ reports, showApp, latestHref, olderHref, childre
                 <span className="min-w-0">
                   <strong>{report.title}</strong>
                   <span className={styles.summary}>
-                    <span>{showApp && project.name + " · "}{/^\d/.test(versionName) && "v"}{versionName}</span>
+                    <span>{showApp && project.name + " · "}{/^\d/.test(versionName) && "v"}{buildLabel(report.release)}</span>
                     <Status status={report.status} />
                   </span>
                 </span>
@@ -148,7 +161,7 @@ export function FeedbackInbox({ reports, showApp, latestHref, olderHref, childre
         {/* Keep edited forms mounted across selection and search changes. */}
         {reports.map(report => edited.has(report.id) || active === report ? (
           <div key={report.id} hidden={active !== report}>
-            <Detail report={report} showApp={showApp} />
+            <Detail report={report} showApp={showApp} builds={targets.filter(item => item.slug === report.release.project.slug)} />
           </div>
         ) : null)}
       </div>

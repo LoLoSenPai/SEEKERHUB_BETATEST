@@ -6,7 +6,7 @@ SeekerHub is a web-first private Android beta distribution service for Solana Mo
 
 The homepage presents the product and sends visitors to one sign-in screen. Email links can create or recover an account; wallet sign-in and existing password accounts use the same entry. Safe invitation destinations take priority over the default `/dashboard` route.
 
-The dashboard remembers **Publishing / Testing** per account and browser. Switching does not grant permissions: publishing still requires a verified email and explicit builder activation. A wallet-only account can add and verify an email without losing its wallet or tester activity; established accounts are never silently merged.
+The dashboard remembers **Publishing / Testing** per account and browser. Switching does not grant permissions: publishing still requires a verified email and explicit builder activation. A wallet-only account can add an email with a six-digit code valid for ten minutes in its signed-in account. Its wallet and tester activity stay intact; established accounts are never silently merged.
 
 The connected-block brand icon is shared by the site, browser tabs and wallet app identity. Its source, generation prompt and packaging instructions are in [assets/brand](assets/brand/README.md). No schema migration or new environment variable is required. Production rollout from `main` was explicitly approved on 2026-11-08; see the [readiness checkpoint](docs/beta-readiness.md) for validation and deployment evidence.
 
@@ -120,7 +120,7 @@ The signature-marker check is not a replacement for Android `apksigner verify`. 
 
 Production uses `prisma migrate deploy`; do not use `db push` against Neon.
 
-The 2026-11-08 redesign is **not** a migration-free release. Validate `20261108000000_project_media` on a backup/test branch, obtain explicit approval for the production migration, and apply it before the separately approved application rollout. No production migration or deployment has been performed for this redesign.
+The beta feedback and retest workflow requires `20261227000000_beta_iterations`. Before deploying the application, keep an untouched backup branch, rehearse on a separate child branch, and obtain explicit approval to run the production migration. Verify the migration history, schema and quota changes. Do not reset the database or reapply the baseline when rolling back the application.
 
 For a new database:
 
@@ -133,7 +133,7 @@ For a legacy database that predates Prisma migrations, and only if the baseline 
 1. Create a Neon backup branch.
 2. Point the CLI at that branch and test the sequence there.
 3. Confirm the existing schema matches the baseline, then mark that baseline as already applied.
-4. Deploy the pending additive migrations, including `20261108000000_project_media` for this redesign.
+4. Deploy all pending migrations.
 
 ```bash
 npx prisma migrate resolve --applied 20260731000000_baseline
@@ -157,7 +157,9 @@ Only run those two commands against production after explicit approval and after
 - `.skr` display names use `@solana-mobile/skr-domain` and the wallet's primary name only. The SDK rechecks ownership/expiry; no primary name means a short-address fallback. The authenticated resolver only handles wallets linked to the caller, with bounded requests, rate limits and a per-instance cache (one hour positive, five minutes negative). Names never authorize access or merge accounts, and RPC failures do not block sign-in/downloads.
 - Analytics separate identified accounts from guest browser identities. Recovery deduplicates transferred history by account; an abandoned anonymous session cannot be attributed to a person without a recovery proof. Download links issued count repeated requests, not confirmed installs.
 
-Default public-beta quotas are one project, five retained releases, 250 MiB per APK, and 500 MiB physical storage. Trash counts until the seven-day R2 purge completes.
+Default public-beta quotas are one project, five retained releases, 250 MiB per APK and 1 GiB physical storage. Each new APK reserves space for two copies until cleanup. Trash and presentation images count against storage. The beta iterations migration upgrades only active non-admin profiles with all old defaults and no recorded quota override.
+
+Checklist progress follows the tester account. Feedback is tied to a specific release and retests reference a published build ID, not just its display name. Email is opt-in per report and requires a verified address. One optional screenshot per report is re-encoded to WebP (160 KiB maximum, 50 per project), stored separately in PostgreSQL and expires after 30 days. The hourly cleanup prunes expired images. Screenshots are never placed in emails or public previews.
 
 ## Operations
 
@@ -165,7 +167,7 @@ Default public-beta quotas are one project, five retained releases, 250 MiB per 
 - `/api/health`: database, R2, email, cron, and invite-key readiness.
 - `/api/cron/cleanup`: releases expired reservations, removes R2 objects, purges database records, and prunes transient records.
 - `vercel.json`: hourly cleanup at minute 0, with bounded batches, retries, and backlog logs. See `SECURITY.md` for operational limits.
-- `/privacy`, `/terms`: beta legal drafts that must be reviewed before promotion. `/abuse` publishes the monitored `EMAIL_REPLY_TO` contact.
+- `/privacy`, `/terms`, `/abuse`: operational notices using `EMAIL_REPLY_TO`. Confirm the operator identity, contact, processing disclosures, provider contracts and retention policy before public promotion.
 
 ## Verification
 

@@ -197,6 +197,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ ses
           minSdk: metadata.minSdk,
           targetSdk: metadata.targetSdk,
           changelog: draft.changelog,
+          invitationDraft: draft.invitation
+            ? { ...draft.invitation, testerGroupId: draft.accessPolicy.testerGroupId ?? null }
+            : Prisma.DbNull,
           status: "DRAFT",
         },
       });

@@ -2,7 +2,7 @@ import { AccountEntry } from "@/src/components/auth/account-entry";
 import { redirect } from "next/navigation";
 import { EmailAuthForm } from "@/src/components/auth/email-auth-form";
 import { SignInWallet } from "@/src/components/auth/sign-in-wallet";
-import { getAuthReturnTo, getEmailAuthMethod } from "@/src/lib/auth-navigation";
+import { authHeading, getAuthReturnTo, getEmailAuthMethod } from "@/src/lib/auth-navigation";
 import { getSession } from "@/src/lib/session";
 
 export default async function SignInPage({
@@ -15,7 +15,7 @@ export default async function SignInPage({
   const session = await getSession();
   if (session && !session.user.isAnonymous) redirect(returnTo);
 
-  return <AccountEntry title="Sign in to SeekerHub">
+  return <AccountEntry title={authHeading(returnTo)}>
     <EmailAuthForm mode="sign-in" returnTo={returnTo} defaultMethod={getEmailAuthMethod("sign-in", params.method)} />
     <SignInWallet returnTo={returnTo} />
   </AccountEntry>;

@@ -4,18 +4,10 @@ import { shareInviteSelect } from "@/src/features/invites/share";
 import { evaluateReleaseAccess } from "@/src/lib/access";
 import type { Prisma } from "@prisma/client";
 import { releaseAnalyticsClaimScope, summarizeClaims, summarizeIdentities } from "@/src/lib/analytics";
+import { getBuilderStats } from "./builder-stats";
 
 export async function getBuilderDashboard(userId: string) {
-  const [
-    projects,
-    claimRows,
-    downloads,
-    uniqueDownloaderRows,
-    uniqueViewRows,
-    feedback,
-    retainedProjectCount,
-    retainedReleaseCount,
-  ] = await Promise.all([
+  const [projects, stats] = await Promise.all([
     prisma.appProject.findMany({
       where: { ownerId: userId, deletedAt: null },
       include: {
@@ -31,62 +23,20 @@ export async function getBuilderDashboard(userId: string) {
       },
       orderBy: { updatedAt: "desc" },
     }),
-    prisma.inviteClaim.findMany({
-      where: { inviteLink: { project: { ownerId: userId } } },
-      select: { userId: true, grantedAt: true, revokedAt: true },
-    }),
-    prisma.downloadEvent.count({
-      where: {
-        release: {
-          project: {
-            ownerId: userId,
-          },
-        },
-      },
-    }),
-    prisma.downloadEvent.findMany({
-      where: { userId: { not: null }, release: { project: { ownerId: userId } } },
-      distinct: ["userId"],
-      select: { userId: true, user: { select: { isAnonymous: true } } },
-    }),
-    prisma.releaseViewEvent.findMany({
-      where: { userId: { not: null }, release: { project: { ownerId: userId } } },
-      distinct: ["releaseId", "userId"],
-      select: { releaseId: true, userId: true, user: { select: { isAnonymous: true } } },
-    }),
-    prisma.feedbackReport.count({
-      where: {
-        release: {
-          project: {
-            ownerId: userId,
-          },
-        },
-      },
-    }),
-    prisma.appProject.count({ where: { ownerId: userId } }),
-    prisma.release.count({ where: { project: { ownerId: userId } } }),
+    getBuilderStats(userId),
   ]);
-  const downloaders = summarizeIdentities(uniqueDownloaderRows);
 
   return {
     projects,
     stats: {
       projectCount: projects.length,
       releaseCount: projects.reduce((count, project) => count + project.releases.length, 0),
-      ...summarizeClaims(claimRows),
-      uniqueViews: uniqueViewRows.length,
-      viewers: summarizeIdentities(uniqueViewRows),
-      uniqueDownloaders: downloaders.total,
-      downloaders,
-      downloads,
-      feedback,
-      retainedProjectCount,
-      retainedReleaseCount,
+      ...stats,
     },
   };
 }
 
-export async function getProjectForOwner(slug: string, userId: string) {
+export async function getProjectForOwner(slug: string, userId: string, options: { includeRevokedMemberships?: boolean } = {}) {
   return prisma.appProject.findFirst({
     where: {
       slug,
@@ -97,7 +47,7 @@ export async function getProjectForOwner(slug: string, userId: string) {
       testerGroups: {
         include: {
           memberships: {
-            where: { revokedAt: null },
+            where: options.includeRevokedMemberships ? undefined : { revokedAt: null },
             include: { user: { select: { email: true } } },
           },
         },
@@ -119,7 +69,7 @@ export async function getProjectForOwner(slug: string, userId: string) {
       releases: {
         where: { deletedAt: null },
         select: {
-          id: true, versionName: true, versionCode: true, createdAt: true, status: true, deletedAt: true, projectId: true,
+          id: true, versionName: true, versionCode: true, createdAt: true, status: true, deletedAt: true, projectId: true, changelog: true,
           buildAsset: { select: { fileSizeBytes: true } },
           accessPolicy: { select: { requireInviteAcceptance: true, testerGroupId: true, allowPreviousReleases: true } },
           feedbackReports: {
@@ -253,7 +203,7 @@ export async function getInviteArtwork(inviteId: string, mediaId: string) {
   });
 }
 
-export async function getAccessibleReleasesForUser(userId: string) {
+export async function getAccessibleReleasesForUser(userId: string, projectId?: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     include: {
@@ -296,7 +246,7 @@ export async function getAccessibleReleasesForUser(userId: string) {
     where: {
       status: "PUBLISHED",
       deletedAt: null,
-      projectId: { notIn: revokedProjects },
+      projectId: { notIn: revokedProjects, ...(projectId && { equals: projectId }) },
       project: { deletedAt: null },
       AND: [
         { OR: candidates },
@@ -306,15 +256,16 @@ export async function getAccessibleReleasesForUser(userId: string) {
     include: {
       project: true,
       buildAsset: true,
-      accessPolicy: {
-        include: { walletEntries: true },
+      accessPolicy: { include: { walletEntries: true } },
+      downloadEvents: {
+        where: { userId }, orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true },
       },
     },
     orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
     take: 100,
   });
 
-  const accessibleReleases: Awaited<ReturnType<typeof findPage>> = [];
+  const accessibleReleases: (Awaited<ReturnType<typeof findPage>>[number] & { canSubmitFeedback: boolean })[] = [];
   let cursor: { publishedAt: Date; id: string } | undefined;
   // Bound each fetch, not the result: never silently hide an older eligible build.
   for (;;) {
@@ -336,7 +287,7 @@ export async function getAccessibleReleasesForUser(userId: string) {
         ),
       });
 
-      if (decision.canViewMetadata) accessibleReleases.push(release);
+      if (decision.canViewMetadata) accessibleReleases.push({ ...release, canSubmitFeedback: decision.canSubmitFeedback });
     }
     if (releases.length < 100) break;
     cursor = releases[releases.length - 1];

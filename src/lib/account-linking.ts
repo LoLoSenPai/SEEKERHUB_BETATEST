@@ -72,6 +72,18 @@ export async function transferAnonymousAccountInTransaction(tx: Prisma.Transacti
       }
     }
 
+    const checks = await tx.testCheck.findMany({
+      where: { userId: anonymousUserId },
+      select: { releaseId: true, task: true, createdAt: true },
+    });
+    if (checks.length) {
+      await tx.testCheck.createMany({
+        data: checks.map(check => ({ ...check, userId: durableUserId })),
+        skipDuplicates: true,
+      });
+      await tx.testCheck.deleteMany({ where: { userId: anonymousUserId } });
+    }
+
     const wallets = await tx.wallet.findMany({ where: { userId: anonymousUserId } });
     for (const wallet of wallets) {
       await tx.wallet.update({ where: { id: wallet.id }, data: { userId: durableUserId } });

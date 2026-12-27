@@ -78,6 +78,20 @@ beforeEach(() => {
 });
 
 describe("APK finalize security contract", () => {
+  it("persists the invitation with the validated draft even if it expired during inspection", async () => {
+    const invitation = { scope: "project", maxUses: 5, expiresAt: "2000-01-01T12:00:00.000Z" };
+    upload.draftJson = { ...(upload.draftJson as object), invitation, accessPolicy: { testerGroupId: "qa", requireVerifiedSeeker: true } };
+    mocks.group.findFirst.mockResolvedValue({ id: "qa" });
+    const response = await invoke();
+    expect(response.status).toBe(200);
+    expect(await response.json()).not.toHaveProperty("invitationDraft");
+    expect(mocks.release.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      status: "DRAFT", invitationDraft: { ...invitation, testerGroupId: "qa" },
+    }) });
+    expect(mocks.policy.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      testerGroupId: "qa", requireLinkedWallet: true, requireVerifiedSeeker: true,
+    }) });
+  });
   it("creates a private draft from the exact inspected snapshot, with durable deferred cleanup", async () => {
     const response = await invoke();
     expect(response.status).toBe(200);

@@ -26,7 +26,8 @@ describe("auth page contracts", () => {
   it.each([undefined, "builder", "tester"])("shows common methods for intent %s with one H1 and mobile form first", async (intent) => {
     const markup = renderToStaticMarkup(await SignInPage({ searchParams: Promise.resolve({ intent }) }));
     expect(markup.match(/<h1\b/g)).toHaveLength(1);
-    expect(markup).toContain("Sign in to SeekerHub");
+    expect(markup).toContain(intent === "builder" ? "Start publishing" : intent === "tester" ? "Return to testing" : "Sign in to SeekerHub");
+    if (intent === "builder") expect(markup).toContain("Publishing requires a verified email");
     expect(markup).toContain("Send magic link");
     expect(markup).toContain("Use a password instead");
     expect(markup).toContain("Wallet sign in");
@@ -39,6 +40,7 @@ describe("auth page contracts", () => {
     expect(markup).toContain('name="password"');
     expect(markup).toContain("Use an email link instead");
     expect(markup).toContain('data-wallet-return-to="/invite/token"');
+    expect(markup).toContain("Continue to your invitation");
   });
 
   it.each([SignInPage, SignUpPage])("redirects durable users to a safe target", async (Page) => {

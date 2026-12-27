@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/src/lib/db";
 import { AppError } from "@/src/lib/errors";
@@ -10,11 +11,13 @@ export async function createProjectWithinQuota(input: {
   publisherName?: string | null;
   description: string | null;
 }) {
-  const baseSlug = toSlug(input.name);
+  const baseSlug = toSlug(input.name) || "app";
   let slugSequence = 1;
 
   for (let attempt = 0; attempt < 10; attempt += 1) {
-    const slug = slugSequence === 1 ? baseSlug : `${baseSlug}-${slugSequence}`;
+    // Popular names must not exhaust the retry budget on predictable collisions.
+    const suffix = slugSequence <= 3 ? slugSequence : randomUUID().slice(0, 8);
+    const slug = slugSequence === 1 ? baseSlug : `${baseSlug}-${suffix}`;
     try {
       return await prisma.$transaction(
         async (tx) => {

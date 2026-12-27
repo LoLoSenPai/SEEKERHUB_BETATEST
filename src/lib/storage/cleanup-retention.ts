@@ -126,5 +126,12 @@ export async function pruneRetention(now: Date) {
     ),
   ]);
 
+  // Expiring feedback images are independent of release retention.
+  const expired = await prisma.feedbackScreenshot.findMany({
+    where: { createdAt: { lt: completedTaskCutoff } }, select: { reportId: true }, take: BATCH_SIZE,
+  });
+  if (expired.length) await prisma.feedbackScreenshot.deleteMany({
+    where: { reportId: { in: expired.map(row => row.reportId) }, createdAt: { lt: completedTaskCutoff } },
+  });
   return { orphanReleasesPurged, projectsPurged };
 }

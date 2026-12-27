@@ -109,6 +109,7 @@ model User {
   testerAccesses    TesterAccess[]
   inviteClaims      InviteClaim[]
   feedbackReports   FeedbackReport[]
+  testChecks        TestCheck[]
   downloadEvents    DownloadEvent[]
   releaseViewEvents ReleaseViewEvent[]
   deviceProfiles    DeviceProfile[]
@@ -185,7 +186,7 @@ model BuilderProfile {
   maxProjects          Int           @default(1)
   maxStoredReleases    Int           @default(5)
   maxApkBytes          BigInt        @default(262144000)
-  maxStorageBytes      BigInt        @default(524288000)
+  maxStorageBytes      BigInt        @default(1073741824)
   usedStorageBytes     BigInt        @default(0)
   reservedStorageBytes BigInt        @default(0)
   createdAt            DateTime      @default(now())
@@ -251,6 +252,7 @@ model Release {
   versionName       String
   versionCode       Int
   changelog         String
+  invitationDraft   Json?
   publishedAt       DateTime           @default(now())
   minSdk            Int?
   targetSdk         Int?
@@ -265,7 +267,10 @@ model Release {
   inviteLinks       InviteLink[]
   downloadEvents    DownloadEvent[]
   releaseViewEvents ReleaseViewEvent[]
-  feedbackReports   FeedbackReport[]
+  feedbackReports   FeedbackReport[] @relation("ReportedRelease")
+  retestRequests    FeedbackReport[] @relation("TargetRelease")
+  retestResults     FeedbackRetest[]
+  testChecks        TestCheck[]
 
   @@unique([projectId, versionCode])
   @@index([projectId, status])
@@ -493,17 +498,57 @@ model FeedbackReport {
   status            FeedbackStatus     @default(NEW)
   builderReply      String?
   targetVersion     String?
+  targetReleaseId   String?
+  notifyByEmail     Boolean          @default(false)
   repliedAt         DateTime?
   replyReadAt       DateTime?
   deviceContextJson Json?
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
-  release           Release          @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+  release           Release          @relation("ReportedRelease", fields: [releaseId], references: [id], onDelete: Cascade)
+  targetRelease     Release?         @relation("TargetRelease", fields: [targetReleaseId], references: [id], onDelete: SetNull)
+  retests           FeedbackRetest[]
+  screenshot        FeedbackScreenshot?
   user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   deviceProfile     DeviceProfile?   @relation(fields: [deviceProfileId], references: [id], onDelete: SetNull)
 
   @@index([releaseId, createdAt])
   @@index([userId])
+  @@index([targetReleaseId])
+}
+
+model FeedbackRetest {
+  id        String         @id @default(cuid())
+  reportId  String
+  releaseId String
+  fixed     Boolean
+  createdAt DateTime       @default(now())
+  report    FeedbackReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  release   Release        @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+
+  @@index([reportId, createdAt])
+  @@index([releaseId])
+}
+
+model FeedbackScreenshot {
+  reportId  String         @id
+  webp      Bytes
+  createdAt DateTime       @default(now())
+  report    FeedbackReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+}
+
+model TestCheck {
+  userId    String
+  releaseId String
+  task      Int
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  release   Release  @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+
+  @@id([userId, releaseId, task])
+  @@index([releaseId, userId])
 }
 
 model ReleaseUploadSession {

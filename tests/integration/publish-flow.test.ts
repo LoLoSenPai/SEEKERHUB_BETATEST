@@ -60,7 +60,7 @@ integrationDescribe("draft publication database invariants", () => {
   it("can publish for app-wide testers without creating a second link or resetting limits", async () => {
     const first = await draft(true);
     const data = input();
-    const published = await publishRelease(ownerId, first.id, { ...data, invitation: { ...data.invitation, scope: "project" } });
+    const published = await publishRelease(ownerId, first.id, { ...data, confirmAudienceBroadening: true, invitation: { ...data.invitation, scope: "project" } });
     const inviteLinkId = published.inviteId!;
     const update = await draft(true);
     const existing = publishReleaseInputSchema.parse({ ...data, invitation: { scope: "existing" } });
@@ -117,7 +117,7 @@ integrationDescribe("draft publication database invariants", () => {
     const projectInput = input(groupId);
     projectInput.invitation.scope = "project";
     const before = await prisma.inviteLink.count({ where: { projectId, releaseId: null } });
-    const first = await publishRelease(ownerId, release.id, projectInput);
+    const first = await publishRelease(ownerId, release.id, { ...projectInput, confirmAudienceBroadening: true });
     const second = await publishRelease(ownerId, release.id, projectInput);
 
     expect(first.alreadyPublished).toBe(false);
@@ -142,7 +142,7 @@ integrationDescribe("draft publication database invariants", () => {
     const release = await draft(true);
     const freshDraft = await draft(true);
     const expiresAt = new Date(Date.now() + 60_000).toISOString();
-    const payload = { ...input(groupId), invitation: { scope, maxUses: 3, expiresAt } };
+    const payload = { ...input(groupId), confirmAudienceBroadening: scope === "project", invitation: { scope, maxUses: 3, expiresAt } };
     const first = await publishRelease(ownerId, release.id, publishReleaseInputSchema.parse(payload));
 
     // Keep database I/O timers real; only advance the application clock past expiry.

@@ -8,6 +8,7 @@ import { sendTransactionalEmail } from "@/src/lib/email";
 import { transferAnonymousAccount } from "@/src/lib/account-linking";
 import { hashedAuthRateLimitStorage } from "@/src/lib/auth-rate-limit";
 import { solanaWalletAuthPlugin } from "@/src/lib/solana/wallet-auth-plugin";
+import { walletEmailPlugin } from "@/src/lib/wallet-email";
 
 const env = getServerEnv();
 const vercelDeploymentOrigin = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null;
@@ -73,6 +74,8 @@ export const auth = betterAuth({
       "/request-password-reset": { window: 15 * 60, max: 5 },
       "/send-verification-email": { window: 15 * 60, max: 5 },
       "/change-email": { window: 15 * 60, max: 5 },
+      "/email-otp/request-email-change": { window: 15 * 60, max: 5 },
+      "/email-otp/change-email": { window: 15 * 60, max: 5 },
     },
   },
   plugins: [
@@ -96,6 +99,7 @@ export const auth = betterAuth({
       },
     }),
     solanaWalletAuthPlugin(),
+    walletEmailPlugin(),
     nextCookies(),
   ],
 });

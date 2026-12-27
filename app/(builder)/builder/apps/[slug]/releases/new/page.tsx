@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
 import { BuilderJourney } from "@/src/components/layout/builder-journey";
 import { ReleaseUploadForm } from "@/src/features/releases/release-upload-form";
-import { copyPolicy } from "@/src/features/releases/release-wizard";
+import { appWideCounts, previousRelease } from "@/src/features/releases/publication-context";
 import { prisma } from "@/src/lib/db";
 import { activeUploadFilter, uploadCapacity } from "@/src/lib/upload-capacity";
 import { requireBuilderSession } from "@/src/lib/session";
@@ -16,27 +16,8 @@ export default async function NewReleasePage({ params }: { params: Promise<{ slu
       where: { slug, ownerId: userId, deletedAt: null },
       select: {
         id: true, slug: true, name: true, androidPackageName: true,
-        inviteLinks: {
-          where: { releaseId: null, inviteClaims: { some: { grantedAt: { not: null }, revokedAt: null } } },
-          select: { id: true }, take: 1,
-        },
         testerGroups: { select: { id: true, name: true }, orderBy: { name: "asc" } },
         _count: { select: { releases: { where: { deletedAt: null } }, inviteLinks: true } },
-        releases: {
-          where: { deletedAt: null, status: "PUBLISHED" },
-          orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
-          take: 1,
-          select: {
-            versionName: true,
-            accessPolicy: {
-              select: {
-                requireInviteAcceptance: true, testerGroupId: true, requireLinkedWallet: true,
-                requireVerifiedSeeker: true, requireSolanaMobile: true, allowPreviousReleases: true,
-                walletEntries: { select: { address: true } },
-              },
-            },
-          },
-        },
       },
     }),
     prisma.release.count({ where: { project: { ownerId: userId } } }),
@@ -47,7 +28,7 @@ export default async function NewReleasePage({ params }: { params: Promise<{ slu
     notFound();
   }
 
-  const [last] = project.releases;
+  const [last, counts] = await Promise.all([previousRelease(prisma, project.id), appWideCounts(prisma, project.id)]);
   const { freeBytes, effectiveBytes } = uploadCapacity(profile);
 
   return (
@@ -70,11 +51,8 @@ export default async function NewReleasePage({ params }: { params: Promise<{ slu
         projectName={project.name}
         packageName={project.androidPackageName}
         groups={project.testerGroups}
-        previous={last ? {
-          version: last.versionName,
-          hasProjectPlaces: Boolean(project.inviteLinks.length),
-          policy: last.accessPolicy ? copyPolicy(last.accessPolicy) : null,
-        } : null}
+        previous={last}
+        counts={counts}
         limits={{
           maxApkBytes: Number(profile.maxApkBytes), freeBytes: Number(freeBytes), effectiveBytes: Number(effectiveBytes),
           retained, active, maxStoredReleases: profile.maxStoredReleases,

@@ -12,7 +12,10 @@ import { requireBuilderSession } from "@/src/lib/session";
 import { formatBytes } from "@/src/lib/utils";
 import { PendingSubmitButton } from "@/src/components/ui/pending-submit-button";
 import { setReleaseArchivedAction, trashReleaseAction } from "@/src/features/releases/actions";
-import { ReleasePublishForm } from "@/src/features/releases/release-publish-form";
+import { ReleaseUploadForm } from "@/src/features/releases/release-upload-form";
+import { appWideCounts, previousRelease, readInvitationDraft } from "@/src/features/releases/publication-context";
+import { copyPolicy } from "@/src/features/releases/release-wizard";
+import { prisma } from "@/src/lib/db";
 import { releaseSharing } from "@/src/features/invites/share";
 import { ReleaseSharing } from "@/src/features/invites/release-sharing";
 
@@ -31,21 +34,26 @@ export default async function BuilderReleaseDetailPage({
     notFound();
   }
   const query = await searchParams;
-  const defaults = {
-    requireInviteAcceptance: release.accessPolicy?.requireInviteAcceptance,
-    testerGroupId: release.accessPolicy?.testerGroupId,
-    requireLinkedWallet: release.accessPolicy?.requireLinkedWallet,
-    requireSolanaMobile: release.accessPolicy?.requireSolanaMobile,
-    requireVerifiedSeeker: release.accessPolicy?.requireVerifiedSeeker,
-    allowPreviousReleases: release.accessPolicy?.allowPreviousReleases,
-    walletAllowlist: release.accessPolicy?.walletEntries.map((entry) => entry.address).join("\n"),
-  };
   if (release.status === "DRAFT") {
+    const [previous, counts] = await Promise.all([
+      previousRelease(prisma, release.projectId), appWideCounts(prisma, release.projectId),
+    ]);
+    const saved = readInvitationDraft(release.invitationDraft);
+    const policy = release.accessPolicy ? copyPolicy(release.accessPolicy) : undefined;
+    // A group deleted after validation must not silently turn into unrestricted access.
+    if (policy && saved?.testerGroupId && !policy.testerGroupId) policy.testerGroupId = saved.testerGroupId;
     return <DashboardFrame kind="builder" currentPath="/builder" title={`${release.project.name}: prepare v${release.versionName}`} subtitle="Your APK is checked and saved. Finish the release details before sharing it." identityLabel={session.user.email}>
       <Link href={`/builder/apps/${slug}`} className="mb-4 inline-flex text-sm font-semibold text-brand">Back to {release.project.name}</Link>
       <Card id="draft" className="rounded-[1.75rem]">
         <CardHeader><div className="flex flex-wrap items-center gap-3"><CardTitle>Prepare your release</CardTitle><Badge>Draft</Badge></div><CardDescription>v{release.versionName} ({release.versionCode}) · {release.buildAsset ? formatBytes(release.buildAsset.fileSizeBytes) : "No APK"}</CardDescription></CardHeader>
-        <CardContent><ReleasePublishForm releaseId={release.id} version={release.versionName} packageName={release.project.androidPackageName ?? "Unknown package"} groups={release.project.testerGroups} initialNotes={release.changelog} defaults={defaults} /></CardContent>
+        <CardContent>
+          {release.invitationDraft != null && !saved ? <p role="alert" className="mb-4 text-danger">Saved link settings could not be read. Review the scope, places and expiration before publishing.</p> : null}
+          <ReleaseUploadForm key={release.id} projectId={release.projectId} projectSlug={slug} projectName={release.project.name}
+            packageName={release.project.androidPackageName} previous={previous} counts={counts}
+            groups={release.project.testerGroups.map(({ id, name }) => ({ id, name }))}
+            draft={{ id: release.id, version: release.versionName, policy, invitation: saved?.invitation,
+              notes: !saved && release.changelog === "Draft release" ? "" : release.changelog }} />
+        </CardContent>
       </Card>
       <form action={trashReleaseAction} className="mt-5"><input type="hidden" name="releaseId" value={release.id} /><input type="hidden" name="projectSlug" value={slug} /><PendingSubmitButton variant="ghost" idleLabel="Move draft to trash" pendingLabel="Moving draft..." /></form>
     </DashboardFrame>;

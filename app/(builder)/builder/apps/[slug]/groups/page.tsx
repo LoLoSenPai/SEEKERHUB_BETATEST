@@ -14,17 +14,28 @@ import {
   revokeTesterAccessAction,
   updateTesterGroupAction,
 } from "@/src/features/groups/actions";
+import { RevokedMembers } from "@/src/features/groups/revoked-members";
 import { getProjectForOwner } from "@/src/features/projects/queries";
 import { requireBuilderSession } from "@/src/lib/session";
 
 export default async function GroupsPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const session = await requireBuilderSession();
-  const project = await getProjectForOwner(slug, session.user.id);
+  const project = await getProjectForOwner(slug, session.user.id, { includeRevokedMemberships: true });
 
   if (!project) {
     notFound();
   }
+
+  const activeProjectUsers = new Set(project.testerAccesses.filter((access) => !access.revokedAt).map((access) => access.userId));
+  const groups = project.testerGroups.map((group) => {
+    const members = group.memberships.filter((member) => member.projectId === project.id);
+    const active = members.filter((member) => !member.revokedAt);
+    const revoked = members.filter((member) => member.revokedAt).map((member) => ({
+      id: member.id, email: member.user.email, projectActive: activeProjectUsers.has(member.userId),
+    }));
+    return { group, active, revoked };
+  });
 
   return (
     <DashboardFrame
@@ -36,7 +47,7 @@ export default async function GroupsPage({ params }: { params: Promise<{ slug: s
     >
       <BuilderJourney
         projectSlug={project.slug}
-        current="invite"
+        current="test"
         releaseCount={project.releases.length}
         inviteCount={project.inviteLinks.length}
         downloadCount={project.releases.reduce((total, release) => total + release._count.downloadEvents, 0)}
@@ -72,8 +83,8 @@ export default async function GroupsPage({ params }: { params: Promise<{ slug: s
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {project.testerGroups.length ? (
-              project.testerGroups.map((group) => (
+            {groups.length ? (
+              groups.map(({ group, active, revoked }) => (
                 <div key={group.id} className="rounded-[1.4rem] border border-border bg-card p-4">
                   <form action={updateTesterGroupAction} className="grid gap-3">
                     <input type="hidden" name="groupId" value={group.id} />
@@ -85,7 +96,7 @@ export default async function GroupsPage({ params }: { params: Promise<{ slug: s
                   <div className="mt-4 border-t border-border pt-4">
                     <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Active testers</div>
                     <div className="mt-3 grid gap-2">
-                      {group.memberships.length ? group.memberships.map((membership) => (
+                      {active.length ? active.map((membership) => (
                         <div key={membership.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/60 px-3 py-2 text-sm">
                           <span className="min-w-0 break-all">{membership.user.email}</span>
                           <form action={removeGroupMemberAction}>
@@ -96,6 +107,7 @@ export default async function GroupsPage({ params }: { params: Promise<{ slug: s
                       )) : <div className="text-sm text-muted-foreground">No granted testers in this group.</div>}
                     </div>
                   </div>
+                  <RevokedMembers groupName={group.name} members={revoked} />
                   <form action={deleteTesterGroupAction} className="mt-4">
                     <input type="hidden" name="groupId" value={group.id} />
                     <input type="hidden" name="projectSlug" value={project.slug} />
@@ -112,11 +124,11 @@ export default async function GroupsPage({ params }: { params: Promise<{ slug: s
         </Card>
       </div>
 
-      <Card className="mt-6 rounded-[1.75rem]">
+      <Card id="project-access" className="mt-6 rounded-[1.75rem]">
         <CardHeader>
           <CardTitle>Project tester access</CardTitle>
           <CardDescription>
-            Project revocation blocks all releases, groups and future invitations for this app. Reactivation allows new invites but does not restore revoked claims or group memberships.
+            Revoking project access blocks all releases, groups and invitations for this app. Reactivate the project first, then allow a new invitation in each revoked group separately.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -124,13 +136,17 @@ export default async function GroupsPage({ params }: { params: Promise<{ slug: s
             <div key={access.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[1.2rem] border border-border bg-card p-4">
               <div className="min-w-0">
                 <div className="break-all font-medium text-foreground">{access.user.email}</div>
-                <div className="mt-1 text-xs text-muted-foreground">{access.revokedAt ? "Access revoked" : "Access active"}</div>
+                <div className="mt-1 text-xs text-muted-foreground">{access.revokedAt ? "Project access revoked" : "Project active. Group restrictions still apply."}</div>
               </div>
               <form action={access.revokedAt ? reactivateTesterAccessAction : revokeTesterAccessAction} className="flex min-w-0 flex-wrap items-center gap-3">
                 <input type="hidden" name="projectId" value={project.id} />
-                <input type="hidden" name="projectSlug" value={project.slug} />
                 <input type="hidden" name="userId" value={access.userId} />
-                {!access.revokedAt && (
+                {access.revokedAt ? (
+                  <label className="flex max-w-xs cursor-pointer items-start gap-2 text-sm text-foreground">
+                    <input type="checkbox" className="mt-1 shrink-0" name="confirmProjectReactivation" value="reactivate" required />
+                    Lift the project block only. Revoked groups and previous invitations stay blocked.
+                  </label>
+                ) : (
                   <label className="flex max-w-xs cursor-pointer items-start gap-2 text-sm text-foreground">
                     <input type="checkbox" className="mt-1 shrink-0" name="confirmProjectRevocation" value="revoke" required />
                     Block this tester across the entire app, not just one group.
@@ -139,7 +155,7 @@ export default async function GroupsPage({ params }: { params: Promise<{ slug: s
                 <PendingSubmitButton
                   variant={access.revokedAt ? "secondary" : "danger"}
                   size="sm"
-                  idleLabel={access.revokedAt ? "Reactivate" : "Revoke project access"}
+                  idleLabel={access.revokedAt ? "Reactivate project access" : "Revoke project access"}
                   pendingLabel={access.revokedAt ? "Reactivating..." : "Revoking..."}
                 />
               </form>

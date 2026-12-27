@@ -41,6 +41,6 @@ describe("unified email auth UI", () => {
     expect(markup).toContain("Account email");
     expect(markup).toContain("same account, linked wallet and existing access");
     expect(markup).toContain("Accounts are not automatically merged");
-    expect(markup).toContain("Send verification link");
+    expect(markup).toContain("Send verification code");
   });
 });

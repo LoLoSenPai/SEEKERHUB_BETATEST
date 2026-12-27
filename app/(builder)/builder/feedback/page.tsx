@@ -1,11 +1,11 @@
-import { Suspense } from "react";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
 import { buttonVariants } from "@/src/components/ui/button";
 import { EmptyState } from "@/src/components/ui/empty-state";
 import { FeedbackInbox } from "@/src/features/feedback/feedback-inbox";
-import { InboxHeader, InboxVersions } from "@/src/features/feedback/feedback-inbox-header";
+import { getInboxBuilds, InboxHeader, InboxVersions } from "@/src/features/feedback/feedback-inbox-header";
+import { reportFollowUpSelect } from "@/src/features/feedback/feedback";
 import styles from "@/src/features/feedback/feedback-inbox.module.css";
 import { prisma } from "@/src/lib/db";
 import { requireBuilderSession } from "@/src/lib/session";
@@ -24,7 +24,7 @@ export default async function BuilderFeedbackPage({ searchParams }: { searchPara
   const release = first(query.release);
   const project = { ownerId: session.user.id, deletedAt: null, ...(app ? { slug: app } : {}) };
   const scope = { deletedAt: null, project, ...(release ? { id: release } : {}) };
-  const reports = await prisma.feedbackReport.findMany({
+  const [builds, reports] = await Promise.all([getInboxBuilds(project), prisma.feedbackReport.findMany({
     where: {
       release: scope,
       ...(cursor ? { id: { lt: cursor } } : {}),
@@ -32,11 +32,14 @@ export default async function BuilderFeedbackPage({ searchParams }: { searchPara
     select: {
       id: true, type: true, title: true, description: true, severity: true, sentiment: true,
       createdAt: true, updatedAt: true, status: true, builderReply: true, targetVersion: true, repliedAt: true,
-      release: { select: { id: true, versionName: true, project: { select: { name: true, slug: true } } } },
+      ...reportFollowUpSelect,
+      release: { select: { id: true, versionName: true, versionCode: true, project: { select: { name: true, slug: true } } } },
     },
     orderBy: { id: "desc" },
     take: 51,
-  });
+  })]);
+  const targets = builds.filter(build => build.status === "PUBLISHED").map(({ id, versionName, versionCode, project }) =>
+    ({ id, versionName, versionCode, slug: project.slug }));
   const visible = reports.slice(0, 50);
   const params = new URLSearchParams();
   if (app) params.set("app", app);
@@ -50,11 +53,9 @@ export default async function BuilderFeedbackPage({ searchParams }: { searchPara
       customHeader={<InboxHeader app={app} scope={scope} />}
       subtitle="Review reports, reply to testers and let them know when to try again." identityLabel={session.user.email}>
       {visible.length ? (
-        <FeedbackInbox key={JSON.stringify([app, release, cursor])} reports={visible} showApp={!app}
+        <FeedbackInbox key={JSON.stringify([app, release, cursor])} reports={visible} targets={targets} showApp={!app}
           latestHref={cursor ? latest : undefined} olderHref={reports.length > 50 ? `/builder/feedback?${params}` : undefined}>
-          <Suspense fallback={<span className="text-sm">Loading versions...</span>}>
-            <InboxVersions project={project} release={release} />
-          </Suspense>
+          <InboxVersions builds={builds} project={project} release={release} />
         </FeedbackInbox>
       ) : cursor || release ? (
         <EmptyState title={cursor ? "No older feedback" : "No feedback for this build"}

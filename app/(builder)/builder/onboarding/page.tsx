@@ -27,5 +27,24 @@ export default async function BuilderOnboardingPage({ searchParams }: { searchPa
   if (profile?.status === "SUSPENDED") redirect("/account-suspended");
   if (profile) redirect(returnTo);
 
-  return <DashboardFrame kind="builder" currentPath="/builder/onboarding" title="Start publishing" subtitle="Your account can publish and test apps. No second sign-up needed." identityLabel={session.user.email}><Card className="max-w-2xl"><CardHeader><div className="section-eyebrow">Email verified - Activate publishing</div><CardTitle>Your first publishing workspace</CardTitle><CardDescription>Activate publishing when you are ready to share an app. Your tester library stays exactly as it is.</CardDescription></CardHeader><CardContent className="mt-4 space-y-5"><ul className="space-y-2 text-sm"><li>1 app project and 5 retained releases.</li><li>Up to {formatBytes(BigInt(DEFAULT_MAX_APK_BYTES))} per APK, within 500 MiB total storage.</li><li>Uploads temporarily need room for the uploaded and checked copies. Trash keeps counting until it is purged after seven days.</li></ul><form action={enrollBuilderAction}><input type="hidden" name="returnTo" value={returnTo} /><PendingSubmitButton className="w-full" idleLabel="Activate publishing" pendingLabel="Opening your workspace..." /></form></CardContent></Card></DashboardFrame>;
+  return <DashboardFrame kind="builder" currentPath="/builder/onboarding" title="Start publishing" subtitle="Your account can publish and test apps. No second sign-up needed." identityLabel={session.user.email}>
+    <Card className="max-w-xl">
+      <CardHeader>
+        <div className="section-eyebrow">Email verified</div>
+        <CardTitle>Your first publishing workspace</CardTitle>
+        <CardDescription>Activate publishing when you are ready to share an app. Your tester library stays exactly as it is.</CardDescription>
+      </CardHeader>
+      <CardContent className="mt-4 space-y-5">
+        <ul className="space-y-2 text-sm">
+          <li>1 app project and up to 5 retained releases.</li>
+          <li>Up to {formatBytes(DEFAULT_MAX_APK_BYTES)} per APK, within 1 GiB total storage.</li>
+          <li>Uploads temporarily need room for the uploaded and checked copies. Trash keeps counting until it is purged after seven days.</li>
+        </ul>
+        <form action={enrollBuilderAction}>
+          <input type="hidden" name="returnTo" value={returnTo} />
+          <PendingSubmitButton className="w-full" idleLabel="Activate publishing" pendingLabel="Opening your workspace..." />
+        </form>
+      </CardContent>
+    </Card>
+  </DashboardFrame>;
 }

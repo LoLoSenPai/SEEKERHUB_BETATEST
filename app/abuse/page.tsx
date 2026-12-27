@@ -1,7 +1,15 @@
-import Link from "next/link";
-import { getServerEnv } from "@/src/lib/env";
+import { InformationPage } from "@/src/components/layout/information-page";
+
+export const metadata = { title: "Report abuse | SeekerHub" };
 
 export default function AbusePage() {
-  const contact = getServerEnv().EMAIL_REPLY_TO;
-  return <main className="page-shell max-w-3xl"><div className="section-eyebrow">Safety</div><h1 className="text-4xl font-semibold">Report abuse</h1><p className="text-sm leading-7 text-muted-foreground">Do not install a build you do not trust. To report malicious content, include the invite URL, project name, release version, and a short description.</p>{contact ? <a href={`mailto:${contact}?subject=SeekerHub%20abuse%20report`} className="rounded-2xl border border-border bg-card p-4 text-sm font-semibold text-foreground">Email {contact}</a> : <p className="rounded-2xl border border-border bg-card p-4 text-sm text-muted-foreground">Abuse contact is unavailable in this development environment.</p>}<Link href="/" className="font-semibold">Back to SeekerHub</Link></main>;
+  return <InformationPage title="Report abuse" contact="Send a report to SeekerHub"
+    summary="If you suspect an unsafe or impersonated app, stop testing. You do not need to install it or connect a wallet to report it.">
+    <h2>What to include</h2>
+    <p>Tell us the app name, publisher, version or Android package if known, where you found it, and what concerned you. Include a redacted screenshot if helpful.</p>
+    <h2>Keep your access private</h2>
+    <p>Do not send invitation links, login links, APK files, passwords, private keys or wallet recovery phrases. We can follow up if we need more details.</p>
+    <h2>Reporting a bug instead?</h2>
+    <p>Open My apps, choose the build you tested and use Feedback to reach its publisher. Use the address below for abuse or safety concerns.</p>
+  </InformationPage>;
 }

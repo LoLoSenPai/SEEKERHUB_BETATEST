@@ -8,6 +8,8 @@ import { StatCard } from "@/src/components/ui/stat-card";
 import { releaseSharing } from "@/src/features/invites/share";
 import { ShareControls } from "@/src/features/invites/share-controls";
 import { getBuilderDashboard } from "@/src/features/projects/queries";
+import { betaSummaries, nextStep } from "@/src/features/projects/beta-progress";
+import { uploadCapacity } from "@/src/lib/upload-capacity";
 import { getProjectMedia } from "@/src/features/project-media/queries";
 import { AppIcon } from "@/src/features/project-media/app-media";
 import { requireBuilderSession } from "@/src/lib/session";
@@ -15,7 +17,10 @@ import { formatBytes } from "@/src/lib/utils";
 
 export default async function BuilderDashboardPage() {
   const session = await requireBuilderSession();
-  const { projects, stats } = await getBuilderDashboard(session.user.id);
+  const [{ projects, stats }, summaries] = await Promise.all([
+    getBuilderDashboard(session.user.id), betaSummaries(session.user.id),
+  ]);
+  const capacity = uploadCapacity(session.builderProfile);
   const media = new Map(await Promise.all(projects.map(async project => [project.id, await getProjectMedia(project.id)] as const)));
   const atProjectQuota = stats.retainedProjectCount >= session.builderProfile.maxProjects;
   return <DashboardFrame kind="builder" currentPath="/builder" title="My apps"
@@ -40,6 +45,8 @@ export default async function BuilderDashboardPage() {
         </div>
         {projects.length ? <div className="grid gap-4 xl:grid-cols-2">{projects.map(project => {
           const base = `/builder/apps/${project.slug}`;
+          const progress = summaries.get(project.id);
+          const action = nextStep(progress);
           const latest = project.releases.find(release => release.status === "PUBLISHED");
           const draft = project.releases.find(release => release.status === "DRAFT");
           const sharing = releaseSharing(latest, project.inviteLinks);
@@ -53,6 +60,10 @@ export default async function BuilderDashboardPage() {
               </div>
               <ArrowUpRight className="size-5 shrink-0 text-muted-foreground group-hover:text-brand" aria-hidden="true" />
             </Link>
+            {action && <Link className={`inline-flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm font-bold ${progress?.critical ? "bg-danger/10 text-danger" : "bg-brand-soft text-brand"}`}
+              href={`/builder/feedback?app=${encodeURIComponent(project.slug)}`}>
+              {action}<ArrowUpRight size={16} aria-hidden="true" />
+            </Link>}
             <div className="flex flex-wrap items-center gap-3 text-sm">
               {latest && <Link href={`${base}/releases/${latest.id}`} className="font-semibold text-brand hover:underline">View latest build</Link>}
               <Link href={`/builder/feedback?app=${encodeURIComponent(project.slug)}`} className="inline-flex items-center gap-1.5 font-semibold hover:underline"><MessageSquare className="size-4" />Feedback ({feedback})</Link>
@@ -83,7 +94,14 @@ export default async function BuilderDashboardPage() {
           <StatCard label="Releases" value={stats.releaseCount} hint="Includes drafts, excludes trash" />
         </div><p className="mt-4 text-xs leading-6 text-muted-foreground">Using the same email or wallet account counts once, including recovered guest activity. Guests are browser identities, not phones or people. Download links count requests, not completed installs. Activity from trash is included; events without an account are excluded from unique counts.</p>
       </details>
-      <Card><CardHeader><CardTitle>Storage & limits</CardTitle></CardHeader><CardContent className="mt-3 grid gap-3 sm:grid-cols-3"><p>{stats.retainedReleaseCount} / {session.builderProfile.maxStoredReleases} retained releases</p><p>{formatBytes(session.builderProfile.maxApkBytes)} per APK</p><p>{formatBytes(session.builderProfile.usedStorageBytes + session.builderProfile.reservedStorageBytes)} / {formatBytes(session.builderProfile.maxStorageBytes)} storage</p><p className="text-xs sm:col-span-3">Files in trash still count until their storage is purged. App images share this storage allowance.</p></CardContent></Card>
+      <Card><CardHeader><CardTitle>Storage & limits</CardTitle></CardHeader>
+        <CardContent className="mt-3 grid gap-3 sm:grid-cols-3">
+          <p>{stats.retainedReleaseCount} / {session.builderProfile.maxStoredReleases} retained releases</p>
+          <p>{formatBytes(session.builderProfile.maxApkBytes)} per APK</p>
+          <p>{formatBytes(session.builderProfile.usedStorageBytes + session.builderProfile.reservedStorageBytes)} / {formatBytes(session.builderProfile.maxStorageBytes)} storage</p>
+          <p className="text-sm sm:col-span-3"><strong>Space for a {formatBytes(capacity.effectiveBytes)} APK now.</strong> Checking a build needs two copies until cleanup. Images, pending uploads and trash count towards storage.</p>
+        </CardContent>
+      </Card>
     </div>
   </DashboardFrame>;
 }

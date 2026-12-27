@@ -94,6 +94,7 @@ function capturedEmail(index: number, to: string, actionLabel: string) {
   expect(sendTransactionalEmail).toHaveBeenCalledTimes(index + 1);
   const email = sendTransactionalEmail.mock.calls[index][0];
   expect(email).toMatchObject({ to, actionLabel });
+  if (!email.actionUrl) throw new Error("Expected an email with a verification link");
   const url = new URL(email.actionUrl);
   expect(url.origin).toBe(origin);
   expect(url.searchParams.get("token")).toBeTruthy();
@@ -197,6 +198,7 @@ integration("unified account email addition on disposable PostgreSQL", () => {
       ] }, select: { id: true } });
       owned.forEach(({ id }) => userIds.add(id));
       const identifiers = sendTransactionalEmail.mock.calls.map(([email]) => {
+        if (!email.actionUrl) return null;
         const url = new URL(email.actionUrl);
         return url.pathname.endsWith("/magic-link/verify") ? `magic-link:${url.searchParams.get("token")}` : null;
       }).filter((identifier): identifier is string => identifier !== null);
@@ -220,15 +222,24 @@ integration("unified account email addition on disposable PostgreSQL", () => {
     const email = emailAddress("wallet");
     const index = sendTransactionalEmail.mock.calls.length;
     expect(await prisma.builderProfile.count({ where: { userId: account.id } })).toBe(0);
-    expect(await jsonRequest("/change-email", jar, { newEmail: email, callbackURL: "/tester/account" })).toMatchObject({ status: true });
-    const link = capturedEmail(index, email, "Verify email");
-    expect(link.pathname).toBe("/api/auth/verify-email");
+    const request = "/email-otp/request-email-change";
+    const confirm = "/email-otp/change-email";
+    expect((await authRequest(request, new CookieJar(), { newEmail: email })).status).toBe(403);
+    expect(await jsonRequest(request, jar, { newEmail: email })).toMatchObject({ success: true });
+    const message = sendTransactionalEmail.mock.calls[index][0];
+    expect(message).toMatchObject({ to: email, code: expect.stringMatching(/^\d{6}$/) });
+    const otp = message.code!;
+    const other = await walletAccount();
+    expect((await authRequest(confirm, other.jar, { newEmail: email, otp })).ok).toBe(false);
+    const wrong = otp === "123456" ? "654321" : "123456";
+    expect((await authRequest(confirm, jar, { newEmail: email, otp: wrong })).ok).toBe(false);
     expect(await prisma.user.findUnique({ where: { id: account.id } })).toEqual(account);
     expect(await prisma.user.findUnique({ where: { email } })).toBeNull();
     await assertSession(jar, account.id, account.email, false);
     await assertActivity();
 
-    await followLink(link, jar);
+    expect(await jsonRequest(confirm, jar, { newEmail: email, otp })).toMatchObject({ success: true });
+    expect((await authRequest(request, jar, { newEmail: emailAddress("again") })).status).toBe(403);
     expect(await prisma.user.findUnique({ where: { email } })).toMatchObject({ id: account.id, emailVerified: true, isAnonymous: false });
     expect(await prisma.user.findUnique({ where: { email: account.email } })).toBeNull();
     await assertSession(jar, account.id, email, true);
@@ -277,6 +288,8 @@ integration("unified account email addition on disposable PostgreSQL", () => {
     const assertActivity = await inviteActivity(account.id);
     const index = sendTransactionalEmail.mock.calls.length;
     // BetterAuth deliberately returns the same success shape to avoid email enumeration.
+    const otpRequest = await authRequest("/email-otp/request-email-change", jar, { newEmail: target.email });
+    expect(otpRequest.status).toBe(verified ? 403 : 200);
     expect(await jsonRequest("/change-email", jar, { newEmail: target.email, callbackURL: "/tester/account" })).toMatchObject({ status: true });
     expect(sendTransactionalEmail).toHaveBeenCalledTimes(index);
     expect(await prisma.user.findUnique({ where: { id: account.id } })).toEqual(source);

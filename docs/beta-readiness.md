@@ -1,5 +1,11 @@
 # Beta readiness checkpoint
 
+## Beta iterations (2026-12-27)
+
+- Local validation: lint, typecheck, 686 unit tests, 91 integration tests, 27 browser tests, production build and packaged APK worker checks passed. Production dependency audit reported no moderate, high or critical findings.
+- With explicit approval, created an untouched Neon backup without compute, rehearsed on a separate temporary child, then applied `20261227000000_beta_iterations` to production. Both migration histories match the six migrations; Prisma found no schema drift. Counts for users, wallets, builders, projects, builds, media, invites, claims and reports were unchanged. Only the eligible standard profile received the storage increase.
+- Deploy from `main` with production settings. Do not promote the local review build. If the application needs a rollback, preserve the additive schema and new data. Validate the real wallet flow and email delivery separately from local automated tests.
+
 ## Compact media editor and CI follow-up (2026-11-15)
 
 - Replaced the large Replace rows with compact clickable thumbnails, corner removal controls and a screenshot add tile. Screenshot ordering uses dnd-kit with pointer and keyboard controls; the grip keeps scrolling available elsewhere on touch devices. Existing image dimensions and private authorization are unchanged.

@@ -95,8 +95,8 @@ export async function InboxHeader({ app, scope }: { app?: string; scope: Release
   </header>;
 }
 
-export async function InboxVersions({ project, release }: { project: ProjectScope; release?: string }) {
-  const builds = await prisma.release.findMany({
+export function getInboxBuilds(project: ProjectScope) {
+  return prisma.release.findMany({
     where: { project, deletedAt: null, OR: [{ status: "PUBLISHED" }, { feedbackReports: { some: {} } }] },
     select: {
       id: true, versionName: true, versionCode: true, status: true,
@@ -105,17 +105,15 @@ export async function InboxVersions({ project, release }: { project: ProjectScop
     },
     orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
   });
-  const targets = new Map<string, Set<string>>();
-  for (const build of builds) {
-    if (build.status !== "PUBLISHED" || build.versionName.length > 32) continue;
-    const versions = targets.get(build.project.slug) ?? new Set<string>();
-    versions.add(build.versionName);
-    targets.set(build.project.slug, versions);
-  }
+}
+
+export function InboxVersions({ builds, project, release }: {
+  builds: Awaited<ReturnType<typeof getInboxBuilds>>; project: ProjectScope; release?: string;
+}) {
   const current = builds.find(item => item.id === release);
   return <>
     <InboxPicker label="Filter by version" app={project.slug} release={release ?? ""}
-      title={current ? versionLabel(current.versionName) : "All versions"}>
+      title={current ? versionLabel(current.versionName) + " (#" + current.versionCode + ")" : "All versions"}>
       <option value="">All versions</option>
       {builds.filter(build => build._count.feedbackReports).map(build => (
         <option key={build.id} value={build.id}>
@@ -123,8 +121,5 @@ export async function InboxVersions({ project, release }: { project: ProjectScop
         </option>
       ))}
     </InboxPicker>
-    {Array.from(targets, ([slug, versions]) => <datalist key={slug} id={"versions-" + slug}>
-      {Array.from(versions, name => <option key={name} value={name} />)}
-    </datalist>)}
   </>;
 }

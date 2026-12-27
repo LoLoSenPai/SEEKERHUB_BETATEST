@@ -3,11 +3,11 @@
 import { useRef, useState } from "react";
 import { Download, MessageSquare } from "lucide-react";
 import { Button, buttonVariants } from "@/src/components/ui/button";
-import { FeedbackForm } from "@/src/features/feedback/feedback-form";
+import { FeedbackForm, type FeedbackFormProps } from "@/src/features/feedback/feedback-form";
 
 const actionStyle = "h-auto min-h-12 gap-2 rounded-2xl px-2 py-3 text-[clamp(0.875rem,4vw,1.0625rem)] font-bold tracking-tight whitespace-nowrap";
 
-export function ReleaseActions({ releaseId, feedback }: { releaseId: string; feedback: boolean }) {
+export function ReleaseActions({ releaseId, feedback, ...options }: FeedbackFormProps & { feedback: boolean }) {
   const [open, setOpen] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   return <>
@@ -25,7 +25,7 @@ export function ReleaseActions({ releaseId, feedback }: { releaseId: string; fee
     </div>
     {feedback && <section id="send-feedback" hidden={!open} className="mb-4 rounded-2xl border border-border bg-card p-4 sm:p-6">
       <h2 ref={title} tabIndex={-1} className="mb-4 scroll-mt-24 text-lg font-bold outline-none">Your feedback</h2>
-      <FeedbackForm releaseId={releaseId} />
+      <FeedbackForm releaseId={releaseId} {...options} />
     </section>}
   </>;
 }

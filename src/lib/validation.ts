@@ -58,13 +58,23 @@ export const accessPolicyInputSchema = z.object({
   };
 });
 
+// Expiry is checked when publishing a draft, not when recovering an upload or a committed publish.
+export const releaseInvitationSchema = z.object({
+  scope: z.enum(["release", "project", "existing"]).default("release"),
+  maxUses: z.number().int().min(1).max(10_000).nullable().default(null),
+  expiresAt: z.string().datetime().nullable().default(null),
+}).refine(value => value.scope !== "existing" || (value.maxUses === null && value.expiresAt === null),
+  "Existing invitations keep their own limits and expiration.");
+
 export const releaseDraftInputSchema = z.object({
   projectId: z.string().cuid(),
   versionName: z.string().min(1).max(32),
   versionCode: z.coerce.number().int().positive().max(1_000_000_000),
   changelog: z.string().min(1).max(8_000),
   accessPolicy: accessPolicyInputSchema,
-});
+  invitation: releaseInvitationSchema.optional(),
+}).refine(value => value.invitation?.scope !== "existing" || value.accessPolicy.requireInviteAcceptance,
+  { path: ["invitation"], message: "Existing app-wide access requires an invitation." });
 
 export const inviteInputSchema = z.object({
   projectId: z.string().cuid(),

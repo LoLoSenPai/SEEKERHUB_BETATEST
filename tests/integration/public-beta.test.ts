@@ -184,11 +184,26 @@ integrationDescribe("public beta database invariants", () => {
     expect(await prisma.releaseUploadSession.count({ where: { userId: builderId } })).toBe(1);
   });
 
+  it("allocates a distinct URL after ten same-name projects without changing existing URLs", async () => {
+    const owner = await prisma.user.create({ data: {
+      name: "Shared name", email: `shared-${testEmailSuffix}`, emailVerified: true,
+      builderProfile: { create: { maxProjects: 11 } },
+    } });
+    const name = `demo-${runId}`;
+    const slugs = Array.from({ length: 10 }, (_, i) => i ? name + "-" + (i + 1) : name);
+    await prisma.appProject.createMany({ data: slugs.map(slug => ({ name, slug, ownerId: owner.id })) });
+    const input = { name, userId: owner.id, description: null };
+    const project = await createProjectWithinQuota(input);
+    expect(project.slug).toMatch(new RegExp("^" + name + "-[0-9a-f]{8}$"));
+    expect(await prisma.appProject.count({ where: { ownerId: owner.id, slug: { in: slugs } } })).toBe(10);
+    await expect(createProjectWithinQuota(input)).rejects.toMatchObject({ code: "PROJECT_QUOTA_EXCEEDED" });
+  });
+
   it("prevents concurrent project creation from exceeding builder quota", async () => {
     await prisma.builderProfile.update({ where: { userId: builderId }, data: { maxProjects: 2 } });
     const results = await Promise.allSettled([
-      createProjectWithinQuota({ userId: builderId, name: "Second App", description: null }),
-      createProjectWithinQuota({ userId: builderId, name: "Another App", description: null }),
+      createProjectWithinQuota({ userId: builderId, name: `Second App ${runId}`, description: null }),
+      createProjectWithinQuota({ userId: builderId, name: `Another App ${runId}`, description: null }),
     ]);
 
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);

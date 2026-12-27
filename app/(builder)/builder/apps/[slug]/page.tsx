@@ -9,6 +9,7 @@ import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
 import { PendingSubmitButton } from "@/src/components/ui/pending-submit-button";
 import { ProjectForm } from "@/src/features/projects/project-form";
+import { BetaProgressPanel } from "@/src/features/projects/beta-progress-panel";
 import { getProjectForOwner } from "@/src/features/projects/queries";
 import { deleteProjectAction } from "@/src/features/projects/actions";
 import { getProjectMedia } from "@/src/features/project-media/queries";
@@ -48,6 +49,7 @@ export default async function BuilderProjectPage({ params, searchParams }: {
       <BuilderJourney projectSlug={project.slug} current="release" releaseCount={project.releases.length} inviteCount={project.inviteLinks.length} />
       <div className="grid min-w-0 gap-7 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-6">
+          {latest && <BetaProgressPanel project={project} release={latest} />}
           {latest ? <ReleaseSharing sharing={sharing} title={`Latest beta · v${latest.versionName}`} compact
             href={`${base}/invites?releaseId=${latest.id}`} /> :
             <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-brand-soft p-5" aria-label="Next step">
@@ -87,6 +89,11 @@ export default async function BuilderProjectPage({ params, searchParams }: {
           <AppScreenshots media={media} />
           {!media.some(item => item.kind === "SCREENSHOT") ? <p className="rounded-xl border border-dashed border-border p-4 text-xs leading-6 text-muted-foreground">Add real screenshots to show testers what your app does. A simple fallback is shown until you add your own images.</p> : null}
           <Link href="#images" className="mt-3 inline-block text-xs font-semibold underline underline-offset-4">Manage app images</Link>
+          {latest && <details className="mt-6 border-t border-border pt-4 text-sm">
+            <summary className="cursor-pointer font-bold">Already on the Solana dApp Store?</summary>
+            <p className="my-3 leading-6 text-muted-foreground">After publication, you can separately opt in to distribution to other Android users. SeekerHub does not send your private builds or tester feedback.</p>
+            <a href="https://dapport.app/" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-brand underline">Explore Dapport <ArrowUpRight size={16} aria-hidden="true" /></a>
+          </details>}
         </aside>
       </div>
       <section id="settings" className="mt-10 scroll-mt-5 border-t border-border pt-8">

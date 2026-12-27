@@ -52,22 +52,20 @@ export function hasUnreadReply(report: Pick<FeedbackReport, "repliedAt" | "reply
   return Boolean(report.repliedAt && !report.replyReadAt);
 }
 
-// Accessible releases arrive newest first. Never infer a release URL from builder text.
-export function indexAppLinks(releases: readonly { id: string; projectId: string; versionName: string }[]) {
-  const apps = new Map<string, { latest: string; versions: Map<string, string> }>();
-  for (const { id, projectId, versionName } of releases) {
-    const app = apps.get(projectId) ?? { latest: id, versions: new Map<string, string>() };
-    if (!app.versions.has(versionName)) app.versions.set(versionName, id);
-    apps.set(projectId, app);
-  }
-  return (projectId: string, report: Pick<FeedbackReport, "targetVersion" | "status">) => {
-    const app = apps.get(projectId);
-    if (!app) return null;
-    const ready = report.status === "READY_TO_RETEST" || report.status === "FIXED";
-    const target = ready && report.targetVersion ? app.versions.get(report.targetVersion) : null;
-    return {
-      href: "/tester/releases/" + (target ?? app.latest),
-      label: target ? "Retest " + report.targetVersion : "Back to app",
-    };
-  };
+export type TargetBuild = { id: string; versionName: string; versionCode: number };
+
+export function buildLabel(build: Pick<TargetBuild, "versionName" | "versionCode">) {
+  return build.versionName + " (#" + build.versionCode + ")";
 }
+
+export type ReportEvidence = Pick<FeedbackReport, "deviceContextJson"> & { screenshot: { reportId: string } | null };
+
+export const reportFollowUpSelect = {
+  screenshot: { select: { reportId: true } },
+  deviceContextJson: true,
+  targetReleaseId: true,
+  retests: {
+    select: { id: true, releaseId: true, fixed: true, createdAt: true },
+    orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
+  },
+};

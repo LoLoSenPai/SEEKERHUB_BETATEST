@@ -37,7 +37,11 @@ export function EmailAuthForm({
           {mode === "sign-up"
             ? "Use your name, email and a password. Verify your email to finish setting up your account."
             : isMagicLink
-              ? "Sign in or create an account by email. Open the link in this browser to keep guest access."
+              ? /^\/builder(?:[/?#]|$)/.test(returnTo)
+                ? "Publishing requires a verified email, even with a wallet. Use a magic link to sign in or create your account."
+                : /^\/(tester|invite)(?:[/?#]|$)/.test(returnTo)
+                  ? "Use the same email or wallet you tested with. To keep guest access, open the email link in this browser."
+                  : "Sign in or create an account by email. Open the link in this browser to keep guest access."
               : "Enter the email and password for your account."}
         </CardDescription>
       </CardHeader>

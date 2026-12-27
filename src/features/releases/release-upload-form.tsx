@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, ListPlus, Loader2, UploadCloud } from "lucide-react";
 import { Button } from "@/src/components/ui/button";
 import { Card } from "@/src/components/ui/card";
+import { FileDropZone } from "@/src/components/ui/file-drop-zone";
 import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
 import { Textarea } from "@/src/components/ui/textarea";
@@ -71,6 +72,7 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
   const blocked = limits ? capacityError(limits) : "";
   const fileError = file && limits ? apkError(file, limits) : blocked;
   const busy = stage !== null;
+  const apkDisabled = step !== 0 || busy || Boolean(retry || blocked);
   const needsConsent = review && needsConfirmation(previous, review);
   const reviewedBeta = review?.invitation.beta;
   const submittingForReview = reviewedBeta?.mode === "PUBLIC";
@@ -84,6 +86,13 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
   const actionLabel = stage === "verifying" ? "Verifying..." : busy ? (submittingForReview ? "Submitting..." : "Publishing...")
     : retry === "publication" ? (submittingForReview ? "Retry submission" : "Retry publication")
     : retry === "validation" ? "Retry APK validation" : publishLabel;
+
+  function chooseApk(files: FileList | null) {
+    if (apkDisabled) return;
+    const multiple = files && files.length > 1;
+    setFile(multiple ? null : files?.[0] ?? null);
+    setError(multiple ? "Choose one APK at a time." : "");
+  }
 
   function moveTo(next: number) {
     setError("");
@@ -229,21 +238,26 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
         </div>}
       </div>}
       {limits ? <fieldset hidden={step !== 0} disabled={busy || Boolean(retry)} className="min-w-0 space-y-4">
-        <div className="grid min-w-0 gap-3 rounded-2xl border border-dashed border-brand/40 bg-brand/5 p-4 sm:p-6">
+        <FileDropZone className="grid min-w-0 gap-3 rounded-2xl border border-dashed border-brand/40 bg-brand/5 p-4 sm:p-6"
+          disabled={apkDisabled} onFiles={files => {
+            const input = form.current?.elements.namedItem("apk");
+            if (input instanceof HTMLInputElement) {
+              if (files.length === 1) input.files = files;
+              else input.value = "";
+            }
+            chooseApk(files);
+          }}>
           <Input id="apk" name="apk" type="file" accept=".apk,application/vnd.android.package-archive,application/octet-stream"
-            className="peer sr-only size-px p-0" disabled={Boolean(blocked)} onChange={event => {
-              setFile(event.target.files?.[0] ?? null);
-              setError("");
-            }} />
+            className="peer sr-only size-px p-0" disabled={Boolean(blocked)} onChange={event => chooseApk(event.currentTarget.files)} />
           <Label htmlFor="apk" className="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-3 rounded-xl text-center text-base font-bold text-brand hover:bg-brand/5 peer-disabled:cursor-not-allowed peer-disabled:opacity-60 peer-focus-visible:outline-2 peer-focus-visible:outline-brand">
             <UploadCloud className="size-8" aria-hidden="true" />Choose a signed Android APK
           </Label>
-          <p className="text-sm">Up to <strong title={`${limits.effectiveBytes} bytes`}>{formatBytes(limits.effectiveBytes)}</strong> right now.
+          <p className="text-sm">Or drop one APK here. Up to <strong title={`${limits.effectiveBytes} bytes`}>{formatBytes(limits.effectiveBytes)}</strong> right now.
             {" "}Version and package are read from the APK after confirmation.</p>
           {file ? <p className="break-all text-sm font-semibold">{file.name} ({formatBytes(file.size)})</p> : null}
           {packageName ? <p className="break-all text-xs text-muted-foreground">Required package: {packageName}</p> : null}
           {fileError ? <p role="alert" className="text-sm text-danger">{fileError}</p> : null}
-        </div>
+        </FileDropZone>
         <div className="space-y-2 text-sm leading-6">
           <p><strong>{formatBytes(limits.maxApkBytes)}</strong> per APK · <strong>{formatBytes(limits.freeBytes)}</strong> free after reservations</p>
           <p className="text-muted-foreground">Checking the APK needs two copies. Temporary space is released after storage cleanup.</p>

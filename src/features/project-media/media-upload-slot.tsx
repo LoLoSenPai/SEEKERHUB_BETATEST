@@ -17,11 +17,11 @@ export function MediaPreview({ item, alt }: { item: EditorMedia; alt: string }) 
 
 export function MediaTile({ item, label, disabled, className, onUpload, onRemove }: {
   item?: EditorMedia; label: string; disabled: boolean; className?: string;
-  onUpload: (file: File, replaceId?: string) => void; onRemove: (id: string) => void;
+  onUpload: (files: File[], replaceId?: string) => void; onRemove: (id: string) => void;
 }) {
   return <div className={cn("relative min-w-0", className)}>
     <MediaFilePicker label={`${item ? "Replace" : "Add"} ${label}`} disabled={disabled} className="size-full"
-      onFile={file => onUpload(file, item?.id)}>
+      onFiles={files => onUpload(files, item?.id)}>
       {item ? <>
         <MediaPreview item={item} alt={label} />
         {!item.saving ? <span aria-hidden="true" className="pointer-events-none absolute bottom-2 right-2 rounded-full bg-black/75 p-2 text-white opacity-0 transition-opacity group-hover/picker:opacity-100 group-focus-visible/picker:opacity-100"><Pencil className="size-3.5" /></span> : null}
@@ -37,7 +37,7 @@ export function MediaTile({ item, label, disabled, className, onUpload, onRemove
 
 export function MediaUploadSlot({ kind, item, disabled, onUpload, onRemove }: {
   kind: "ICON" | "BANNER"; item?: EditorMedia; disabled: boolean;
-  onUpload: (file: File, replaceId?: string) => void; onRemove: (id: string) => void;
+  onUpload: (files: File[], replaceId?: string) => void; onRemove: (id: string) => void;
 }) {
   const icon = kind === "ICON";
   return <div className="grid min-w-0 content-start gap-2">

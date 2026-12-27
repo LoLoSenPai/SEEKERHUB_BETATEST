@@ -4,6 +4,7 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { expect, test, type Page } from "@playwright/test";
 import { captureWorkspace } from "../fixtures/workspace-capture";
+import { dropFiles } from "../fixtures/drop-files";
 import AxeBuilder from "@axe-core/playwright";
 import { hashPassword } from "better-auth/crypto";
 import sharp from "sharp";
@@ -111,6 +112,7 @@ test("builder adds private app images and an invited tester can return to feedba
     const image = await sharp(asset).resize(1200, 600).png().toBuffer();
     const screenshot = await sharp(asset).resize(1080, 1920).png().toBuffer();
     const manager = page.getByRole("region", { name: "Project images" });
+    const png = { name: "note.png", mimeType: "image/png", buffer: image };
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       for (const theme of ["light", "dark"]) {
@@ -152,6 +154,8 @@ test("builder adds private app images and an invited tester can return to feedba
         await expect(manager.getByText("Saving...", { exact: true })).toBeVisible();
         expect(await prisma.projectMedia.count({ where: { projectId: project.id } })).toBe(0);
         await expect(manager.getByRole("button", { name: "Replace app icon", exact: true })).toBeDisabled();
+        await dropFiles(manager.getByRole("button", { name: "Add app banner" }), [png], false);
+        await expect(manager.getByRole("img", { name: "app banner" })).toHaveCount(0);
         releaseUpload();
       }
       await expect(manager.getByRole("status")).toHaveText(/saved\./);
@@ -164,8 +168,32 @@ test("builder adds private app images and an invited tester can return to feedba
     await page.keyboard.press("Enter");
     await (await replacementChooserPromise).setFiles({ name: "replacement.png", mimeType: "image/png", buffer: image });
     await expect(manager.getByRole("status")).toHaveText("App banner saved.");
-    await manager.locator('input[type="file"][aria-label="Add screenshot"]').setInputFiles({ name: "second.png", mimeType: "image/png", buffer: screenshot });
+    const addScreenshot = manager.getByRole("button", { name: "Add screenshot", exact: true });
+    const second = { ...png, name: "second.png", buffer: screenshot };
+    const invalid = { name: "invalid.txt", mimeType: "text/plain", buffer: Buffer.from("not an image") };
+    let attempts = 0;
+    await page.route("**/api/project-media?**", async route => {
+      if (route.request().method() === "POST" && ++attempts === 2) {
+        await route.fulfill({ status: 422, json: { error: "Rejected third screenshot." } });
+      } else await route.continue();
+    });
+    await dropFiles(addScreenshot, [second, invalid]);
+    await expect(manager.getByRole("alert")).toContainText("Choose a static JPEG");
+    await dropFiles(addScreenshot, Array.from({ length: 5 }, (_, i) => ({ ...png, name: `${i}.png`, buffer: Buffer.from("image") })));
+    await expect(manager.getByRole("alert")).toContainText("Screenshot slots left: 4");
+    await dropFiles(manager.getByRole("button", { name: "Replace screenshot 1" }), [second, png]);
+    await expect(manager.getByRole("alert")).toContainText("Choose one image");
+    expect(attempts).toBe(0);
+    await dropFiles(addScreenshot, [second, png]);
+    await expect(manager.getByRole("alert")).toContainText("Stopped at screenshot 2 of 2. 1 saved.");
+    await expect(manager.getByText("2 / 5", { exact: true })).toBeVisible();
+    await manager.getByRole("button", { name: "Retry upload" }).click();
     await expect(manager.getByRole("status")).toHaveText("Screenshot saved.");
+    expect(attempts).toBe(3);
+    await expect(manager.getByText("3 / 5", { exact: true })).toBeVisible();
+    await page.unroute("**/api/project-media?**");
+    await manager.getByRole("button", { name: "Remove screenshot 3" }).click();
+    await expect(manager.getByRole("status")).toHaveText("Image removed.");
     const previousOrder = await prisma.projectMedia.findMany({ where: { projectId: project.id, kind: "SCREENSHOT", status: "READY" }, orderBy: { position: "asc" }, select: { id: true } });
     const secondGrip = manager.getByRole("button", { name: "Move screenshot 2", exact: true });
     await secondGrip.focus();
@@ -197,7 +225,7 @@ test("builder adds private app images and an invited tester can return to feedba
     const originalIcon = await manager.getByRole("img", { name: "app icon", exact: true }).getAttribute("src");
     await page.route("**/api/project-media?**", async route => route.request().method() === "POST"
       ? route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ error: "The test image was rejected." }) }) : route.continue());
-    await manager.locator('input[type="file"][aria-label="Replace app icon"]').setInputFiles({ name: "rejected.png", mimeType: "image/png", buffer: image });
+    await dropFiles(manager.getByRole("img", { name: "app icon", exact: true }), [png]);
     await expect(manager.getByRole("alert")).toContainText("Your previous images are unchanged");
     await expect(manager.getByRole("img", { name: "app icon", exact: true })).toHaveAttribute("src", originalIcon!);
     await page.unroute("**/api/project-media?**");
@@ -300,7 +328,15 @@ test("builder adds private app images and an invited tester can return to feedba
     await guest.getByRole("radio", { name: "Bug" }).check();
     await guest.getByLabel("Title", { exact: true }).fill("Saved note disappeared");
     await guest.getByLabel("Description", { exact: true }).fill("Reopened the local QA build after saving a note.");
-    await guest.getByLabel("Attach screenshot").setInputFiles({ name: "note.png", mimeType: "image/png", buffer: image });
+    const attach = guest.getByText("Attach screenshot", { exact: true });
+    await dropFiles(attach, [invalid]);
+    await expect(guest.getByText(/No image attached/)).toBeVisible();
+    await dropFiles(attach, [png, second]);
+    await expect(guest.getByText("Attach one screenshot at a time.")).toBeVisible();
+    await expect(guest.getByRole("img", { name: "Screenshot preview" })).toHaveCount(0);
+    await guest.getByLabel("Attach screenshot").setInputFiles(png);
+    await guest.getByRole("button", { name: "Remove screenshot" }).click();
+    await dropFiles(attach, [png]);
     await expect(guest.getByRole("img", { name: "Screenshot preview" })).toBeVisible();
     await guest.getByRole("button", { name: "Submit feedback", exact: true }).click();
     await expect(guest.getByRole("status").filter({ hasText: "Feedback sent to the builder" })).toBeVisible();

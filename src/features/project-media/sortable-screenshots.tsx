@@ -8,10 +8,11 @@ import { cn } from "@/src/lib/utils";
 import type { EditorMedia } from "./use-project-media";
 import { MediaTile } from "./media-upload-slot";
 import { MediaFilePicker } from "./media-file-picker";
+import { MAX_SCREENSHOTS } from "./types";
 
 type Props = {
   items: EditorMedia[]; disabled: boolean; editingDisabled: boolean;
-  onUpload: (file: File, replaceId?: string) => void; onRemove: (id: string) => void;
+  onUpload: (files: File[], replaceId?: string) => void; onRemove: (id: string) => void;
   onReorder: (ids: string[]) => void; onDragging: (dragging: boolean) => void;
 };
 
@@ -35,7 +36,9 @@ export function SortableScreenshots({ items, disabled, editingDisabled, onUpload
   }}>
     <div className="flex min-w-0 flex-wrap items-start gap-4 pt-1">
       {items.map((item, index) => <Screenshot key={item.id} item={item} index={index} disabled={disabled} editingDisabled={editingDisabled} onUpload={onUpload} onRemove={onRemove} />)}
-      {items.length < 5 ? <MediaFilePicker label="Add screenshot" disabled={editingDisabled} className={items.length ? cn("w-28 shrink-0 sm:w-32", items[0].width > items[0].height ? "aspect-video" : "aspect-[9/16]") : "h-28 w-full"} onFile={file => onUpload(file)} /> : null}
+      {items.length < MAX_SCREENSHOTS ? <MediaFilePicker label="Add screenshot" disabled={editingDisabled}
+        multiple={items.length + 1 < MAX_SCREENSHOTS} onFiles={onUpload}
+        className={items.length ? cn("w-28 shrink-0 sm:w-32", items[0].width > items[0].height ? "aspect-video" : "aspect-[9/16]") : "h-28 w-full"} /> : null}
     </div>
   </DragDropProvider>;
 }

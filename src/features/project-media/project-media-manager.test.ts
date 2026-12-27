@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProjectMediaManager } from "./project-media-manager";
+import { mediaSelectionError } from "./use-project-media";
 
 const mocks = vi.hoisted(() => ({ client: false }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -13,6 +14,48 @@ vi.mock("react", async (importOriginal) => {
 });
 
 beforeEach(() => { mocks.client = false; });
+
+describe("project image selections", () => {
+  const png = new File(["image"], "shot.png", { type: "image/png" });
+  const screenshots = Array.from({ length: 5 }, (_, position) => ({
+    id: String(position), kind: "SCREENSHOT" as const, position, width: 1080, height: 1920, url: `/shot-${position}.webp`,
+  }));
+
+  it("only allows batches when adding screenshots, within the remaining slots", () => {
+    const files = [png, png];
+    const batch = { files, kind: "SCREENSHOT" as const };
+    expect(mediaSelectionError(batch, screenshots.slice(0, 3))).toBe("");
+    expect(mediaSelectionError(batch, screenshots.slice(0, 4))).toContain("slots left: 1");
+    expect(mediaSelectionError({ ...batch, replaceId: "0" }, screenshots)).toContain("one image");
+    expect(mediaSelectionError({ ...batch, files: [png], replaceId: "0" }, screenshots)).toBe("");
+    for (const kind of ["ICON", "BANNER"] as const) {
+      expect(mediaSelectionError({ files, kind }, [])).toContain("one image");
+    }
+  });
+
+  it("validates the whole batch before saving any screenshot", () => {
+    for (const invalid of [
+      new File([], "empty.png", { type: "image/png" }),
+      new File(["text"], "not.png", { type: "text/plain" }),
+      new File([new Uint8Array(3 * 1024 * 1024 + 1)], "large.webp", { type: "image/webp" }),
+    ]) {
+      expect(mediaSelectionError({ files: [png, invalid], kind: "SCREENSHOT" }, [])).toContain("3 MiB");
+    }
+  });
+
+  it("offers multiple selection only on the add button with at least two free slots", () => {
+    mocks.client = true;
+    for (const count of [3, 4, 5]) {
+      const markup = renderToStaticMarkup(createElement(ProjectMediaManager, {
+        projectId: "project", initialMedia: screenshots.slice(0, count),
+      }));
+      const multiple = markup.match(/<input\b[^>]*\bmultiple=""[^>]*>/g) ?? [];
+      expect(multiple).toHaveLength(count === 3 ? 1 : 0);
+      if (count === 3) expect(multiple[0]).toContain('aria-label="Add screenshot"');
+      expect(markup.includes('aria-label="Add screenshot"')).toBe(count < 5);
+    }
+  });
+});
 
 function render(withMedia = false) {
   return renderToStaticMarkup(createElement(ProjectMediaManager, {

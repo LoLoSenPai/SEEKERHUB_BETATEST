@@ -4,6 +4,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import { expect, test as base, type Locator, type Page } from "@playwright/test";
 import { hashPassword } from "better-auth/crypto";
+import { dropFiles } from "../fixtures/drop-files";
 
 // Run only when the coordinator provides an explicitly enabled disposable local DB.
 function localEnvironment() {
@@ -216,8 +217,21 @@ test("APK finalize error retries the saved upload; success stays locked until de
     finalizations++;
     await route.fulfill(finalizations === 1 ? { status: 503, json: { error: "Retry saved APK" } } : { json: { releaseId: builder.releaseId } });
   });
-  await page.getByLabel("Choose a signed Android APK").setInputFiles({ name: "transition.apk", mimeType: "application/vnd.android.package-archive", buffer: Buffer.from("mocked APK") });
+  const apk = { name: "transition.apk", mimeType: "application/vnd.android.package-archive", buffer: Buffer.from("mocked APK") };
+  const picker = page.getByText("Choose a signed Android APK", { exact: true });
   const next = page.getByRole("button", { name: "Continue", exact: true });
+  await dropFiles(page.getByRole("heading", { name: "Choose your build" }), [apk], false);
+  await expect(next).toBeDisabled();
+  await dropFiles(picker, [{ ...apk, name: "bundle.aab" }]);
+  await expect(page.getByRole("alert").filter({ hasText: "non-empty .apk" })).toBeVisible();
+  await expect(next).toBeDisabled();
+  await dropFiles(picker, [apk, { ...apk, name: "other.apk" }]);
+  await expect(page.getByText("Choose one APK at a time.")).toBeVisible();
+  await expect(next).toBeDisabled();
+  await dropFiles(picker, [apk]);
+  await expect(page.getByLabel("Choose a signed Android APK")).toHaveValue(/transition\.apk$/);
+  await expect(next).toBeEnabled();
+  expect(reservations).toBe(0);
   await next.click();
   await page.getByLabel("What to test", { exact: true }).fill("Save your first note");
   await next.click();

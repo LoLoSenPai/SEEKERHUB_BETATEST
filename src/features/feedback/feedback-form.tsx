@@ -6,6 +6,7 @@ import { ImagePlus, X } from "lucide-react";
 import type { FeedbackType } from "@prisma/client";
 import { toast } from "sonner";
 import { Button } from "@/src/components/ui/button";
+import { FileDropZone } from "@/src/components/ui/file-drop-zone";
 import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
 import { Select } from "@/src/components/ui/select";
@@ -35,6 +36,21 @@ export function FeedbackForm({ releaseId, versions, lastRequestId, canEmail }: F
   const [image, setImage] = useState<{ file: File; url: string } | null>(null);
   const [fileError, setFileError] = useState("");
   useEffect(() => () => { if (image) URL.revokeObjectURL(image.url); }, [image]);
+
+  function attachScreenshot(files: FileList | null) {
+    if (!files?.length || image || submitting.current) return;
+    if (files.length !== 1) {
+      setFileError("Attach one screenshot at a time.");
+      return;
+    }
+    const file = files[0];
+    if (!file.size || file.size > 3 * 1024 * 1024 || !["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setFileError("Choose a JPEG, PNG or WebP up to 3 MiB. No image attached.");
+      return;
+    }
+    setImage({ file, url: URL.createObjectURL(file) });
+    setFileError("");
+  }
 
   return (
     <form
@@ -120,7 +136,7 @@ export function FeedbackForm({ releaseId, versions, lastRequestId, canEmail }: F
           <Label htmlFor={id + "-description"}>Description</Label>
           <Textarea id={id + "-description"} name="description" placeholder={prompts[type]} maxLength={5000} required />
         </div>
-        <div className="grid gap-1">
+        <FileDropZone className="grid gap-1 rounded-xl" disabled={loading || Boolean(image)} onFiles={attachScreenshot}>
           {image ? <div className="flex items-center gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element -- Local blob, never sent to the image optimizer. */}
             <img className="h-24 w-20 rounded-lg bg-muted object-contain" src={image.url} alt="Screenshot preview" />
@@ -128,20 +144,13 @@ export function FeedbackForm({ releaseId, versions, lastRequestId, canEmail }: F
           </div> : <label className="relative flex min-h-11 w-fit cursor-pointer items-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold focus-within:ring-2 focus-within:ring-ring">
             <ImagePlus size={16} aria-hidden="true" />Attach screenshot
             <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={event => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (!file) return;
-              if (file.size > 3 * 1024 * 1024 || !["image/jpeg","image/png","image/webp"].includes(file.type)) {
-                setFileError("Choose a JPEG, PNG or WebP up to 3 MiB. No image attached.");
-                return;
-              }
-              setImage({ file, url: URL.createObjectURL(file) });
-              setFileError("");
+              attachScreenshot(event.currentTarget.files);
+              event.currentTarget.value = "";
             }} />
           </label>}
           {fileError && <p role="alert" className="text-sm text-danger">{fileError}</p>}
-          <p className="text-xs leading-5 text-muted-foreground">Up to 3 MiB. Visible to you and the publisher for 30 days. Hide private details first.</p>
-        </div>
+          <p className="text-xs leading-5 text-muted-foreground">{!image && "Or drop one screenshot here. "}Up to 3 MiB. Visible to you and the publisher for 30 days. Hide private details first.</p>
+        </FileDropZone>
         {isIssue(type) ? (
           <div className="grid min-w-0 gap-3">
             <div className="grid gap-2">

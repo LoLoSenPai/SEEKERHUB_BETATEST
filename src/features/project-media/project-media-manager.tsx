@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Check, LoaderCircle, RefreshCw } from "lucide-react";
 import { Button } from "@/src/components/ui/button";
-import type { ProjectMediaItem } from "./types";
+import { MAX_SCREENSHOTS, type ProjectMediaItem } from "./types";
 import { useProjectMedia } from "./use-project-media";
 import { MediaUploadSlot } from "./media-upload-slot";
 import { SortableScreenshots } from "./sortable-screenshots";
@@ -17,7 +17,7 @@ export function ProjectMediaManager({ projectId, initialMedia }: { projectId: st
     <div className="space-y-2">
       <h2 className="text-lg font-semibold">App images</h2>
       <p className="text-sm text-muted-foreground">Images are optional and saved as you add them.</p>
-      <p className="text-xs text-muted-foreground">JPEG, PNG or WebP, up to 3 MiB. Click an image to replace it.</p>
+      <p className="text-xs text-muted-foreground">JPEG, PNG or WebP, up to 3 MiB. Drop files onto a slot to add or replace images. Click an image to replace it.</p>
     </div>
     {editor.error ? <div className="space-y-2 rounded-xl border border-danger/30 bg-danger/10 p-3">
       <p role="alert" className="text-sm text-danger">{editor.error}</p>
@@ -29,13 +29,13 @@ export function ProjectMediaManager({ projectId, initialMedia }: { projectId: st
     <fieldset disabled={disabled} className="grid min-w-0 gap-7">
       <div className="grid min-w-0 grid-cols-[96px_minmax(0,1fr)] gap-6 sm:gap-8">
         {(["ICON", "BANNER"] as const).map(kind => <MediaUploadSlot key={kind} kind={kind} item={editor.media.find(item => item.kind === kind)}
-          disabled={disabled || dragging} onUpload={(file, replaceId) => editor.upload(file, kind, replaceId)} onRemove={editor.remove} />)}
+          disabled={disabled || dragging} onUpload={(files, replaceId) => editor.upload(files, kind, replaceId)} onRemove={editor.remove} />)}
       </div>
       <div className="grid min-w-0 gap-3 border-t border-border pt-5">
-        <div className="flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">Screenshots</h3><span className="text-xs tabular-nums text-muted-foreground">{screenshots.length} / 5</span></div>
+        <div className="flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">Screenshots</h3><span className="text-xs tabular-nums text-muted-foreground">{screenshots.length} / {MAX_SCREENSHOTS}</span></div>
         <p className="text-xs text-muted-foreground">Drag the grip to reorder. Or focus it, press Space, use the arrow keys, then Space to drop.</p>
         <SortableScreenshots items={screenshots} disabled={disabled} editingDisabled={disabled || dragging} onDragging={setDragging}
-          onUpload={(file, replaceId) => editor.upload(file, "SCREENSHOT", replaceId)} onRemove={editor.remove} onReorder={editor.reorder} />
+          onUpload={(files, replaceId) => editor.upload(files, "SCREENSHOT", replaceId)} onRemove={editor.remove} onReorder={editor.reorder} />
       </div>
     </fieldset>
     <p role="status" aria-live="polite" className="flex min-h-5 min-w-0 items-center gap-2 text-xs text-muted-foreground">

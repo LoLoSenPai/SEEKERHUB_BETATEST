@@ -1,3 +1,5 @@
+export const MAX_SCREENSHOTS = 5;
+
 export type ProjectMediaKind = "ICON" | "BANNER" | "SCREENSHOT";
 
 export type ProjectMediaItem = {

@@ -10,6 +10,6 @@ export default function AbusePage() {
     <h2>Keep your access private</h2>
     <p>Do not send invitation links, login links, APK files, passwords, private keys or wallet recovery phrases. We can follow up if we need more details.</p>
     <h2>Reporting a bug instead?</h2>
-    <p>Open My apps, choose the build you tested and use Feedback to reach its publisher. Use the address below for abuse or safety concerns.</p>
+    <p>Open My betas, choose the build you tested and use Feedback to reach its publisher. For safety concerns, use Report this beta on the listing or contact us below.</p>
   </InformationPage>;
 }

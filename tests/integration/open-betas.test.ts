@@ -1,0 +1,311 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { joinBeta } from "@/src/features/betas/enrollment";
+import { manageBeta, manageInput } from "@/src/features/betas/publication";
+import { getBetaDetail, getExplore } from "@/src/features/betas/queries";
+import { exploreFilters } from "@/src/features/betas/catalog";
+import { reviewBeta, reviewInput, restoreAfterPurge } from "@/src/features/betas/moderation";
+import { getAccessibleReleasesForUser, getTesterRelease } from "@/src/features/projects/queries";
+import { publishRelease } from "@/src/features/releases/publish";
+import { publishReleaseInputSchema } from "@/src/features/releases/publish-input";
+import { prisma } from "@/src/lib/db";
+
+const integration = process.env.RUN_INTEGRATION_TESTS === "true" ? describe : describe.skip;
+const run = randomUUID();
+const signer = "a".repeat(64);
+
+integration("open beta lifecycle", () => {
+  const people: string[] = [];
+  const packages = new Set<string>();
+  let owner: string, projectId: string, admin: string;
+  let version = 0;
+  async function person() {
+    const user = await prisma.user.create({ data: { email: randomUUID() + "@example.test", name: "Open beta test", emailVerified: true } });
+    people.push(user.id);
+    return user.id;
+  }
+  async function project(packageName = "test.seekerhub.app" + randomUUID().replaceAll("-", "")) {
+    packages.add(packageName);
+    return (await prisma.appProject.create({ data: {
+      ownerId: owner, androidPackageName: packageName,
+      name: "Beta " + run, slug: "test-" + randomUUID(), description: "Test with us",
+    } })).id;
+  }
+  const input = (mode: "PUBLIC" | "UNLISTED" = "UNLISTED", maxUses: number | null = null, seeker = false) => publishReleaseInputSchema.parse({
+    changelog: "A new build", confirmAudienceBroadening: true,
+    accessPolicy: { requireInviteAcceptance: false, requireVerifiedSeeker: seeker },
+    invitation: { scope: "release", maxUses, beta: {
+      mode, category: "GAMES", publisherName: "Studio", testingFocus: "Try saving a level",
+    } },
+  });
+  async function draft(id = projectId, signerSha256: string | null = signer) {
+    version++;
+    return prisma.release.create({ data: {
+      projectId: id, createdById: owner, versionCode: version, versionName: "beta." + version, changelog: "Test", status: "DRAFT",
+      buildAsset: { create: {
+        storageKey: run + "/" + version, bucket: "test", originalFileName: "beta.apk", fileSizeBytes: 1200, contentType: "application/vnd.android.package-archive",
+        validatedAt: new Date(), sha256Checksum: "f".repeat(64), hasApkSignature: true, signerSha256,
+      } },
+    } });
+  }
+  async function publish(data = input(), id = projectId) {
+    const { id: releaseId } = await draft(id);
+    const result = await publishRelease(owner, releaseId, data);
+    expect(result.inviteId).toBeNull();
+    return prisma.betaListing.findUniqueOrThrow({ where: { releaseId } });
+  }
+  beforeAll(async () => {
+    const url = new URL(process.env.DATABASE_URL!);
+    if (!["localhost", "127.0.0.1"].includes(url.hostname) || !url.pathname.includes("test")) throw new Error("Use a local test DB.");
+    vi.stubEnv("PUBLIC_BETAS_ENABLED", "true");
+    owner = await person();
+    admin = await person();
+    await prisma.builderProfile.create({ data: { userId: admin, isAdmin: true } });
+    await prisma.builderProfile.create({ data: { userId: owner } });
+    projectId = await project();
+  });
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    if (!people.length) return;
+    await prisma.betaPackage.deleteMany({ where: { packageName: { in: [...packages] } } });
+    await prisma.auditLog.deleteMany({ where: { actorUserId: { in: people } } });
+    await prisma.user.deleteMany({ where: { id: { in: people } } });
+  });
+
+  it("fails closed when switched off and rolls back an unconfirmed or unsigned public submission", async () => {
+    const build = await draft(projectId, null);
+    await expect(publishRelease(owner, build.id, { ...input(), confirmAudienceBroadening: false })).rejects.toMatchObject({ code: "AUDIENCE_CONFIRMATION_REQUIRED" });
+    await expect(publishRelease(owner, build.id, input("PUBLIC"))).rejects.toMatchObject({ code: "SIGNER_REQUIRED" });
+    vi.stubEnv("PUBLIC_BETAS_ENABLED", "false");
+    try {
+      await expect(publishRelease(owner, build.id, input())).rejects.toMatchObject({ code: "BETAS_DISABLED" });
+    } finally { vi.stubEnv("PUBLIC_BETAS_ENABLED", "true"); }
+    expect(await prisma.release.findUnique({ where: { id: build.id }, include: { betaListing: true } })).toMatchObject({ status: "DRAFT", betaListing: null });
+  });
+
+  it("does not grant beta access from an app-wide invitation or a page view", async () => {
+    const userId = await person();
+    const listing = await publish();
+    const pending = await publish(input("PUBLIC"));
+    await prisma.inviteLink.create({ data: {
+      projectId, createdById: owner, label: "App", tokenHash: randomUUID(), inviteClaims: { create: { userId, grantedAt: new Date() } },
+    } });
+    expect(pending.review).toBe("PENDING");
+    await expect(joinBeta(pending.id, userId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await getTesterRelease(pending.releaseId, userId)).toBeNull();
+    expect((await getTesterRelease(listing.releaseId, userId))?.decision).toMatchObject({ canViewMetadata: false, canDownload: false, canSubmitFeedback: false });
+    expect(await getAccessibleReleasesForUser(userId, projectId)).toEqual([]);
+    expect(await prisma.betaEnrollment.count({ where: { userId } })).toBe(0);
+    await joinBeta(listing.id, userId);
+    expect((await getAccessibleReleasesForUser(userId, projectId)).map(r => r.id)).toEqual([listing.releaseId]);
+    vi.stubEnv("PUBLIC_BETAS_ENABLED", "false");
+    try {
+      expect(await getTesterRelease(listing.releaseId, userId)).toBeNull();
+    } finally { vi.stubEnv("PUBLIC_BETAS_ENABLED", "true"); }
+  });
+
+  it("serializes the last place; revocation blocks re-entry without freeing a seat", async () => {
+    const listing = await publish(input("UNLISTED", 1));
+    const users = await Promise.all(Array.from({ length: 7 }, person));
+    const results = await Promise.allSettled(users.map(id => joinBeta(listing.id, id)));
+    expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter(result => result.status === "rejected" && result.reason.code === "BETA_FULL")).toHaveLength(6);
+    const [enrolled] = await prisma.betaEnrollment.findMany({ where: { releaseId: listing.releaseId } });
+    expect(await joinBeta(listing.id, enrolled.userId)).toMatchObject({ joined: false });
+    await prisma.testerAccess.update({ where: { projectId_userId: { projectId, userId: enrolled.userId } }, data: { revokedAt: new Date() } });
+    await expect(joinBeta(listing.id, enrolled.userId)).rejects.toMatchObject({ code: "TESTER_REVOKED" });
+    expect((await getTesterRelease(listing.releaseId, enrolled.userId))?.decision.canDownload).toBe(false);
+    await expect(joinBeta(listing.id, await person())).rejects.toMatchObject({ code: "BETA_FULL" });
+  });
+
+  it("allocates every available spot exactly once under contention", async () => {
+    const listing = await publish(input("UNLISTED", 6));
+    const users = await Promise.all(Array.from({ length: 10 }, person));
+    const results = await Promise.allSettled(users.map(id => joinBeta(listing.id, id)));
+    expect(results.filter(result => result.status === "fulfilled")).toHaveLength(6);
+    expect(results.filter(result => result.status === "rejected" && result.reason.code === "BETA_FULL")).toHaveLength(4);
+    expect(await prisma.betaEnrollment.count({ where: { releaseId: listing.releaseId } })).toBe(6);
+  });
+
+  async function review(id: string, action: string, reportId?: string) {
+    const current = await prisma.betaListing.findUniqueOrThrow({ where: { id } });
+    const input = reviewInput.parse({ action, updatedAt: current.updatedAt.toISOString(), note: "Manual review", reportId });
+    return reviewBeta(id, admin, input);
+  }
+
+  it("only lists explicitly approved public versions, hides private data and freezes the submitted profile", async () => {
+    const app = await project();
+    const unlisted = await publish(input(), app);
+    const beta = await publish(input("PUBLIC"), app);
+    const all = async () => (await getExplore(exploreFilters({ q: run })))!.cards;
+    expect(await getBetaDetail(unlisted.id)).toMatchObject({ name: "Beta " + run });
+    expect(await getBetaDetail(beta.id)).toBeNull();
+    expect((await all()).map(card => card.id)).not.toContain(unlisted.id);
+    expect((await all()).map(card => card.id)).not.toContain(beta.id);
+    const approve = { updatedAt: beta.updatedAt.toISOString(), action: "approve" as const };
+    await expect(reviewBeta(beta.id, owner, approve)).rejects.toMatchObject({ code: "ADMIN_REQUIRED" });
+    await reviewBeta(beta.id, admin, approve);
+    await expect(reviewBeta(beta.id, admin, approve)).rejects.toMatchObject({ code: "BETA_CHANGED" });
+    await review(beta.id, "feature");
+    await prisma.appProject.update({ where: { id: app }, data: { name: "Not approved", description: "Not reviewed" } });
+    const cards = await all();
+    expect(cards[0]).toMatchObject({ name: "Beta " + run, description: "Test with us", featured: true, audience: "ANDROID" });
+    expect(JSON.stringify(cards)).not.toMatch(/@example|storageKey|sha256|reviewNote|userId|releaseId|Not reviewed|Not approved/i);
+    expect((await getExplore(exploreFilters({ q: run, access: "SGT" })))!.cards.map(row => row.id)).not.toContain(beta.id);
+    const user = await person();
+    await joinBeta(beta.id, user);
+    expect((await getTesterRelease(beta.releaseId, user))?.release.project.name).toBe("Beta " + run);
+    await review(beta.id, "unfeature");
+    const later = await publish(input("PUBLIC", 1), app);
+    await review(later.id, "approve");
+    expect((await all()).map(card => card.id)).not.toContain(beta.id);
+    await joinBeta(later.id, user);
+    expect((await getExplore(exploreFilters({ q: "Not approved" })))!.cards.map(row => row.id)).not.toContain(later.id);
+  });
+
+  it("paginates only the latest public build, filters literally and omits revoked projects", async () => {
+    const userId = await person();
+    const q = "Catalog " + randomUUID();
+    const apps = [];
+    for (let i = 0; i < 13; i++) {
+      const app = await project();
+      await prisma.appProject.update({ where: { id: app }, data: { name: q + (i === 0 ? " %_" : " ") + i } });
+      const item = await publish(input("PUBLIC"), app);
+      await review(item.id, "approve");
+      apps.push({ app, item });
+    }
+    const first = await getExplore(exploreFilters({ q: q.toLowerCase(), category: "GAMES", access: "ANDROID" }));
+    expect(first).toMatchObject({ count: 13, page: 1, pages: 2 });
+    expect(first!.cards).toHaveLength(12);
+    const last = await getExplore(exploreFilters({ q, page: "999" }));
+    expect(last).toMatchObject({ page: 2, pages: 2, count: 13 });
+    expect(last!.cards.map(c => c.id)).toEqual([apps[0].item.id]);
+    expect((await getExplore(exploreFilters({ q: q + " %_" })))!.count).toBe(1);
+    expect((await getExplore(exploreFilters({ q, access: "WALLET" })))!.count).toBe(0);
+    expect((await getExplore(exploreFilters({ q, category: "TOOLS" })))!.count).toBe(0);
+    await prisma.testerAccess.create({ data: { userId, projectId: apps[0].app, revokedAt: new Date() } });
+    expect((await getExplore(exploreFilters({ q }), userId))!.count).toBe(12);
+    const later = await publish(input("PUBLIC", 1, true), apps[1].app);
+    await review(later.id, "approve");
+    const grouped = await getExplore(exploreFilters({ q, access: "SGT" }));
+    expect(grouped!.cards.map(c => c.id)).toEqual([later.id]);
+    await prisma.betaListing.update({ where: { id: later.id }, data: { closedAt: new Date() } });
+    expect((await getExplore(exploreFilters({ q, access: "ANDROID" })))!.count).toBe(12);
+    await prisma.betaListing.update({ where: { id: later.id }, data: { closedAt: null } });
+    await prisma.betaEnrollment.create({ data: { userId, releaseId: later.releaseId, source: "OPEN" } });
+    expect((await getExplore(exploreFilters({ q })))!.count).toBe(12);
+    expect((await getExplore(exploreFilters({ q }), userId))!.count).toBe(11);
+  }, 30_000);
+
+  it("rejects a signer substitution, including across projects and two already-pending submissions", async () => {
+    const packageName = "test.seekerhub.continuity" + run.replaceAll("-", "");
+    const app = await project(packageName);
+    const second = await project(packageName);
+    const beta = await publish(input("PUBLIC"), app);
+    const candidate = await draft(second, "b".repeat(64));
+    await publishRelease(owner, candidate.id, input("PUBLIC"));
+    const wrong = await prisma.betaListing.findUniqueOrThrow({ where: { releaseId: candidate.id } });
+    await review(beta.id, "approve");
+    await expect(review(wrong.id, "approve")).rejects.toMatchObject({ code: "SIGNER_MISMATCH" });
+    expect(await getBetaDetail(wrong.id)).toBeNull();
+    const mismatch = await draft(app, "b".repeat(64));
+    await expect(publishRelease(owner, mismatch.id, input("PUBLIC"))).rejects.toMatchObject({ code: "SIGNER_MISMATCH" });
+    const recreated = await draft(await project(packageName), "c".repeat(64));
+    await expect(publishRelease(owner, recreated.id, input())).rejects.toMatchObject({ code: "SIGNER_MISMATCH" });
+  });
+
+  it("keeps rejected resubmissions hidden and suspends the whole app until manually restored", async () => {
+    const userId = await person();
+    const app = await project();
+    const beta = await publish(input("PUBLIC"), app);
+    const link = await publish(input(), app);
+    await review(beta.id, "reject");
+    const rejected = await prisma.betaListing.findUniqueOrThrow({ where: { id: beta.id } });
+    expect(rejected).toMatchObject({ review: "REJECTED", reviewNote: "Manual review" });
+    const details = { publisherName: "Revised Studio", category: "TOOLS", testingFocus: "Try the new workspace." } as const;
+    const revision = { action: "resubmit", updatedAt: rejected.updatedAt.toISOString(), consent: true, details } as const;
+    expect(manageInput.safeParse({ ...revision, consent: false }).success).toBe(false);
+    expect(manageInput.safeParse({ ...revision, details: { ...details, review: "APPROVED" } }).success).toBe(false);
+    expect(manageInput.safeParse({ ...revision, details: { ...details, mode: "UNLISTED" } }).success).toBe(false);
+    expect(manageInput.safeParse({ ...revision, action: "close" }).success).toBe(false);
+    await expect(manageBeta(beta.id, userId, revision)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await manageBeta(beta.id, owner, manageInput.parse(revision));
+    await expect(manageBeta(beta.id, owner, revision)).rejects.toMatchObject({ code: "BETA_CHANGED" });
+    expect(await prisma.betaListing.findUniqueOrThrow({ where: { id: beta.id } })).toMatchObject({
+      ...details, mode: "PUBLIC", review: "PENDING", reviewNote: null, releaseId: rejected.releaseId,
+    });
+    expect(await getBetaDetail(beta.id)).toBeNull();
+    await review(beta.id, "approve");
+    await joinBeta(beta.id, userId);
+    await joinBeta(link.id, userId);
+    const report = await prisma.betaReport.create({ data: { userId, listingId: beta.id, reason: "UNSAFE", details: "Suspicious request" } });
+    await expect(review(link.id, "resolve", report.id)).rejects.toMatchObject({ code: "BETA_CHANGED" });
+    await review(beta.id, "suspend");
+    expect(await getTesterRelease(beta.releaseId, userId)).toBeNull();
+    expect(await getTesterRelease(link.releaseId, userId)).toBeNull();
+    expect(await getBetaDetail(link.id)).toBeNull();
+    await expect(joinBeta(link.id, await person())).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await review(beta.id, "resolve", report.id);
+    await expect(review(beta.id, "resolve", report.id)).rejects.toMatchObject({ code: "BETA_CHANGED" });
+    await review(beta.id, "restore");
+    expect(await getBetaDetail(beta.id)).toBeNull();
+    await review(beta.id, "approve");
+    expect((await getTesterRelease(beta.releaseId, userId))?.decision.canDownload).toBe(true);
+    expect(await prisma.auditLog.count({ where: { actorUserId: admin, targetId: beta.id, action: "beta.suspend" } })).toBe(1);
+  });
+
+  it("requires another review for every public version after a hold, even if the reported listing was purged", async () => {
+    const app = await project();
+    const userId = await person();
+    const full = await publish(input("PUBLIC", 1), app);
+    await review(full.id, "approve");
+    await joinBeta(full.id, userId);
+    const affected = await publish(input(), app);
+    await review(affected.id, "suspend");
+    const { betaSuspendedAt } = await prisma.appProject.findUniqueOrThrow({ where: { id: app } });
+    const fields = { projectId: app, suspendedAt: betaSuspendedAt!.toISOString(), note: "Resolved after review" };
+    await expect(restoreAfterPurge(admin, fields)).rejects.toMatchObject({ code: "BETA_CHANGED" });
+    await prisma.release.delete({ where: { id: affected.releaseId } });
+    await expect(restoreAfterPurge(userId, fields)).rejects.toMatchObject({ code: "ADMIN_REQUIRED" });
+    await restoreAfterPurge(admin, fields);
+    expect(await getBetaDetail(full.id)).toBeNull();
+    await expect(restoreAfterPurge(admin, fields)).rejects.toMatchObject({ code: "BETA_CHANGED" });
+    await review(full.id, "approve");
+    expect((await getTesterRelease(full.releaseId, userId))?.decision.canDownload).toBe(true);
+    await expect(joinBeta(full.id, await person())).rejects.toMatchObject({ code: "BETA_FULL" });
+  });
+
+  it("does not consume a place until SGT is current and checks it again for downloads", async () => {
+    const listing = await publish(input("UNLISTED", 1, true));
+    const userId = await person();
+    await expect(joinBeta(listing.id, userId)).rejects.toMatchObject({ code: "WALLET_REQUIRED" });
+    const wallet = await prisma.wallet.create({ data: { address: randomUUID(), verifiedAt: new Date(), userId, seekerGenesisVerifiedAt: new Date(0), seekerGenesisVerificationExpiresAt: new Date(1) } });
+    await expect(joinBeta(listing.id, userId)).rejects.toMatchObject({ code: "SGT_VERIFICATION_EXPIRED" });
+    expect(await prisma.betaEnrollment.count({ where: { releaseId: listing.releaseId } })).toBe(0);
+    await prisma.wallet.update({ where: { id: wallet.id }, data: { seekerGenesisVerifiedAt: new Date(), seekerGenesisVerificationExpiresAt: new Date(Date.now() + 60_000) } });
+    expect(await joinBeta(listing.id, userId)).toMatchObject({ joined: true });
+    expect((await getTesterRelease(listing.releaseId, userId))?.decision.canDownload).toBe(true);
+    await prisma.wallet.update({ where: { id: wallet.id }, data: { seekerGenesisVerificationExpiresAt: new Date(1) } });
+    expect((await getTesterRelease(listing.releaseId, userId))?.decision.canDownload).toBe(false);
+  });
+
+  it("owner closure and expiry preserve participants, archives do not", async () => {
+    const listing = await publish();
+    const userId = await person();
+    await joinBeta(listing.id, userId);
+    const close = { action: "close" as const, updatedAt: listing.updatedAt.toISOString() };
+    await expect(manageBeta(listing.id, userId, close)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await manageBeta(listing.id, owner, close);
+    await expect(manageBeta(listing.id, owner, close)).rejects.toMatchObject({ code: "BETA_CHANGED" });
+    await expect(joinBeta(listing.id, await person())).rejects.toMatchObject({ code: "BETA_CLOSED" });
+    expect((await getTesterRelease(listing.releaseId, userId))?.decision.canDownload).toBe(true);
+    const closed = await prisma.betaListing.findUniqueOrThrow({ where: { id: listing.id } });
+    await manageBeta(listing.id, owner, { action: "reopen", updatedAt: closed.updatedAt.toISOString() });
+    await joinBeta(listing.id, await person());
+    await prisma.betaListing.update({ where: { id: listing.id }, data: { closesAt: new Date(0) } });
+    await expect(joinBeta(listing.id, await person())).rejects.toMatchObject({ code: "BETA_CLOSED" });
+    expect((await getTesterRelease(listing.releaseId, userId))?.decision.canSubmitFeedback).toBe(true);
+    await prisma.release.update({ where: { id: listing.releaseId }, data: { status: "ARCHIVED" } });
+    expect(await getTesterRelease(listing.releaseId, userId)).toBeNull();
+  });
+});

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { expect, test, type Page } from "@playwright/test";
+import { captureWorkspace } from "../fixtures/workspace-capture";
 import AxeBuilder from "@axe-core/playwright";
 import { hashPassword } from "better-auth/crypto";
 import sharp from "sharp";
@@ -312,14 +313,13 @@ test("builder adds private app images and an invited tester can return to feedba
     const patch = await prisma.release.create({ data: { projectId: project.id, createdById: owner.id,
       versionName: "0.8.4", versionCode: 85, changelog: "Save fix",
       accessPolicy: { create: { requireInviteAcceptance: true } },
-      inviteLinks: { create: { projectId: project.id, createdById: owner.id, tokenHash: randomUUID(), label: "Retest",
-        inviteClaims: { create: { userId: report.userId, grantedAt: new Date() } } } },
     } });
     await page.setViewportSize({ width: 1536, height: 1024 });
     await page.goto(`${baseUrl}/builder/feedback?app=${project.slug}`);
     const reply = page.getByLabel("Reply to tester", { exact: true });
     await expect(page.getByRole("link", { name: /Open screenshot/ })).toBeVisible();
     await page.getByLabel("Target release").selectOption(patch.id);
+    await page.getByLabel("Include a personal invitation to this build").check();
     await reply.fill("Could you try saving again in 0.8.4?");
     await page.getByRole("button", { name: "Search this page" }).click();
     await page.getByRole("searchbox").fill("no matching report");
@@ -335,17 +335,48 @@ test("builder adds private app images and an invited tester can return to feedba
     await expect(page.getByText("Update saved.")).toBeVisible();
     await guest.getByRole("navigation", { name: "Mobile workspace" }).getByRole("link", { name: "Feedback", exact: true }).click();
     await expect(guest.getByRole("heading", { name: "Saved note disappeared" })).toBeVisible();
+    const accept = guest.getByRole("button", { name: "Accept retest invitation" });
+    await expect(accept).toBeVisible();
+    await expect(guest.getByText("Feedback sent.", { exact: true })).toBeHidden();
+    expect(await accept.evaluate(el => el.getBoundingClientRect().bottom))
+      .toBeLessThan(await guest.getByLabel("Reply to publisher", { exact: true }).evaluate(el => el.getBoundingClientRect().top));
+    await waitForWorkspaceAppearance(guest);
+    await captureWorkspace(guest, testInfo.outputPath("retest-offer-390.png"));
+    expect(await prisma.betaEnrollment.count({ where: { releaseId: patch.id } })).toBe(0);
+    await accept.click();
+    await expect(guest).toHaveURL(new RegExp("/tester/releases/" + patch.id));
+    expect(await prisma.betaEnrollment.count({ where: { releaseId: patch.id, userId: report.userId, source: "RETEST" } })).toBe(1);
+    await guest.goto(baseUrl + "/tester/feedback");
     await expect(guest.getByRole("link", { name: /Retest .*85/ })).toHaveAttribute("href", "/tester/releases/" + patch.id);
     await guest.getByRole("button", { name: "Fixed", exact: true }).click();
     await expect(guest.getByRole("heading", { name: "Retest history" })).toBeVisible();
     expect(await prisma.feedbackRetest.count({ where: { reportId: report.id, releaseId: patch.id, fixed: true } })).toBe(1);
+    await guest.getByLabel("Reply to publisher", { exact: true }).fill("Save now survives a restart.");
+    await guest.getByRole("button", { name: "Send reply" }).click();
+    await expect(guest.locator("li[data-author=TESTER]").getByText("Save now survives a restart.", { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByText("Save now survives a restart.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Mark as read" })).toBeVisible();
+    await reply.fill("Thanks for testing the patch.");
+    await page.getByRole("button", { name: "Send reply" }).click();
+    await expect(page.locator("li[data-author=BUILDER]").getByText("Thanks for testing the patch.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Mark as read" })).toHaveCount(0);
+    await guest.reload();
+    await expect(guest.getByText("Thanks for testing the patch.", { exact: true })).toBeVisible();
+    await expect(guest.getByText("Could you try saving again in 0.8.4?", { exact: true })).toBeVisible();
+    await waitForWorkspaceAppearance(guest);
+    await captureWorkspace(guest, testInfo.outputPath("conversation-390.png"));
+    expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect((await new AxeBuilder({ page: guest }).analyze()).violations).toEqual([]);
+    expect((await prisma.feedbackMessage.findMany({ where: { reportId: report.id }, orderBy: { createdAt: "asc" } }))
+      .map(row => row.author)).toEqual(["BUILDER", "TESTER", "BUILDER"]);
     await page.setViewportSize({ width: 1536, height: 1024 });
     await page.goto(baseUrl + "/builder/apps/" + project.slug);
     await expect(page.getByRole("region", { name: "Beta progress" })).toContainText("Tester-confirmed fixes");
     await waitForWorkspaceAppearance(page);
     await page.screenshot({ path: testInfo.outputPath("beta-progress.png") });
     await prisma.downloadEvent.create({ data: { releaseId: release.id, userId: report.userId } });
-    await guest.getByRole("navigation", { name: "Mobile workspace" }).getByRole("link", { name: "My apps", exact: true }).click();
+    await guest.getByRole("navigation", { name: "Mobile workspace" }).getByRole("link", { name: "My betas", exact: true }).click();
     await expect(guest.getByRole("heading", { name: "Orbit Notes", exact: true })).toBeVisible();
     await expect(guest.getByText("Newer build available")).toBeVisible();
     await expect(guest.getByRole("link", { name: "Open that build" })).toHaveAttribute("href", "/tester/releases/" + release.id);

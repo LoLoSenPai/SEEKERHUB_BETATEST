@@ -2,14 +2,15 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { uploadCapacity, activeUploadFilter } from "@/src/lib/upload-capacity";
-import { createUploadSessionSchema } from "@/src/lib/validation";
+import { createUploadSessionSchema, releaseDraftInputSchema } from "@/src/lib/validation";
 import { publishReleaseInputSchema } from "./publish-input";
 import {
   apkError, appendTestTask, audienceFromPolicy, checkNotes, copyPolicy, initialLink,
-  linkFromInvitation, localExpiry, needsConfirmation, policyFor, preparePublication, selectPreset,
+  initialDistribution, linkFromInvitation, localExpiry, needsConfirmation, policyFor, prepareBetaPublication,
+  preparePublication, selectPreset, type Distribution,
 } from "./release-wizard";
 import { createPublication, publishDraft } from "./upload-publication";
-import { readInvitationDraft } from "./publication-context";
+import { previousRelease, readInvitationDraft } from "./publication-context";
 import { ReleaseAudience } from "./release-audience";
 import { ReleaseUploadForm } from "./release-upload-form";
 import { ReleasePreview } from "./release-preview";
@@ -155,8 +156,156 @@ describe("audience review", () => {
   });
 });
 
+describe("open beta distribution", () => {
+  const settings: Distribution = {
+    ...initialDistribution("  Studio One "), mode: "PUBLIC", category: "GAMES", testingFocus: " Try multiplayer ",
+    link: { scope: "release", limit: "7", expiry: "2099-10-25T01:30:45.123Z" },
+  };
+  const input = prepareBetaPublication("Notes", settings);
+  const draftFields = { projectId, versionCode: 1, versionName: "1" };
+  const beta = { mode: "PUBLIC", category: "GAMES", publisherName: "Studio One", testingFocus: "Try multiplayer" } as const;
+
+  it.each(["PUBLIC", "UNLISTED"] as const)("round-trips %s with all three audiences and requires fresh consent", mode => {
+    for (const audience of ["android", "wallet", "seeker"] as const) {
+      const prepared = prepareBetaPublication("Notes", { ...settings, mode, audience });
+      expect(prepared.accessPolicy).toEqual({
+        requireInviteAcceptance: false, requireSolanaMobile: false, testerGroupId: null, walletAllowlist: [],
+        allowPreviousReleases: false, requireLinkedWallet: audience !== "android", requireVerifiedSeeker: audience === "seeker",
+      });
+      expect(prepared.invitation).toEqual({
+        scope: "release", maxUses: 7, expiresAt: settings.link.expiry, beta: { ...beta, mode },
+      });
+      expect(needsConfirmation(null, prepared)).toBe(true);
+      expect(needsConfirmation({ version: "1", policy: prepared.accessPolicy }, prepared)).toBe(true);
+      const draft = releaseDraftInputSchema.parse({ ...draftFields, ...prepared });
+      const saved = readInvitationDraft({ ...draft.invitation, testerGroupId: null, confirmAudienceBroadening: true });
+      expect(saved).toEqual({ testerGroupId: null, invitation: prepared.invitation });
+      const resumed = initialDistribution("Different name", { policy: draft.accessPolicy, invitation: saved?.invitation });
+      expect(prepareBetaPublication("Notes", resumed)).toEqual(prepared);
+      expect(publishReleaseInputSchema.parse(prepared)).toEqual(prepared);
+    }
+  });
+
+  it("keeps open beta fields and private link settings separate", () => {
+    expect(initialDistribution(null, { policy: previous.policy, invitation: { scope: "project", maxUses: 8, expiresAt: null } }))
+      .toMatchObject({ mode: "PRIVATE", publisherName: "", audience: "android", link: initialLink });
+    expect(prepareBetaPublication("Notes", { ...settings, link: initialLink }).invitation)
+      .toEqual({ scope: "release", maxUses: null, expiresAt: null, beta });
+    for (const invalid of [{ publisherName: " X " }, { publisherName: "x".repeat(65) }, { testingFocus: " " },
+      { testingFocus: "x".repeat(501) }, { link: { ...initialLink, limit: "10001" } }, { link: { ...initialLink, expiry: "2001-01-01" } }]) {
+      expect(() => prepareBetaPublication("Notes", { ...settings, ...invalid })).toThrow();
+    }
+  });
+
+  it("trims public fields at the bounds and leaves expired drafts editable, not ready to publish", () => {
+    const expiresAt = "2001-01-01T10:00:00.000Z";
+    for (const [publisherName, testingFocus] of [["AB", "X"], ["a".repeat(64), "b".repeat(500)]]) {
+      const invitation = { ...input.invitation, expiresAt,
+        beta: { ...beta, publisherName: ` ${publisherName} `, testingFocus: ` ${testingFocus} ` } };
+      const expected = { ...beta, publisherName, testingFocus };
+      expect(publishReleaseInputSchema.parse({ ...input, invitation }).invitation.beta).toEqual(expected);
+      expect(releaseDraftInputSchema.parse({ ...draftFields, ...input, invitation }).invitation?.beta).toEqual(expected);
+      const saved = readInvitationDraft({ ...invitation, testerGroupId: null });
+      const resumed = initialDistribution(null, { invitation: saved?.invitation, policy: input.accessPolicy });
+      expect(resumed.link.expiry).toBe(expiresAt);
+      expect(() => prepareBetaPublication("Notes", resumed)).toThrow("future");
+    }
+  });
+
+  it("rejects mixed policies, invalid metadata and unprotected private access on both endpoints", () => {
+    const invalidPolicies = [{ requireInviteAcceptance: true }, { testerGroupId: "qa" }, { walletAllowlist: [wallet] },
+      { requireSolanaMobile: true }, { allowPreviousReleases: true }];
+    const invalidDetails = [{ mode: "PRIVATE" }, { category: "NEWS" }, { publisherName: " A " }, { publisherName: "a".repeat(65) },
+      { testingFocus: " " }, { testingFocus: "a".repeat(501) }];
+    for (const patch of [
+      ...invalidPolicies.map(change => ({ accessPolicy: { ...input.accessPolicy, ...change } })),
+      ...invalidDetails.map(change => ({ invitation: { beta: { ...beta, ...change } } })),
+      ...["project", "existing"].map(scope => ({ invitation: { scope, beta } })),
+      { invitation: { beta, maxUses: 0 } }, { invitation: { beta, expiresAt: "invalid" } }, { invitation: {} },
+    ]) {
+      const invalid = { ...input, ...patch };
+      expect(publishReleaseInputSchema.safeParse(invalid).success).toBe(false);
+      expect(releaseDraftInputSchema.safeParse({ ...draftFields, ...invalid }).success).toBe(false);
+    }
+    expect(readInvitationDraft({ ...input.invitation, testerGroupId: "qa" })).toBeNull();
+    expect(readInvitationDraft({ ...input.invitation, testerGroupId: null, beta: {} })).toBeNull();
+  });
+
+  it("does not offer an open listing's policy for reuse", async () => {
+    const findFirst = vi.fn().mockResolvedValue({
+      versionName: "1", betaListing: { id: "listing" }, accessPolicy: { ...input.accessPolicy, walletEntries: [] },
+    });
+    const db = { release: { findFirst } } as unknown as Parameters<typeof previousRelease>[0];
+    expect(await previousRelease(db, projectId)).toEqual({ version: "1", policy: null });
+    expect(findFirst.mock.calls[0][0].select.betaListing).toBeTruthy();
+  });
+
+  it("only restores the beta preview when explicitly enabled", () => {
+    const form = {
+      projectId, projectName: "App", projectSlug: "app", packageName: null, previous: null, groups, counts,
+      draft: { id: "draft", notes: "Notes", policy: input.accessPolicy, invitation: input.invitation, version: "3" },
+    };
+    const hidden = renderToStaticMarkup(createElement(ReleaseUploadForm, form));
+    expect(hidden).toContain("Accepted invitation");
+    expect(hidden).not.toContain("Studio One");
+    expect(hidden).not.toContain("7 places");
+    const enabled = renderToStaticMarkup(createElement(ReleaseUploadForm, { ...form, openBetasEnabled: true }));
+    expect(enabled).toContain("Studio One");
+    expect(enabled).toContain("Try multiplayer");
+    expect(enabled).toContain("7 places");
+    expect(enabled).toContain("2099-10-25 01:30:45.123 UTC");
+    expect(enabled).toContain("No invitation needed");
+    expect(enabled).not.toContain("Tester dashboard");
+  });
+
+  it("defaults to Private and hides all private controls in both open modes", () => {
+    const props = { previous, counts, groups, audience: audienceFromPolicy(previous.policy), link: initialLink,
+      onAudience: vi.fn(), onLink: vi.fn(), onDistribution: vi.fn() };
+    expect(renderToStaticMarkup(createElement(ReleaseAudience, props))).not.toContain('name="distribution"');
+    const initial = renderToStaticMarkup(createElement(ReleaseAudience, { ...props, distribution: initialDistribution() }));
+    expect(initial).toContain("Reuse last audience");
+    expect(initial).toContain('name="inviteScope"');
+    expect(initial).toMatch(/<input[^>]*checked=""[^>]*value="PRIVATE"/);
+    for (const mode of ["PUBLIC", "UNLISTED"] as const) {
+      const html = renderToStaticMarkup(createElement(ReleaseAudience, { ...props, distribution: { ...settings, mode } }));
+      expect(html).toContain(mode === "PUBLIC" ? "verified APK signer" : "Anyone with the link");
+      for (const label of ["Android", "Solana wallet", "Seeker Genesis Token", "Testing focus", "inviteMaxUses", "inviteExpiresAt"]) {
+        expect(html).toContain(label);
+      }
+      for (const control of ["inviteScope", "testerGroupId", "walletAllowlist", "requireSolanaMobile", "Reuse last audience"]) {
+        expect(html).not.toContain(control);
+      }
+    }
+  });
+});
+
 describe("confirmed publication", () => {
   afterEach(() => vi.unstubAllGlobals());
+  it("passes the same unlisted beta to upload and publish, with consent only for publication", async () => {
+    const input = {
+      ...prepareBetaPublication("Notes", { ...initialDistribution("Studio"), mode: "UNLISTED", testingFocus: "Test swaps", category: "DEFI" }),
+      confirmAudienceBroadening: true,
+    };
+    const post = vi.fn()
+      .mockResolvedValueOnce(Response.json({ sessionId: "session", uploadUrl: "/put" }))
+      .mockResolvedValueOnce(Response.json({ releaseId: "draft" }))
+      .mockResolvedValueOnce(Response.json({ redirectTo: "/published" }));
+    vi.stubGlobal("fetch", post);
+    vi.stubGlobal("XMLHttpRequest", class {
+      upload = {};
+      status = 200;
+      open = vi.fn();
+      setRequestHeader = vi.fn();
+      onload = vi.fn();
+      send() { this.onload(); }
+    });
+    const attempt = createPublication(projectId, new File(["apk"], "test.apk"), input);
+    expect(await attempt.run(vi.fn())).toBe("/published");
+    const upload = JSON.parse(post.mock.calls[0][1].body);
+    expect(upload.draft).not.toHaveProperty("confirmAudienceBroadening");
+    expect(createUploadSessionSchema.parse(upload).draft).toMatchObject({ invitation: input.invitation, accessPolicy: input.accessPolicy });
+    expect(publishReleaseInputSchema.parse(JSON.parse(post.mock.calls[2][1].body))).toEqual(input);
+  });
   it("publishes a reopened draft directly with both explicit confirmations", async () => {
     const post = vi.fn().mockResolvedValue(Response.json({ redirectTo: "/published" }));
     vi.stubGlobal("fetch", post);

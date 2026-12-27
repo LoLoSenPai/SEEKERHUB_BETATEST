@@ -5,6 +5,7 @@ import { evaluateReleaseAccess } from "@/src/lib/access";
 import type { Prisma } from "@prisma/client";
 import { releaseAnalyticsClaimScope, summarizeClaims, summarizeIdentities } from "@/src/lib/analytics";
 import { getBuilderStats } from "./builder-stats";
+import { betaAccessSelect, betaGate, betaSnapshotSelect, testerReleaseScope, withBetaProfile } from "@/src/features/betas/policy";
 
 export async function getBuilderDashboard(userId: string) {
   const [projects, stats] = await Promise.all([
@@ -14,8 +15,9 @@ export async function getBuilderDashboard(userId: string) {
         releases: {
           where: { deletedAt: null },
           include: {
+            betaListing: { select: betaAccessSelect },
             accessPolicy: { select: { requireInviteAcceptance: true, testerGroupId: true, allowPreviousReleases: true } },
-            _count: { select: { downloadEvents: true, feedbackReports: true } },
+            _count: { select: { downloadEvents: true, feedbackReports: true, enrollments: true } },
           },
           orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
         },
@@ -71,13 +73,14 @@ export async function getProjectForOwner(slug: string, userId: string, options: 
         select: {
           id: true, versionName: true, versionCode: true, createdAt: true, status: true, deletedAt: true, projectId: true, changelog: true,
           buildAsset: { select: { fileSizeBytes: true } },
+          betaListing: { select: betaAccessSelect },
           accessPolicy: { select: { requireInviteAcceptance: true, testerGroupId: true, allowPreviousReleases: true } },
           feedbackReports: {
             select: { id: true, title: true, description: true, status: true, createdAt: true },
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             take: 3,
           },
-          _count: { select: { feedbackReports: true, downloadEvents: true } },
+          _count: { select: { feedbackReports: true, downloadEvents: true, enrollments: true } },
         },
         orderBy: { publishedAt: "desc" },
       },
@@ -105,6 +108,8 @@ export async function getReleaseForOwner(slug: string, releaseId: string, userId
         },
       },
       buildAsset: true,
+      betaListing: true,
+      _count: { select: { enrollments: true } },
       accessPolicy: {
         include: {
           walletEntries: true,
@@ -153,8 +158,8 @@ async function findInvitePreview(identity: { tokenHash: string } | { id: string 
       ...identity,
       revokedAt: null,
       AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }],
-      project: { deletedAt: null },
-      OR: [{ releaseId: null }, { release: { deletedAt: null, status: "PUBLISHED" } }],
+      project: { deletedAt: null, betaSuspendedAt: null },
+      OR: [{ releaseId: null }, { release: { deletedAt: null, status: "PUBLISHED", betaListing: null } }],
       ...(userId ? {
         NOT: [
           { project: { testerAccesses: { some: { userId, revokedAt: { not: null } } } } },
@@ -169,7 +174,7 @@ async function findInvitePreview(identity: { tokenHash: string } | { id: string 
       inviteClaims: userId ? { where: { userId, grantedAt: { not: null }, revokedAt: null }, select: { grantedAt: true }, take: 1 } : false,
       project: { select: {
         id: true, name: true, description: true, publisherName: true,
-        releases: { where: { status: "PUBLISHED", deletedAt: null }, select: { accessPolicy: policyPreview } },
+        releases: { where: { status: "PUBLISHED", deletedAt: null, betaListing: null }, select: { accessPolicy: policyPreview } },
       } },
       release: { select: { id: true, projectId: true, versionName: true, status: true, accessPolicy: policyPreview,
         buildAsset: { select: { fileSizeBytes: true } } } },
@@ -244,19 +249,19 @@ export async function getAccessibleReleasesForUser(userId: string, projectId?: s
 
   const findPage = (cursor?: { publishedAt: Date; id: string }) => prisma.release.findMany({
     where: {
-      status: "PUBLISHED",
-      deletedAt: null,
+      ...testerReleaseScope(),
       projectId: { notIn: revokedProjects, ...(projectId && { equals: projectId }) },
-      project: { deletedAt: null },
       AND: [
-        { OR: candidates },
+        { OR: [{ betaListing: null, OR: candidates }, { enrollments: { some: { userId } } }] },
         ...(cursor ? [{ OR: [{ publishedAt: { lt: cursor.publishedAt } }, { publishedAt: cursor.publishedAt, id: { lt: cursor.id } }] }] : []),
       ],
     },
     include: {
       project: true,
       buildAsset: true,
+      betaListing: { select: betaSnapshotSelect },
       accessPolicy: { include: { walletEntries: true } },
+      enrollments: { where: { userId }, select: { source: true } },
       downloadEvents: {
         where: { userId }, orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true },
       },
@@ -265,7 +270,7 @@ export async function getAccessibleReleasesForUser(userId: string, projectId?: s
     take: 100,
   });
 
-  const accessibleReleases: (Awaited<ReturnType<typeof findPage>>[number] & { canSubmitFeedback: boolean })[] = [];
+  const accessibleReleases: (Awaited<ReturnType<typeof findPage>>[number] & { canSubmitFeedback: boolean; decision: ReturnType<typeof evaluateReleaseAccess> })[] = [];
   let cursor: { publishedAt: Date; id: string } | undefined;
   // Bound each fetch, not the result: never silently hide an older eligible build.
   for (;;) {
@@ -282,12 +287,14 @@ export async function getAccessibleReleasesForUser(userId: string, projectId?: s
         releaseId: release.id,
         projectId: release.projectId,
         releasePublishedAt: release.publishedAt,
+        personalRetest: release.enrollments?.some(entry => entry.source === "RETEST"),
+        openBeta: betaGate(release),
         testerAccessRevoked: user.testerAccesses.some(
           (access) => access.projectId === release.projectId && Boolean(access.revokedAt),
         ),
       });
 
-      if (decision.canViewMetadata) accessibleReleases.push({ ...release, canSubmitFeedback: decision.canSubmitFeedback });
+      if (decision.canViewMetadata) accessibleReleases.push({ ...withBetaProfile(release), canSubmitFeedback: decision.canSubmitFeedback, decision });
     }
     if (releases.length < 100) break;
     cursor = releases[releases.length - 1];
@@ -311,9 +318,9 @@ export async function getTesterIdentity(userId: string) {
   });
 }
 
-export async function getTesterRelease(releaseId: string, userId: string) {
+export async function getTesterRelease(releaseId: string, userId: string, db: Prisma.TransactionClient = prisma) {
   const [user, release] = await Promise.all([
-    prisma.user.findUnique({
+    db.user.findUnique({
       where: { id: userId },
       include: {
         wallets: true,
@@ -330,11 +337,14 @@ export async function getTesterRelease(releaseId: string, userId: string) {
         },
       },
     }),
-    prisma.release.findFirst({
-      where: { id: releaseId, status: "PUBLISHED", deletedAt: null, project: { deletedAt: null } },
+    db.release.findFirst({
+      where: { id: releaseId, ...testerReleaseScope() },
       include: {
         project: true,
         buildAsset: true,
+        betaListing: { select: betaSnapshotSelect },
+        _count: { select: { enrollments: true } },
+        enrollments: { where: { userId }, select: { source: true } },
         accessPolicy: {
           include: {
             walletEntries: true,
@@ -357,13 +367,15 @@ export async function getTesterRelease(releaseId: string, userId: string) {
     releaseId: release.id,
     projectId: release.projectId,
     releasePublishedAt: release.publishedAt,
+    personalRetest: release.enrollments?.some(entry => entry.source === "RETEST"),
+    openBeta: betaGate(release),
     testerAccessRevoked: user.testerAccesses.some(
       (access) => access.projectId === release.projectId && Boolean(access.revokedAt),
     ),
   });
 
   return {
-    release,
+    release: withBetaProfile(release),
     user,
     decision,
   };

@@ -35,8 +35,10 @@ export function summarizeClaims(claims: readonly Claim[]) {
 // Mirrors claim scope in evaluateReleaseAccess, not grant eligibility. Closed or
 // expired share links do not remove existing claims; inherited scope needs a grant.
 export function releaseAnalyticsClaimScope(release: {
-  id: string; projectId: string; publishedAt: Date;
+  id: string; projectId: string; publishedAt: Date; betaListing?: { id: string } | null;
 }): Prisma.InviteClaimWhereInput {
+  // Open listings never inherit project-wide or later private invitations.
+  if (release.betaListing) return { id: { in: [] } };
   return {
     inviteLink: { projectId: release.projectId },
     OR: [

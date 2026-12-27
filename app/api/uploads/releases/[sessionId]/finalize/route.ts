@@ -41,6 +41,7 @@ function result(releaseId: string, metadata: Omit<Metadata, "detectedMimeType" |
       targetSdk: metadata.targetSdk,
       fileSizeBytes: metadata.fileSizeBytes.toString(),
       sha256Checksum: metadata.sha256Checksum,
+      signerSha256: metadata.signerSha256 ?? null,
       signatureMarkerDetected: metadata.hasApkSignature,
     },
   });
@@ -62,6 +63,7 @@ async function completedResult(storageKey: string, userId: string) {
     targetSdk: asset.release.targetSdk,
     fileSizeBytes: asset.fileSizeBytes,
     sha256Checksum: asset.sha256Checksum,
+    signerSha256: "signerSha256" in asset && typeof asset.signerSha256 === "string" ? asset.signerSha256 : null,
     hasApkSignature: asset.hasApkSignature,
   });
 }
@@ -157,6 +159,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ ses
     const recoverFinal = await finalObjectExists(finalKey);
     await downloadObjectToFile(recoverFinal ? finalKey : upload.storageKey, filePath, expectedSize);
     const metadata = await inspectApkFile(filePath);
+    // Keep retries consistent while a pre-migration Prisma client is still serving uploads.
+    const signerFields = "signerSha256" in Prisma.BuildAssetScalarFieldEnum
+      ? { signerSha256: metadata.signerSha256 ?? null }
+      : {};
     if (metadata.fileSizeBytes !== expectedSize) {
       throw new AppError("The downloaded APK size does not match the reserved upload.", 400, "UPLOAD_SIZE_MISMATCH");
     }
@@ -213,6 +219,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ses
           contentType: metadata.detectedMimeType,
           fileSizeBytes: metadata.fileSizeBytes,
           sha256Checksum: metadata.sha256Checksum,
+          ...signerFields,
           hasApkSignature: metadata.hasApkSignature,
           validatedAt: new Date(),
         },
@@ -249,7 +256,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ses
       });
       return createdRelease;
     });
-    return result(release.id, metadata);
+    return result(release.id, { ...metadata, signerSha256: signerFields.signerSha256 ?? null });
   } catch (error) {
     if (lease) {
       // Retain quota and durable cleanup intents; recoverable failures can be retried.

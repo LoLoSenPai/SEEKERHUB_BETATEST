@@ -8,6 +8,9 @@ export default function PrivacyPage() {
     <h2>Accounts and invitations</h2>
     <p>SeekerHub uses session cookies, account identifiers and saved preferences to keep you signed in and restore your workspace. A guest has a browser-specific identity. Signing in can transfer your guest tests and reports to your account.</p>
     <p>We record invitations, places, page views, APK link requests and checklist progress to manage access and show publishers how a beta is going. A link request is not proof of installation. Publishers can see their tester list, including account emails where available.</p>
+    <h2>Open betas</h2>
+    <p>Anyone can see a public beta in Explore after review. An unlisted beta is accessible to anyone with its link. These pages show the submitted app name, declared publisher, description, images, version, package name, testing focus and access requirements, not the tester list or feedback.</p>
+    <p>Browsing does not enroll you. Joining saves the build in My betas. The publisher can see your participation. Reports sent through Report this beta go to moderators, not to the publisher or other testers. They may include your account identifier when you are signed in.</p>
     <h2>What you share</h2>
     <p>Reports, replies and retest results are shared with the publisher. You can turn off browser and operating system names before sending feedback. Optional screenshots are re-encoded without metadata. They are accessible for up to 30 days and queued for automatic removal after that.</p>
     <p>Only opt in to email on a report if you want reply and retest alerts. Turn them off in Feedback. Account verification, login and password recovery emails are separate.</p>

@@ -29,7 +29,7 @@ test("mobile landing keeps the primary actions visible", async ({ page }) => {
   await page.goto("/");
 
   await expect(page.getByRole("link", { name: "Start a beta", exact: true })).toBeInViewport();
-  await expect(page.getByRole("banner").getByRole("link", { name: "My apps" })).toBeInViewport();
+  await expect(page.getByRole("banner").getByRole("link", { name: "Explore" })).toBeInViewport();
   await expect(page.getByRole("button", { name: /theme/i })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 

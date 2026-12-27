@@ -6,11 +6,18 @@ import type { AndroidManifest } from "@devicefarmer/adbkit-apkreader";
 
 export const APK_INSPECTION_TIMEOUT_MS = 10_000;
 
+type ApkWorkerResult = {
+  manifest: AndroidManifest;
+  hasV1SignatureFiles: boolean;
+  signerSha256?: string | null;
+};
+
 export async function readApkManifest(filePath: string, timeoutMs = APK_INSPECTION_TIMEOUT_MS) {
   // The literal fs access is intentional: Next's output-file tracer must ship this CJS worker
   // and its static require dependencies. No eval, TS loader, or writable generated script.
   const workerPath = join(process.cwd(), "src/lib/apk-manifest-worker.cjs");
-  await access(workerPath);
+  // The unbundled CJS worker loads the original erasable TypeScript via Node 24.
+  await Promise.all([access(workerPath), access(join(process.cwd(), "src/lib/apk-signer.mjs"))]);
   // Keep this native import outside the bundler: the tracer follows the CJS requires as
   // dependencies instead of treating the worker as an opaque asset. Importing definitions
   // does not parse anything; the workerData marker below is required to start inspection.
@@ -21,14 +28,14 @@ export async function readApkManifest(filePath: string, timeoutMs = APK_INSPECTI
   } else {
     await loadWorkerModule();
   }
-  return new Promise<{ manifest: AndroidManifest; hasV1SignatureFiles: boolean }>((resolve, reject) => {
+  return new Promise<ApkWorkerResult>((resolve, reject) => {
     const worker = new Worker(workerPath, {
       workerData: { apkManifestWorker: true, filePath },
       resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 },
       execArgv: [],
     });
     let settled = false;
-    const finish = (error?: Error, result?: { manifest: AndroidManifest; hasV1SignatureFiles: boolean }) => {
+    const finish = (error?: Error, result?: ApkWorkerResult) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);

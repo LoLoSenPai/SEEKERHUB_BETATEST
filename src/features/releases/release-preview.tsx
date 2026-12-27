@@ -1,7 +1,20 @@
 import { Box, Check, Smartphone, Square } from "lucide-react";
 import { Card } from "@/src/components/ui/card";
 import { formatBytes } from "@/src/lib/utils";
-import type { Group, LinkSettings, Policy } from "./release-wizard";
+import { betaCategories, type Beta, type Group, type LinkSettings, type Policy } from "./release-wizard";
+
+export function betaRequirement(policy: Policy) {
+  if (policy.requireVerifiedSeeker) return "Linked Solana wallet with a verified Seeker Genesis Token";
+  return policy.requireLinkedWallet ? "Linked Solana wallet" : "Android · No wallet required";
+}
+
+export function BetaSummary({ beta }: { beta: Beta }) {
+  return <div className="space-y-2 rounded-2xl border border-brand/25 bg-brand/5 p-4 text-sm leading-6">
+    <h4 className="font-semibold text-brand">{beta.mode === "PUBLIC" ? "Public · Explore" : "Unlisted · Link only"}</h4>
+    <p>{beta.publisherName.trim() || "Publisher name"} · {betaCategories[beta.category]}</p>
+    <p className="whitespace-pre-wrap">{beta.testingFocus.trim() || "Your testing focus will appear here."}</p>
+  </div>;
+}
 
 export function requirements(policy: Policy, groups: Group[]) {
   const group = groups.find(g => g.id === policy.testerGroupId);
@@ -26,7 +39,7 @@ function NotesPreview({ notes }: { notes: string }) {
   </div>;
 }
 
-export function ReleasePreview({ projectName, file, notes, groups, policy, link, review }: {
+export function ReleasePreview({ projectName, file, notes, groups, policy, link, review, beta }: {
   projectName: string;
   file: File | null;
   notes: string;
@@ -34,6 +47,7 @@ export function ReleasePreview({ projectName, file, notes, groups, policy, link,
   policy: Policy | null;
   link: LinkSettings;
   review: boolean;
+  beta?: Beta;
 }) {
   return <aside aria-label="Tester preview" className="min-w-0 self-start lg:sticky lg:top-5 lg:col-start-2 lg:row-start-1 lg:row-span-2">
     <Card className="overflow-hidden rounded-3xl text-sm [overflow-wrap:anywhere]">
@@ -48,6 +62,7 @@ export function ReleasePreview({ projectName, file, notes, groups, policy, link,
         </div>
       </div>
       <div className="space-y-5 px-5 pb-5">
+        {beta ? <BetaSummary beta={beta} /> : null}
         <div>
           <h4 className="mb-2 font-semibold">What to test</h4>
           <NotesPreview notes={notes} />
@@ -56,7 +71,7 @@ export function ReleasePreview({ projectName, file, notes, groups, policy, link,
           <h4 className="font-semibold">Before download</h4>
           {policy ? <>
             <ul className="mt-2 space-y-2">
-              {requirements(policy, groups).map(item => <li key={item} className="flex items-start gap-2">
+              {(beta ? [betaRequirement(policy), "No invitation needed"] : requirements(policy, groups)).map(item => <li key={item} className="flex items-start gap-2">
                 <Check className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden="true" />{item}
               </li>)}
             </ul>
@@ -64,10 +79,10 @@ export function ReleasePreview({ projectName, file, notes, groups, policy, link,
           </> : <p className="mt-1 text-muted-foreground">Choose the audience in step 3.</p>}
         </div>
         {policy && !review ? <div className="rounded-2xl bg-muted/60 p-3 text-xs leading-5">
-          {policy.requireInviteAcceptance && link.scope === "existing" ? "Existing app-wide access · No new link" : policy.requireInviteAcceptance
-            ? <>{link.scope === "project" ? "New project link" : "New version link"} · {link.limit ? `${link.limit} places` : "Unlimited places"} · {link.expiry ? `Expires ${link.expiry.replace("T", " ")}` : "No expiry"}</>
+          {policy.requireInviteAcceptance && link.scope === "existing" ? "Existing app-wide access · No new link" : beta || policy.requireInviteAcceptance
+            ? <>{beta ? "This release only" : link.scope === "project" ? "New project link" : "New version link"} · {link.limit ? `${link.limit} ${Number(link.limit) === 1 ? "place" : "places"}` : "Unlimited places"} · {link.expiry ? `Expires ${link.expiry.replace("T", " ").replace(/Z$/, " UTC")}` : "No expiry"}</>
             : "No new invite link"}
-          <p>{policy.allowPreviousReleases ? "Earlier eligible builds included" : "No additional access to older builds"}</p>
+          {!beta && <p>{policy.allowPreviousReleases ? "Earlier eligible builds included" : "No additional access to older builds"}</p>}
         </div> : null}
       </div>
     </Card>
@@ -76,7 +91,8 @@ export function ReleasePreview({ projectName, file, notes, groups, policy, link,
 
 export function InviteExplanation() {
   return <p className="text-sm leading-6 text-muted-foreground">
-    App-wide access carries over if testers still meet the rules. Access to just one older version does not.
+    App-wide access only applies to eligible versions. Each release has its own rules.
+    Access to just one older version does not carry over.
     A new link limits only the places granted through that link.
   </p>;
 }

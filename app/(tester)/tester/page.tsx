@@ -1,54 +1,129 @@
 import Link from "next/link";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowRight, Compass } from "lucide-react";
 import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
-import { getAccessibleReleasesForUser, getTesterIdentity, getTesterRelease } from "@/src/features/projects/queries";
-import { FeedbackNotice } from "@/src/features/feedback/feedback-notice";
+import { buttonVariants } from "@/src/components/ui/button";
+import { openBetasEnabled } from "@/src/features/betas/policy";
+import { publicUpdates } from "@/src/features/betas/library-updates";
+import { buildLabel } from "@/src/features/feedback/feedback";
+import { AppIcon } from "@/src/features/project-media/app-media";
+import { getLibraryIcons } from "@/src/features/project-media/queries";
+import { getAccessibleReleasesForUser, getTesterIdentity } from "@/src/features/projects/queries";
+import { latestApps, lastRequested } from "@/src/features/tester/latest-apps";
+import { LibraryFeedback, prioritizeThreads, threadPriority } from "@/src/features/tester/library-feedback";
+import type { AccessDecision } from "@/src/lib/access";
 import { prisma } from "@/src/lib/db";
 import { requireTesterSession } from "@/src/lib/session";
 import { getTesterIdentityLabel } from "@/src/lib/tester-identity";
-import { latestApps, lastRequested } from "@/src/features/tester/latest-apps";
-import { AppIcon } from "@/src/features/project-media/app-media";
-import { getProjectMedia } from "@/src/features/project-media/queries";
+
+function accessAction({ reasons }: AccessDecision) {
+  if (reasons.some(reason => reason.blocking && reason.code.startsWith("SGT_"))) return "Verify Seeker to download";
+  if (reasons.some(reason => reason.code === "INVITE_FULL")) return "Invitation full";
+  if (reasons.some(reason => reason.code === "WALLET_REQUIRED")) return "Connect wallet";
+  return "Access action needed";
+}
+
+function EmptyLibrary() {
+  const explore = openBetasEnabled();
+  return (
+    <div className="rounded-[1.5rem] border border-border bg-card p-6">
+      <h2 className="text-xl font-bold">No betas yet</h2>
+      <p className="mt-2 max-w-lg text-sm leading-6 text-muted-foreground">
+        {explore ? "Join a beta in Explore or open a publisher’s invitation to start testing." :
+          "Open a publisher’s invitation or link the wallet you used for beta access."}
+      </p>
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        {explore && <Link href="/explore" className={buttonVariants()}><Compass aria-hidden="true" className="size-5" />Explore betas</Link>}
+        <Link href="/tester/account" className={buttonVariants({ variant: "secondary" })}>Go to account</Link>
+      </div>
+    </div>
+  );
+}
 
 export default async function TesterDashboardPage() {
   const session = await requireTesterSession();
-  const [releases, tester, builder] = await Promise.all([
-    getAccessibleReleasesForUser(session.user.id),
-    getTesterIdentity(session.user.id),
-    prisma.builderProfile.findUnique({ where: { userId: session.user.id }, select: { id: true } }),
+  const { user } = session;
+  const [accessible, tester] = await Promise.all([
+    getAccessibleReleasesForUser(user.id),
+    getTesterIdentity(user.id),
   ]);
-  const apps = latestApps(releases);
-  const entries = await Promise.all(apps.map(async release => {
-    // Recheck before issuing short-lived bearer URLs, even if the list was accessible earlier.
-    const current = await getTesterRelease(release.id, session.user.id);
-    if (!current?.decision.canViewMetadata) return null;
-    return { decision: current.decision, media: await getProjectMedia(release.projectId) };
-  }));
+  const releases = accessible.filter(release => release.decision.canViewMetadata);
+  const projects = new Map(releases.map(release => [release.id, release.projectId]));
+  const versions = Map.groupBy(releases, release => release.projectId);
+  const entries = latestApps(releases);
+  const [icons, updates, reports] = await Promise.all([
+    getLibraryIcons(entries),
+    publicUpdates(entries, user.id),
+    // Threads belong to the build originally tested, not necessarily the newest one.
+    releases.length ? prisma.feedbackReport.findMany({
+      where: { userId: user.id, releaseId: { in: [...projects.keys()] } },
+      select: { id: true, title: true, releaseId: true, status: true, repliedAt: true, replyReadAt: true },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    }) : [],
+  ]);
+  const threads = Map.groupBy(reports, report => projects.get(report.releaseId));
+  const library = entries.map(release => {
+    const messages = prioritizeThreads(threads.get(release.projectId) ?? []);
+    const priority = messages.length ? threadPriority(messages[0]) : 0;
+    return {
+      release, messages, priority, last: lastRequested(versions.get(release.projectId) ?? []),
+      media: icons.get(release.projectId) ?? [], upcoming: updates.get(release.projectId),
+    };
+  }).sort((a, b) => b.priority - a.priority);
 
-  return <DashboardFrame kind="tester" currentPath="/tester" title="My apps" subtitle="Your private betas, all in one place." canBuild={Boolean(builder)} isGuest={Boolean(session.user.isAnonymous)} identityLabel={getTesterIdentityLabel({ ...session.user, wallets: tester?.wallets })} identityWalletAddress={(tester?.wallets.find((wallet) => wallet.isPrimary) ?? tester?.wallets[0])?.address}>
-    {session.user.isAnonymous ? <div className="mb-6 rounded-2xl border border-brand/25 bg-brand/5 p-4 text-sm">Your apps are saved in this browser. <Link href="/tester/account" className="font-semibold underline">Add account recovery</Link> to keep your access.</div> : null}
-    <FeedbackNotice userId={session.user.id} releases={releases} />
-    {apps.length ? <div className="grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-      {apps.map((release, index) => {
-        const entry = entries[index];
-        if (!entry) return null;
-        const { decision } = entry;
-        const renewal = decision.reasons.some((reason) => reason.blocking && ["SGT_VERIFICATION_REQUIRED", "SGT_VERIFICATION_EXPIRED"].includes(reason.code));
-        const last = lastRequested(releases.filter(item => item.projectId === release.projectId));
-        const update = last && last.id !== release.id;
-        return <article key={release.projectId} className="flex min-w-0 flex-col rounded-[1.5rem] border border-border bg-card transition hover:border-brand/50 hover:shadow-md">
-          <Link href={`/tester/releases/${release.id}`} className="flex min-w-0 flex-1 flex-col gap-4 rounded-[1.5rem] p-5">
-          {update && <span className="w-fit rounded-full bg-brand-soft px-3 py-1 text-xs font-bold text-brand">Newer build available</span>}
-          <div className="flex items-start justify-between gap-3"><AppIcon media={entry.media} name={release.project.name} className="size-14" /><ArrowUpRight className="size-5 shrink-0 text-muted-foreground" /></div>
-          <div className="min-w-0"><h2 className="break-words text-lg font-semibold">{release.project.name}</h2><p className="mt-1 line-clamp-2 text-sm leading-6 text-muted-foreground">{release.project.description || "Private Android beta"}</p></div>
-          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-sm"><span className="break-all text-muted-foreground">Version {release.versionName}</span><span className="font-semibold text-brand">{decision.canDownload ? "Download or give feedback" : renewal ? "Verify Seeker to download" : decision.reasons.some(reason => reason.code === "INVITE_FULL") ? "Invitation full" : "Access action needed"}</span></div>
-          </Link>
-          {last && <div className="mx-5 flex flex-wrap items-center justify-between gap-2 border-t border-border py-3 text-xs">
-            <span className="break-all text-muted-foreground">Last APK requested: {last.versionName} (#{last.versionCode})</span>
-            {update && <Link className="inline-flex min-h-9 items-center font-bold underline" href={`/tester/releases/${last.id}`}>Open that build</Link>}
-          </div>}
-        </article>;
-      })}
-    </div> : <div className="rounded-[1.5rem] border border-border bg-card p-6"><h2 className="text-lg font-semibold">No apps yet</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">Open an invitation from a builder, or link the wallet used for your beta access.</p><Link href="/tester/account" className="mt-4 inline-block font-semibold underline">Go to account</Link></div>}
-  </DashboardFrame>;
+  return (
+    <DashboardFrame kind="tester" currentPath="/tester" title="My betas" subtitle=""
+      isGuest={Boolean(user.isAnonymous)}
+      identityLabel={getTesterIdentityLabel({ ...user, wallets: tester?.wallets })}
+      identityWalletAddress={(tester?.wallets.find(wallet => wallet.isPrimary) ?? tester?.wallets[0])?.address}>
+      {user.isAnonymous && (
+        <div className="mb-5 rounded-2xl border border-brand/25 bg-brand/5 p-4 text-sm">
+          Your betas are saved in this browser. <Link href="/tester/account" className="font-semibold underline">Add account recovery</Link> to keep your access.
+        </div>
+      )}
+      {library.length ? (
+        <div className="workspace-enter grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {library.map(({ release, last, media, messages, upcoming }) => {
+            const { decision, project } = release;
+            const update = last && last.id !== release.id;
+            const action = !decision.canDownload ? accessAction(decision) :
+              update ? "Open new build" : last ? "Resume testing" : "Open beta";
+            return (
+              <article key={release.projectId} className="flex min-w-0 flex-col rounded-[1.5rem] border border-border bg-card [overflow-wrap:anywhere] transition hover:border-brand/50 hover:shadow-md">
+                <Link href={"/tester/releases/" + release.id} className="group flex flex-1 flex-col gap-4 rounded-[1.5rem] p-5">
+                  <div className="flex items-center gap-4">
+                    <AppIcon media={media} name={project.name} className="size-14" />
+                    <div className="min-w-0">
+                      <h2 className="text-lg font-bold tracking-tight">{project.name}</h2>
+                      <p className="text-sm text-muted-foreground">Version {buildLabel(release)}</p>
+                    </div>
+                  </div>
+                  {update ? (
+                    <span className="w-fit rounded-full bg-brand-soft px-3 py-1 text-xs font-bold">Newer build available</span>
+                  ) : project.description && (
+                    <p className="line-clamp-2 text-sm leading-6 text-muted-foreground">{project.description}</p>
+                  )}
+                  <span className="mt-auto flex items-center justify-between gap-2 text-sm font-bold text-brand group-hover:underline">
+                    {action}<ArrowRight className="size-5 shrink-0" aria-hidden="true" />
+                  </span>
+                </Link>
+                {update && (
+                  <div className="mx-5 flex flex-wrap items-center justify-between gap-x-3 border-t border-border py-2 text-sm">
+                    <span className="text-muted-foreground">Last APK requested: {buildLabel(last)}</span>
+                    <Link href={"/tester/releases/" + last.id} className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">
+                      Open that build{last.canSubmitFeedback && " to give feedback"}
+                    </Link>
+                  </div>
+                )}
+                {upcoming && <Link href={"/beta/" + upcoming.id} prefetch={false}
+                  className="mx-5 flex min-h-12 items-center justify-between gap-2 border-t border-border py-3 text-sm font-bold text-brand hover:underline">
+                  View new public beta · {upcoming.version}<ArrowRight aria-hidden="true" className="size-4 shrink-0" />
+                </Link>}
+                <LibraryFeedback threads={messages} />
+              </article>
+            );
+          })}
+        </div>
+      ) : <EmptyLibrary />}
+    </DashboardFrame>
+  );
 }

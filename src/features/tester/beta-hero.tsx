@@ -20,12 +20,12 @@ export function BetaHero({ project, media, version, size, backHref }: BetaHeroPr
         {hasBanner && <AppBanner media={media} className="aspect-[5/3] max-h-80 rounded-none sm:rounded-3xl" />}
         <Link
           href={backHref}
-          aria-label={backHref === "/tester" ? "My apps" : "Back to SeekerHub"}
+          aria-label={backHref === "/tester" ? "Back to My betas" : "Back to SeekerHub"}
           className={`grid size-11 shrink-0 place-items-center rounded-full bg-background text-foreground shadow-sm hover:text-brand ${hasBanner ? "absolute top-4 left-4" : "border border-border"}`}
         >
           <ArrowLeft className="size-5" aria-hidden="true" />
         </Link>
-        {!hasBanner && <span className="text-sm font-semibold text-muted-foreground">Private Android beta</span>}
+        {!hasBanner && <span className="text-sm font-semibold text-muted-foreground">{backHref === "/tester" ? "Android beta" : "Private Android beta"}</span>}
       </div>
       <div className="px-1">
         <AppIcon

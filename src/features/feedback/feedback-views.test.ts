@@ -1,10 +1,12 @@
-import { createElement, type ReactNode } from "react";
+import { createElement, useState, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import TesterFeedbackPage from "@/app/(tester)/tester/feedback/page";
 import BuilderFeedbackPage from "@/app/(builder)/builder/feedback/page";
 import { FeedbackForm } from "./feedback-form";
 import { FeedbackNotice } from "./feedback-notice";
+import { ReportCard } from "./report-card";
+import { useDraftRevision } from "./report-actions";
 
 const mocks = vi.hoisted(() => ({ findMany: vi.fn(), count: vi.fn(), releases: vi.fn(), builds: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -21,8 +23,9 @@ vi.mock("@/src/features/projects/queries", () => ({
 }));
 vi.mock("@/src/lib/db", () => ({
   prisma: {
-    feedbackReport: { findMany: mocks.findMany, count: mocks.count },
+    feedbackReport: { findMany: mocks.findMany, count: mocks.count, fields: { repliedAt: "repliedAt" } },
     release: { findMany: mocks.builds },
+    betaListing: { findMany: async () => [] },
     builderProfile: { findUnique: async () => null },
   },
 }));
@@ -43,11 +46,33 @@ const report = {
   retests: [{ id: "result", releaseId: "old", fixed: false, createdAt: new Date() }],
 };
 
+const messages = [
+  { id: "first", author: "BUILDER", body: "Which screen?", createdAt: new Date("2026-01-02T09:00:00Z") },
+  { id: "second", author: "TESTER", body: "Editor\n<Save>", createdAt: new Date("2026-01-02T09:01:00Z") },
+];
+
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.releases.mockResolvedValue(releases.map(build => ({ ...build, canSubmitFeedback: true })));
   mocks.builds.mockResolvedValue(releases.map(build => ({ ...build, status: "PUBLISHED", _count: { feedbackReports: 1 } })));
   mocks.findMany.mockResolvedValue([report]);
+});
+
+it("pins a draft across refreshes until review, then protects the retained text again", () => {
+  const states: [string, boolean][] = [];
+  function Draft() {
+    // Render-phase updates exercise the same hook state without a browser or mocked React.
+    const [step, advance] = useState(0);
+    const lock = useDraftRevision(["a", "b", "b", "b", "c", "d"][step]);
+    states.push([lock.revision, lock.stale]);
+    if (step === 0 || step === 1) lock.begin();
+    if (step === 2) lock.review();
+    if (step === 4) lock.reset();
+    if (step < 5) advance(step + 1);
+    return null;
+  }
+  renderToStaticMarkup(createElement(Draft));
+  expect(states).toEqual([["a", false], ["a", true], ["a", true], ["b", false], ["b", true], ["d", false]]);
 });
 
 it("offers four quick paths and optional sentiment without issue fields initially", () => {
@@ -64,9 +89,10 @@ it("offers four quick paths and optional sentiment without issue fields initiall
 it("limits unread notifications to the tester's accessible releases, including past builds", async () => {
   mocks.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
   const props = { userId: "guest", releases };
-  expect(renderToStaticMarkup(await FeedbackNotice(props))).toContain("1 unread builder reply");
+  expect(renderToStaticMarkup(await FeedbackNotice(props))).toContain("1 unread builder update");
   expect(mocks.count).toHaveBeenCalledWith({
-    where: { userId: "guest", releaseId: { in: releases.map(r => r.id) }, repliedAt: { not: null }, replyReadAt: null },
+    where: { userId: "guest", releaseId: { in: releases.map(r => r.id) }, repliedAt: { not: null },
+      OR: [{ replyReadAt: null }, { replyReadAt: { lt: "repliedAt" } }] },
   });
   expect(renderToStaticMarkup(await FeedbackNotice(props))).toBe("");
 });
@@ -78,7 +104,7 @@ it("surfaces unread replies first, preserves read replies and links the original
   ]);
   const html = renderToStaticMarkup(await TesterFeedbackPage());
   expect(mocks.findMany.mock.calls[0][0].where).toEqual({ userId: "guest", releaseId: { in: releases.map(r => r.id) } });
-  expect(html).toContain("1 unread builder reply");
+  expect(html).toContain("1 unread builder update");
   expect(html).toContain("New builder reply");
   expect(html.match(/Mark as read/g)).toHaveLength(1);
   expect(html.match(/Try saving again/g)).toHaveLength(2);
@@ -133,7 +159,8 @@ it("renders the owner's existing reply, status and version under the selected ap
   });
   const html = renderToStaticMarkup(page);
   expect(html).toContain("Reply or update status");
-  expect(html).toContain("Try saving again");
+  expect(html.match(/Try saving again/g)).toHaveLength(1);
+  expect(html).toMatch(/<textarea[^>]*name="builderReply"[^>]*><\/textarea>/);
   expect(html).toContain("Feeling: Negative");
   expect(html).toContain('value="target" selected');
   expect(html).toContain("2.0 (#42)");
@@ -141,4 +168,73 @@ it("renders the owner's existing reply, status and version under the selected ap
   expectEvidence(html);
   expect(html).toContain('value="READY_TO_RETEST" selected');
   expect(html).toContain("Save update");
+});
+
+it("shows the ordered thread once alongside the original report, evidence and retests on both sides", async () => {
+  mocks.findMany.mockResolvedValue([{ ...report, messages, repliedAt: messages[0].createdAt }]);
+  const tester = renderToStaticMarkup(await TesterFeedbackPage());
+  const publisher = renderToStaticMarkup(await BuilderFeedbackPage({ searchParams: Promise.resolve({}) }));
+  for (const html of [tester, publisher]) {
+    expectEvidence(html);
+    expect(html).toContain("Conversation");
+    expect(html).toContain("My notes disappeared");
+    expect(html).not.toContain("Try saving again");
+    expect(html.match(/Which screen\?/g)).toHaveLength(1);
+    expect(html.match(/Editor\n&lt;Save&gt;/g)).toHaveLength(1);
+    expect(html.indexOf("My notes disappeared")).toBeLessThan(html.indexOf("Which screen?"));
+    expect(html.indexOf("Which screen?")).toBeLessThan(html.indexOf("Editor\n&lt;Save&gt;"));
+    expect(html).toContain(">Publisher</strong>");
+    expect(html).toContain(">Tester</strong>");
+    expect(html).toContain(messages[1].createdAt.toISOString());
+  }
+  expect(tester).toContain("New builder reply");
+  expect(publisher).toContain("Reply to tester");
+  expect(publisher).toContain("Send reply");
+  expect(publisher.indexOf("Send reply")).toBeLessThan(publisher.indexOf("<details"));
+  expect(publisher).not.toContain("Mark as read");
+});
+
+it.each([true, false, undefined])("only offers a tester reply with explicit permission: %s", canReply => {
+  const html = renderToStaticMarkup(createElement(ReportCard, {
+    report: { ...report, type: "BUG", severity: "HIGH", sentiment: "NEGATIVE", status: "READY_TO_RETEST", messages: [] },
+    href: "/tester/releases/old", releaseName: "Notes", canReply,
+  }));
+  expect(html.match(/Try saving again/g)).toHaveLength(1);
+  if (canReply) {
+    expect(html).toContain('for="feedback-reply">Reply to publisher');
+    expect(html).toMatch(/<textarea[^>]*name="body"[^>]*maxLength="2000"[^>]*required[^>]*><\/textarea>/i);
+    expect(html).toContain("Send reply");
+  } else {
+    expect(html).not.toContain("Reply to publisher");
+    expect(html).not.toContain("Send reply");
+  }
+});
+
+it.each([null, new Date()])("only flags an unread tester response for the publisher (read at %s)", async builderReadAt => {
+  mocks.findMany.mockResolvedValue([{ ...report, messages, testerRepliedAt: messages[1].createdAt, builderReadAt }]);
+  const html = renderToStaticMarkup(await BuilderFeedbackPage({ searchParams: Promise.resolve({}) }));
+  expect(html.includes("New tester reply")).toBe(!builderReadAt);
+  expect(html.includes("Mark as read")).toBe(!builderReadAt);
+  expect(html).toContain("Editor");
+});
+
+it("labels a textless retest instead of flagging a previously read message", async () => {
+  mocks.findMany.mockResolvedValue([{ ...report, messages, repliedAt: new Date("2026-03-01"),
+    replyReadAt: new Date("2026-02-01") }]);
+  const html = renderToStaticMarkup(await TesterFeedbackPage());
+  expect(html).toContain("New retest request");
+  expect(html).not.toContain("New builder reply");
+  expect(html).toContain("Mark as read");
+  expect(html).toContain("Which screen?");
+});
+
+it.each([null, new Date()])("acknowledges a retest without inventing a tester message (read at %s)", async builderReadAt => {
+  mocks.findMany.mockResolvedValue([{ ...report, status: "IN_PROGRESS", builderReply: null, messages: [],
+    testerRepliedAt: report.retests[0].createdAt, builderReadAt }]);
+  const html = renderToStaticMarkup(await BuilderFeedbackPage({ searchParams: Promise.resolve({}) }));
+  expect(html.includes("New retest result")).toBe(!builderReadAt);
+  expect(html.includes("Mark as read")).toBe(!builderReadAt);
+  expect(html).not.toContain("New tester reply");
+  expect(html).not.toContain("Conversation");
+  expect(html).toContain("Still happening");
 });

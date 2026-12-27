@@ -77,6 +77,7 @@ export async function inspectApkFile(filePath: string) {
     detectedMimeType: detectedType?.mime ?? "application/vnd.android.package-archive",
     fileSizeBytes: BigInt(statSync(filePath).size),
     sha256Checksum: hashResult.sha256Checksum,
+    signerSha256: zip.signerSha256 ?? null,
     packageName,
     versionName,
     versionCode,

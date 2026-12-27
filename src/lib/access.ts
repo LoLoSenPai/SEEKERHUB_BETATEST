@@ -1,6 +1,8 @@
 import type { AccessPolicy, DeviceProfile, TesterMembership, Wallet } from "@prisma/client";
 
 export type AccessReasonCode =
+  | "BETA_JOIN_REQUIRED"
+  | "BETA_UNAVAILABLE"
   | "TESTER_REVOKED"
   | "INVITE_REQUIRED"
   | "INVITE_PENDING_ELIGIBILITY"
@@ -44,6 +46,8 @@ type EvaluateReleaseAccessInput = {
   projectId: string;
   releasePublishedAt?: Date;
   testerAccessRevoked?: boolean;
+  personalRetest?: boolean;
+  openBeta?: "unavailable" | "join" | "joined";
   now?: Date;
 };
 
@@ -61,6 +65,18 @@ export function evaluateReleaseAccess(input: EvaluateReleaseAccessInput): Access
       canDownload: false,
       canSubmitFeedback: false,
       reasons: [{ code: "TESTER_REVOKED", message: "Your tester access to this project was revoked.", blocking: true }],
+    };
+  }
+
+  // An app-wide grant or an old retest must never replace a beta enrollment.
+  if (input.openBeta && input.openBeta !== "joined") {
+    const join = input.openBeta === "join";
+    return {
+      canViewMetadata: false, canDownload: false, canSubmitFeedback: false,
+      reasons: [{
+        code: join ? "BETA_JOIN_REQUIRED" : "BETA_UNAVAILABLE",
+        message: join ? "Join this beta before opening the build." : "This beta is unavailable.", blocking: true,
+      }],
     };
   }
 
@@ -87,8 +103,9 @@ export function evaluateReleaseAccess(input: EvaluateReleaseAccessInput): Access
       );
     },
   );
-  const hasClaim = matchingClaims.length > 0;
-  const hasGrantedClaim = matchingClaims.some((claim) => Boolean(claim.grantedAt));
+  // An accepted retest replaces the invitation for this exact release only.
+  const hasClaim = input.personalRetest || matchingClaims.length > 0;
+  const hasGrantedClaim = input.personalRetest || matchingClaims.some((claim) => Boolean(claim.grantedAt));
 
   if (policy.requireInviteAcceptance && !hasClaim) {
     reasons.push({ code: "INVITE_REQUIRED", message: "Accept an invitation to access this release.", blocking: true });

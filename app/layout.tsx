@@ -24,7 +24,7 @@ const plexMono = IBM_Plex_Mono({
 export const metadata: Metadata = {
   title: BRAND_NAME,
   applicationName: BRAND_NAME,
-  description: "Private Android beta distribution for Solana Seeker and Android builders.",
+  description: "Share Android APKs, test new builds and verify fixes with the Solana Mobile community before launch.",
   icons: BRAND_ICONS,
 };
 

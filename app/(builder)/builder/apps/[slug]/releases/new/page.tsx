@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
 import { BuilderJourney } from "@/src/components/layout/builder-journey";
 import { ReleaseUploadForm } from "@/src/features/releases/release-upload-form";
+import { openBetasEnabled } from "@/src/features/betas/policy";
 import { appWideCounts, previousRelease } from "@/src/features/releases/publication-context";
 import { prisma } from "@/src/lib/db";
 import { activeUploadFilter, uploadCapacity } from "@/src/lib/upload-capacity";
@@ -15,7 +16,7 @@ export default async function NewReleasePage({ params }: { params: Promise<{ slu
     prisma.appProject.findFirst({
       where: { slug, ownerId: userId, deletedAt: null },
       select: {
-        id: true, slug: true, name: true, androidPackageName: true,
+        id: true, slug: true, name: true, androidPackageName: true, publisherName: true, betaSuspendedAt: true,
         testerGroups: { select: { id: true, name: true }, orderBy: { name: "asc" } },
         _count: { select: { releases: { where: { deletedAt: null } }, inviteLinks: true } },
       },
@@ -49,6 +50,8 @@ export default async function NewReleasePage({ params }: { params: Promise<{ slu
         projectId={project.id}
         projectSlug={project.slug}
         projectName={project.name}
+        openBetasEnabled={openBetasEnabled() && !project.betaSuspendedAt}
+        publisherName={project.publisherName}
         packageName={project.androidPackageName}
         groups={project.testerGroups}
         previous={last}

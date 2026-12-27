@@ -28,7 +28,8 @@ describe("brand surfaces", () => {
     expect(markup).toContain("Example beta");
     for (const label of ["Open bugs", "To retest", "Confirmed"]) expect(markup).toContain(label);
     const header = markup.match(/<header[^>]*>.*?<\/header>/s)?.[0];
-    expect(header).toMatch(/href="\/tester"[^>]*>My apps<\/a>/);
+    expect(header).toMatch(process.env.PUBLIC_BETAS_ENABLED === "true"
+      ? /href="\/explore"[^>]*>Explore<\/a>/ : /href="\/tester"[^>]*>My betas<\/a>/);
     expect(header?.match(/href="\/sign-in/g)).toHaveLength(1);
     expect(markup).toContain('href="/sign-in?returnTo=%2Fbuilder"');
     expect(markup.match(/<h1\b/g)).toHaveLength(1);

@@ -7,7 +7,7 @@ export function ReplyNotice({ count, href }: { count: number; href: string }) {
   return (
     <Link href={href} className="mb-5 flex items-center gap-3 rounded-2xl border border-brand/25 bg-brand-soft p-4 text-sm font-semibold text-brand underline underline-offset-4">
       <Bell className="size-5 shrink-0" aria-hidden="true" />
-      {count === 1 ? "1 unread builder reply" : count + " unread builder replies"}
+      {count === 1 ? "1 unread builder update" : count + " unread builder updates"}
     </Link>
   );
 }
@@ -16,7 +16,8 @@ export function ReplyNotice({ count, href }: { count: number; href: string }) {
 export async function FeedbackNotice({ userId, releases }: { userId: string; releases: readonly { id: string }[] }) {
   if (!releases.length) return null;
   const count = await prisma.feedbackReport.count({
-    where: { userId, releaseId: { in: releases.map(({ id }) => id) }, repliedAt: { not: null }, replyReadAt: null },
+    where: { userId, releaseId: { in: releases.map(({ id }) => id) }, repliedAt: { not: null },
+      OR: [{ replyReadAt: null }, { replyReadAt: { lt: prisma.feedbackReport.fields.repliedAt } }] },
   });
   return <ReplyNotice count={count} href="/tester/feedback" />;
 }

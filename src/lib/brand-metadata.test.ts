@@ -13,7 +13,7 @@ describe("root brand metadata", () => {
   it("keeps the application identity and description", () => {
     expect(metadata.title).toBe(BRAND_NAME);
     expect(metadata.applicationName).toBe(BRAND_NAME);
-    expect(metadata.description).toBe("Private Android beta distribution for Solana Seeker and Android builders.");
+    expect(metadata.description).toBe("Share Android APKs, test new builds and verify fixes with the Solana Mobile community before launch.");
   });
 
   it("declares the packaged PNG and Apple icons with explicit sizes", () => {

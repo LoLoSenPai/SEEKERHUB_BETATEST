@@ -25,6 +25,7 @@ describe("bounded APK manifest inspection", () => {
     const bytes = apkFixture();
     await expect(inspectApkFile(await file(bytes))).resolves.toMatchObject({
       packageName: "com.example.beta", versionName: "1.2.3", versionCode: 42,
+      signerSha256: null, hasApkSignature: true,
       fileSizeBytes: BigInt(bytes.length), sha256Checksum: createHash("sha256").update(bytes).digest("hex"),
     });
   });
@@ -80,7 +81,9 @@ describe("bounded APK manifest inspection", () => {
       },
     });
     expect([...trace.warnings]).toEqual([]);
-    expect([...trace.fileList].map((path: string) => path.replaceAll("\\", "/"))).toContain("src/lib/apk-manifest-worker.cjs");
+    expect([...trace.fileList].map((path: string) => path.replaceAll("\\", "/"))).toEqual(expect.arrayContaining([
+      "src/lib/apk-manifest-worker.cjs", "src/lib/apk-signer.mjs",
+    ]));
     const artifact = await mkdtemp(join(tmpdir(), "apk-trace-test-"));
     directories.push(artifact);
     for (const path of trace.fileList as Set<string>) {
@@ -94,6 +97,7 @@ describe("bounded APK manifest inspection", () => {
       worker.once("error", reject);
     });
     expect(result.result?.manifest.package).toBe("com.example.beta");
+    expect(result.result).toHaveProperty("signerSha256", null);
   });
   it("keeps worker dependencies traceable after Next SWC CommonJS compilation", async () => {
     const require = createRequire(import.meta.url);
@@ -118,6 +122,7 @@ describe("bounded APK manifest inspection", () => {
     expect([...trace.warnings]).toEqual([]);
     expect([...trace.fileList].map((path: string) => path.replaceAll("\\", "/"))).toEqual(expect.arrayContaining([
       "src/lib/apk-manifest-worker.cjs",
+      "src/lib/apk-signer.mjs",
       "node_modules/@devicefarmer/adbkit-apkreader/lib/apkreader/parser/manifest.js",
       "node_modules/@devicefarmer/adbkit-apkreader/lib/apkreader/parser/binaryxml.js",
     ]));

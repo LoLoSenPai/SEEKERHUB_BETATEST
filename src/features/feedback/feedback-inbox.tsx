@@ -8,13 +8,14 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
 import { buildLabel, sentimentLabels, severityLabels, statusLabels, typeLabels, type ReportEvidence, type TargetBuild } from "./feedback";
-import { BuilderReplyForm } from "./report-actions";
+import { Conversation, type ReportConversation } from "./conversation";
+import { BuilderReplyForm, MarkReplyRead } from "./report-actions";
 import styles from "./feedback-inbox.module.css";
 
 type Report = Pick<FeedbackReport,
   "id" | "type" | "title" | "description" | "severity" | "sentiment" | "status" | "createdAt" |
-  "updatedAt" | "builderReply" | "targetVersion" | "targetReleaseId" | "repliedAt"
-> & ReportEvidence & {
+  "updatedAt" | "targetVersion" | "targetReleaseId"
+> & ReportEvidence & ReportConversation & {
   retests: Omit<FeedbackRetest, "reportId">[];
   release: TargetBuild & { project: { slug: string; name: string } };
 };
@@ -46,8 +47,18 @@ function Status({ status }: { status: Report["status"] }) {
   </span>;
 }
 
+function unreadTesterReply(report: Report) {
+  return report.builderReadAt ? null : report.testerRepliedAt;
+}
+
+function unreadRetest(report: Report) {
+  const time = unreadTesterReply(report);
+  return time && report.retests[0]?.createdAt.getTime() === time.getTime();
+}
+
 function Detail({ report, showApp, builds }: { report: Report; showApp: boolean; builds: TargetBuild[] }) {
-  const { release, type, status, severity, sentiment, targetVersion, builderReply } = report;
+  const { release, type, status, severity, sentiment, targetVersion } = report;
+  const unreadAt = unreadTesterReply(report);
   const label = (id: string) => {
     const build = builds.find(item => item.id === id);
     return build && buildLabel(build);
@@ -72,16 +83,13 @@ function Detail({ report, showApp, builds }: { report: Report; showApp: boolean;
     </div>
     <p className={styles.description}>{report.description}</p>
     <FeedbackEvidence report={report} />
-    {(builderReply || target) && <section className={styles.reply}>
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        {builderReply && <h3 className="font-bold">Builder reply</h3>}
-        {report.repliedAt && <time dateTime={report.repliedAt.toISOString()}>{date.format(report.repliedAt)}</time>}
-        {target && <span>{report.targetReleaseId ? "Target: " : "Previous version note: "}{target}</span>}
-      </div>
-      {builderReply && <p className="mt-1 whitespace-pre-wrap">{builderReply}</p>}
-    </section>}
+    {target && <p className="mt-3 text-sm font-semibold">{report.targetReleaseId ? "Target: " : "Previous version note: "}{target}</p>}
     <RetestHistory results={report.retests} label={label} />
-    <BuilderReplyForm id={report.id} status={status} targetReleaseId={report.targetReleaseId} builderReply={builderReply}
+    {unreadAt && unreadRetest(report) && <MarkReplyRead id={report.id} testerRepliedAt={unreadAt.toISOString()} />}
+    <Conversation report={report}>
+      {unreadAt && !unreadRetest(report) && <MarkReplyRead id={report.id} testerRepliedAt={unreadAt.toISOString()} />}
+    </Conversation>
+    <BuilderReplyForm id={report.id} status={status} targetReleaseId={report.targetReleaseId}
       updatedAt={report.updatedAt.toISOString()} builds={builds} />
   </article>;
 }
@@ -99,7 +107,8 @@ export function FeedbackInbox({ reports, targets, showApp, latestHref, olderHref
   const filtered = query ? reports.filter(report => [
     report.title, report.description, report.release.versionName, report.release.project.name,
     typeLabels[report.type], statusLabels[report.status], report.builderReply,
-  ].some(text => text?.toLowerCase().includes(query))) : reports;
+  ].some(text => text?.toLowerCase().includes(query)) ||
+    report.messages?.some(message => message.body.toLowerCase().includes(query))) : reports;
   const active = filtered.find(report => report.id === selected) ?? filtered[0];
 
   return <div className={styles.inbox}>
@@ -141,6 +150,9 @@ export function FeedbackInbox({ reports, targets, showApp, latestHref, olderHref
                   <span className={styles.summary}>
                     <span>{showApp && project.name + " · "}{/^\d/.test(versionName) && "v"}{buildLabel(report.release)}</span>
                     <Status status={report.status} />
+                    {unreadTesterReply(report) && <span className={styles.unread}>
+                      {unreadRetest(report) ? "New retest result" : "New tester reply"}
+                    </span>}
                   </span>
                 </span>
               </button>

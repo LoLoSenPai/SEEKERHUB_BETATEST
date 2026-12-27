@@ -20,7 +20,7 @@ it("unions guest checks by release and task before removing the source checks", 
   const tx = {
     $queryRaw: vi.fn(),
     user: { findUnique: vi.fn().mockResolvedValueOnce({ isAnonymous: true, accounts: [] }).mockResolvedValueOnce({ id: "target" }) },
-    inviteClaim: empty, testerMembership: empty, testerAccess: empty, wallet: empty, testCheck,
+    inviteClaim: empty, testerMembership: empty, testerAccess: empty, betaEnrollment: empty, wallet: empty, testCheck,
     feedbackReport: events, downloadEvent: events, releaseViewEvent: events, deviceProfile: events,
     walletChallenge: { deleteMany: vi.fn() }, auditLog: { create: vi.fn() },
   };

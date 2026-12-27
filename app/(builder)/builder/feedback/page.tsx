@@ -10,7 +10,7 @@ import styles from "@/src/features/feedback/feedback-inbox.module.css";
 import { prisma } from "@/src/lib/db";
 import { requireBuilderSession } from "@/src/lib/session";
 
-type Query = Partial<Record<"app" | "cursor" | "release", string | string[]>>;
+type Query = Partial<Record<"app" | "cursor" | "before" | "release", string | string[]>>;
 
 function first(value: string | string[] | undefined) {
   return (Array.isArray(value) ? value[0] : value) || undefined;
@@ -21,13 +21,16 @@ export default async function BuilderFeedbackPage({ searchParams }: { searchPara
   const query = await searchParams;
   const app = first(query.app);
   const cursor = first(query.cursor);
+  const before = Date.parse(first(query.before) ?? "");
   const release = first(query.release);
   const project = { ownerId: session.user.id, deletedAt: null, ...(app ? { slug: app } : {}) };
   const scope = { deletedAt: null, project, ...(release ? { id: release } : {}) };
   const [builds, reports] = await Promise.all([getInboxBuilds(project), prisma.feedbackReport.findMany({
     where: {
       release: scope,
-      ...(cursor ? { id: { lt: cursor } } : {}),
+      ...(cursor && Number.isFinite(before) ? { OR: [
+        { updatedAt: { lt: new Date(before) } }, { updatedAt: new Date(before), id: { lt: cursor } },
+      ] } : cursor ? { id: { lt: cursor } } : {}),
     },
     select: {
       id: true, type: true, title: true, description: true, severity: true, sentiment: true,
@@ -35,7 +38,7 @@ export default async function BuilderFeedbackPage({ searchParams }: { searchPara
       ...reportFollowUpSelect,
       release: { select: { id: true, versionName: true, versionCode: true, project: { select: { name: true, slug: true } } } },
     },
-    orderBy: { id: "desc" },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
     take: 51,
   })]);
   const targets = builds.filter(build => build.status === "PUBLISHED").map(({ id, versionName, versionCode, project }) =>
@@ -46,7 +49,10 @@ export default async function BuilderFeedbackPage({ searchParams }: { searchPara
   const allVersions = app ? `/builder/feedback?${params}` : "/builder/feedback";
   if (release) params.set("release", release);
   const latest = release ? `/builder/feedback?${params}` : allVersions;
-  if (reports.length > 50) params.set("cursor", visible[visible.length - 1].id);
+  if (reports.length > 50) {
+    params.set("cursor", visible[visible.length - 1].id);
+    params.set("before", visible[visible.length - 1].updatedAt.toISOString());
+  }
 
   return (
     <DashboardFrame kind="builder" currentPath="/builder/feedback" title="Tester feedback"

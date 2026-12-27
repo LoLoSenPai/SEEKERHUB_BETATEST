@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { Grid2X2, MessageSquare, Plus, Trash2, UserRound } from "lucide-react";
+import { Compass, Grid2X2, MessageSquare, Plus, Trash2, UserRound } from "lucide-react";
 import { BrandIcon } from "@/src/components/brand/brand-icon";
 import { AccountMenu } from "@/src/components/layout/account-menu";
 import { WorkspaceSwitcher } from "@/src/components/layout/workspace-switcher";
+import { openBetasEnabled } from "@/src/features/betas/policy";
 import { cn } from "@/src/lib/utils";
 
 const builderItems = [
@@ -10,8 +11,9 @@ const builderItems = [
   { href: "/builder/feedback", label: "Feedback", icon: MessageSquare },
   { href: "/builder/trash", label: "Trash", icon: Trash2 },
 ];
+const exploreItem = { href: "/explore", label: "Explore", icon: Compass };
 const testerItems = [
-  { href: "/tester", label: "My apps", icon: Grid2X2 },
+  { href: "/tester", label: "My betas", icon: Grid2X2 },
   { href: "/tester/feedback", label: "Feedback", icon: MessageSquare },
   { href: "/tester/account", label: "Account", icon: UserRound },
 ];
@@ -20,14 +22,15 @@ export function DashboardFrame({ kind, currentPath, title, subtitle, isGuest = f
   identityLabel = "Signed in", identityWalletAddress, projectLinks = [], compactHeader = false, customHeader, children,
 }: {
   kind: "builder" | "tester"; currentPath: string; title: string; subtitle: string;
-  canBuild?: boolean; isGuest?: boolean; identityLabel?: string; identityWalletAddress?: string;
+  isGuest?: boolean; identityLabel?: string; identityWalletAddress?: string;
   customHeader?: React.ReactNode;
   projectLinks?: Array<{ slug: string; name: string }>; compactHeader?: boolean; children: React.ReactNode;
 }) {
-  const items = kind === "builder" ? builderItems : testerItems;
-  const immersiveRelease = kind === "tester" && compactHeader;
+  const items = kind === "builder" ? builderItems : openBetasEnabled() ? [exploreItem, ...testerItems] : testerItems;
+  const compactTester = kind === "tester" && compactHeader;
   const active = (href: string) => currentPath === href ||
     (href === "/builder" && currentPath.startsWith("/builder/apps/")) ||
+    (href === "/explore" && currentPath.startsWith("/beta/")) ||
     (href === "/tester" && currentPath.startsWith("/tester/releases/")) ||
     (href === "/tester/account" && currentPath === "/tester/upgrade");
   const account = <AccountMenu kind={kind} isGuest={isGuest} identityLabel={identityLabel} walletAddress={identityWalletAddress} />;
@@ -50,9 +53,9 @@ export function DashboardFrame({ kind, currentPath, title, subtitle, isGuest = f
       <div className="lg:pl-[var(--rail)]">
         <header className="min-w-0 space-y-2 border-b border-border bg-panel px-4 py-1.5 lg:hidden">
           <div className="flex items-center justify-between gap-4"><Link href="/dashboard" className="brand-lockup"><BrandIcon size={64} />SeekerHub</Link>{account}</div>
-          {!immersiveRelease && <WorkspaceSwitcher current={kind === "builder" ? "publishing" : "testing"} />}
+          {!compactTester && <WorkspaceSwitcher current={kind === "builder" ? "publishing" : "testing"} />}
         </header>
-        <div className={cn("mx-auto w-full min-w-0 max-w-[1500px] px-4 pb-28 sm:px-7 lg:px-8 lg:pb-12 lg:pt-8", immersiveRelease ? "sm:pt-5" : "pt-6")}>
+        <div className={cn("mx-auto w-full min-w-0 max-w-[1500px] px-4 pb-28 sm:px-7 lg:px-8 lg:pb-12 lg:pt-8", compactTester ? "sm:pt-5" : "pt-6")}>
           <main id="workspace-content" tabIndex={-1} className="min-w-0 outline-none">
           {customHeader ?? (!compactHeader && <div className="mb-6 min-w-0">
             <h1 className="flex items-center gap-3 text-3xl font-extrabold tracking-tight sm:text-4xl xl:text-[2.75rem]">
@@ -64,7 +67,10 @@ export function DashboardFrame({ kind, currentPath, title, subtitle, isGuest = f
           </main>
         </div>
       </div>
-      <nav aria-label="Mobile workspace" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 gap-2 border-t border-border bg-surface px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden">
+      <nav aria-label="Mobile workspace" className={cn(
+        "fixed inset-x-0 bottom-0 z-40 grid border-t border-border bg-surface pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden",
+        items.length === 4 ? "grid-cols-4 px-1 text-center [overflow-wrap:anywhere]" : "grid-cols-3 gap-2 px-3",
+      )}>
         {items.map(({ href, label, icon: Icon }) => <Link key={href} href={href} aria-current={active(href) ? "page" : undefined} className={cn("flex min-h-14 flex-col items-center justify-center gap-1 text-xs", active(href) ? "font-extrabold text-brand" : "font-semibold hover:text-brand")}><Icon className="size-6" aria-hidden="true" />{label}</Link>)}
       </nav>
     </div>

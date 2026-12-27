@@ -4,7 +4,9 @@ import { useState, useTransition } from "react";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/src/components/ui/button";
 
-export function InviteLinkCopyButton({ url, label = "Copy invite link" }: { url: string; label?: string }) {
+export function InviteLinkCopyButton({ url, label = "Copy invite link", copiedLabel = "Invite link copied" }: {
+  url: string; label?: string; copiedLabel?: string;
+}) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState(false);
   const [isPending, startTransition] = useTransition();
@@ -25,7 +27,7 @@ export function InviteLinkCopyButton({ url, label = "Copy invite link" }: { url:
           } catch { setError(true); }
         });
       }}
-      aria-label={copied ? "Invite link copied" : label}
+      aria-label={copied ? copiedLabel : label}
     >
       {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
       {isPending ? "Copying..." : copied ? "Copied" : "Copy link"}

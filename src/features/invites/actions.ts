@@ -63,7 +63,7 @@ export async function createInviteLinkAction(formData: FormData) {
 
   const [release, testerGroup] = await Promise.all([
     parsed.data.releaseId
-      ? prisma.release.findFirst({ where: { id: parsed.data.releaseId, projectId: parsed.data.projectId, deletedAt: null, status: "PUBLISHED" }, include: { accessPolicy: true } })
+      ? prisma.release.findFirst({ where: { id: parsed.data.releaseId, projectId: parsed.data.projectId, deletedAt: null, status: "PUBLISHED", betaListing: null }, include: { accessPolicy: true } })
       : null,
     parsed.data.testerGroupId
       ? prisma.testerGroup.findFirst({ where: { id: parsed.data.testerGroupId, projectId: parsed.data.projectId } })

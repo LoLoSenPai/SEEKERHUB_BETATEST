@@ -4,23 +4,26 @@ import { sendTransactionalEmail } from "@/src/lib/email";
 import { getServerEnv } from "@/src/lib/env";
 import { logger } from "@/src/lib/logger";
 import { needsAccountEmail } from "@/src/lib/workspace";
+import { retestCheck } from "./retest-access";
 
 export async function notifyFeedbackUpdate(id: string, updatedAt: Date, ready: boolean) {
   try {
     // Recheck consent after the write. Never include report or build content in email.
     const report = await prisma.feedbackReport.findFirst({
       where: { id, updatedAt, notifyByEmail: true },
-      select: { releaseId: true, userId: true, targetReleaseId: true },
+      select: { releaseId: true, userId: true, targetReleaseId: true, retestInviteOffered: true },
     });
     if (!report) return;
     const original = await getTesterRelease(report.releaseId, report.userId);
-    if (!original?.decision.canSubmitFeedback) return;
+    if (!original?.decision.canViewMetadata) return;
     const { user } = original;
     if (user.isAnonymous || !user.emailVerified || needsAccountEmail(user.email)) return;
     if (ready) {
       if (!report.targetReleaseId) return;
       const target = await getTesterRelease(report.targetReleaseId, report.userId);
-      if (!target?.decision.canSubmitFeedback || target.release.projectId !== original.release.projectId) return;
+      if (!target || target.release.projectId !== original.release.projectId) return;
+      const { kind } = retestCheck(target.decision);
+      if (kind === "blocked" || (kind === "invite" && !report.retestInviteOffered)) return;
     }
     await sendTransactionalEmail({
       to: user.email,

@@ -11,7 +11,8 @@ test("public landing presents one starting point without horizontal overflow", a
     expect(box).not.toBeNull();
     expect(box!.y + box!.height).toBeLessThanOrEqual(844);
   }
-  await expect(page.getByRole("heading", { name: "Invited to test? Start here." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ready to test? Start here." })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Explore open betas" })).toHaveAttribute("href", "/explore");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

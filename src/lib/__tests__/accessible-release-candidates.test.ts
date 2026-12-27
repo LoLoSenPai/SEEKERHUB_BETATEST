@@ -26,7 +26,10 @@ describe("dashboard candidate query", () => {
     const query = mocks.releases.mock.calls[0][0];
     expect(query.take).toBe(100);
     expect(query.where.projectId).toEqual({ notIn: ["blocked"] });
-    expect(query.where.AND[0].OR).toEqual(expect.arrayContaining([
+    const [privateBuilds, enrolled] = query.where.AND[0].OR;
+    expect(privateBuilds.betaListing).toBeNull();
+    expect(enrolled).toEqual({ enrollments: { some: { userId: "user" } } });
+    expect(privateBuilds.OR).toEqual(expect.arrayContaining([
       { projectId: "project", OR: [{ id: "newest" }, { publishedAt: { lte: now } }] },
       { projectId: "pending-project", id: "pending" },
       { accessPolicy: { requireInviteAcceptance: false, AND: [

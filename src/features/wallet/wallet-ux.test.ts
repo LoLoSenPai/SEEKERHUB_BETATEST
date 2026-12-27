@@ -63,6 +63,17 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("wallet UI", () => {
+  it("only shows the next step on a public SGT listing until a wallet is linked", () => {
+    mocks.wallet.connected = false;
+    const markup = renderToStaticMarkup(createElement(WalletLinkCard, {
+      compact: true, requiredSeeker: true, linkedWallets: [], sgtContext: { releaseId: "release" },
+    }));
+    expect(markup).toContain("Use the wallet that holds your Seeker Genesis Token");
+    expect(markup).toContain("sign once");
+    expect(markup).not.toContain("Account wallets");
+    expect(markup).not.toContain("Verify Seeker Genesis Token");
+  });
+
   it("offers combined consent only with explicit SGT context and only on click", () => {
     const controller = action();
     const sgtContext = { releaseId: "release-id" };
@@ -229,7 +240,7 @@ describe("wallet UI", () => {
 
   it("requires wallet authentication before SGT verification", () => {
     renderToStaticMarkup(createElement(WalletLinkCard, { linkedWallets: [], requiredSeeker: true }));
-    expect(button("Verify Seeker Genesis Token").disabled).toBe(true);
+    expect(mocks.buttons.some(b => b.children === "Verify Seeker Genesis Token")).toBe(false);
     expect(button("Continue with wallet").disabled).toBe(false);
   });
 
@@ -255,6 +266,6 @@ describe("wallet UI", () => {
       id: "w", address: "different-address", isPrimary: true, seekerGenesisVerificationExpiresAt: null,
     }], requiredSeeker: true }));
     expect(button("Continue with wallet").disabled).toBe(false);
-    expect(button("Verify Seeker Genesis Token").disabled).toBe(true);
+    expect(mocks.buttons.some(b => b.children === "Verify Seeker Genesis Token")).toBe(false);
   });
 });

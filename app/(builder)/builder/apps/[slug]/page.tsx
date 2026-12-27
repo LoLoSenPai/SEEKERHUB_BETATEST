@@ -17,6 +17,7 @@ import { AppIcon, AppBanner, AppScreenshots } from "@/src/features/project-media
 import { ProjectMediaManager } from "@/src/features/project-media/project-media-manager";
 import { requireBuilderSession } from "@/src/lib/session";
 import { ReleaseSharing } from "@/src/features/invites/release-sharing";
+import { PublisherSummary } from "@/src/features/betas/publisher-listing";
 import { releaseSharing } from "@/src/features/invites/share";
 import { formatBytes } from "@/src/lib/utils";
 
@@ -33,7 +34,6 @@ export default async function BuilderProjectPage({ params, searchParams }: {
   const published = project.releases.filter(release => release.status === "PUBLISHED");
   const latest = published[0];
   const draft = project.releases.find(release => release.status === "DRAFT");
-  const sharing = releaseSharing(latest, project.inviteLinks);
   const feedbackCount = project.releases.reduce((sum, release) => sum + release._count.feedbackReports, 0);
   const reports = project.releases.flatMap(release => release.feedbackReports.map(report => ({
     ...report, version: release.versionName,
@@ -50,7 +50,11 @@ export default async function BuilderProjectPage({ params, searchParams }: {
       <div className="grid min-w-0 gap-7 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-6">
           {latest && <BetaProgressPanel project={project} release={latest} />}
-          {latest ? <ReleaseSharing sharing={sharing} title={`Latest beta · v${latest.versionName}`} compact
+          {latest?.betaListing ? <section className="rounded-2xl border border-border bg-card p-5">
+            <h2 className="mb-3 break-words font-bold">Latest beta · v{latest.versionName}</h2>
+            <PublisherSummary listing={latest.betaListing} taken={latest._count.enrollments}
+              suspendedAt={project.betaSuspendedAt} href={`${base}/releases/${latest.id}`} />
+          </section> : latest ? <ReleaseSharing sharing={releaseSharing(latest, project.inviteLinks)} title={`Latest beta · v${latest.versionName}`} compact
             href={`${base}/invites?releaseId=${latest.id}`} /> :
             <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-brand-soft p-5" aria-label="Next step">
               <div><h2 className="font-bold">{draft ? "Finish your draft" : "Publish a build"}</h2>
@@ -64,7 +68,11 @@ export default async function BuilderProjectPage({ params, searchParams }: {
               <div className="hidden grid-cols-[1fr_1fr_80px_32px] gap-3 border-b border-border px-5 py-3 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground sm:grid"><span>Version</span><span>Status</span><span>Size</span><span className="sr-only">Open</span></div>
               {[...project.releases].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).map(release => <Link key={release.id} href={`${base}/releases/${release.id}`} className="grid min-w-0 grid-cols-[1fr_auto] items-center gap-3 border-b border-border px-5 py-4 last:border-b-0 hover:bg-muted/70 sm:grid-cols-[1fr_1fr_80px_32px]">
                 <div className="min-w-0"><h3 className="break-words text-sm font-bold">{release.versionName}</h3><span className="text-xs text-muted-foreground">{release.status === "DRAFT" ? "Resume draft" : `${release._count.feedbackReports} feedback reports`}</span></div>
-                <div><Badge variant={release.status === "PUBLISHED" ? "success" : "neutral"} className="text-[10px] tracking-normal">{release.status}</Badge></div>
+                <div className="flex flex-col items-start gap-1">
+                  <Badge variant={release.status === "PUBLISHED" ? "success" : "neutral"} className="text-[10px] tracking-normal">{release.status}</Badge>
+                  {release.status !== "DRAFT" && <span className="text-xs text-muted-foreground">{release.betaListing
+                    ? `${release.betaListing.mode === "PUBLIC" ? "Public" : "Unlisted"} · ${release._count.enrollments} enrolled` : "Private"}</span>}
+                </div>
                 <span className="text-xs text-muted-foreground">{release.buildAsset ? formatBytes(release.buildAsset.fileSizeBytes) : "No APK yet"}</span><ArrowUpRight className="size-4 justify-self-end text-muted-foreground" aria-hidden="true" />
               </Link>)}
             </div> : <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-9 text-center"><Upload className="mx-auto mb-3 size-6 text-brand" aria-hidden="true" /><h3 className="font-semibold">No builds yet</h3><p className="mt-2 text-sm text-muted-foreground">Your first upload will appear here. It stays a draft until you publish.</p></div>}
@@ -85,7 +93,7 @@ export default async function BuilderProjectPage({ params, searchParams }: {
         </div>
         <aside className="min-w-0 border-t border-border pt-6 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-6" aria-label="App presentation">
           <h2 className="mb-4 text-lg font-bold">App presentation</h2><AppBanner media={media} />
-          <div className="my-4 flex min-w-0 items-center gap-3"><AppIcon media={media} name={project.name} className="size-12" /><div className="min-w-0"><h3 className="break-words font-bold">{project.name}</h3><p className="text-xs text-muted-foreground">As seen by your invited testers</p></div></div>
+          <div className="my-4 flex min-w-0 items-center gap-3"><AppIcon media={media} name={project.name} className="size-12" /><div className="min-w-0"><h3 className="break-words font-bold">{project.name}</h3><p className="text-xs text-muted-foreground">Current app profile</p></div></div>
           <AppScreenshots media={media} />
           {!media.some(item => item.kind === "SCREENSHOT") ? <p className="rounded-xl border border-dashed border-border p-4 text-xs leading-6 text-muted-foreground">Add real screenshots to show testers what your app does. A simple fallback is shown until you add your own images.</p> : null}
           <Link href="#images" className="mt-3 inline-block text-xs font-semibold underline underline-offset-4">Manage app images</Link>

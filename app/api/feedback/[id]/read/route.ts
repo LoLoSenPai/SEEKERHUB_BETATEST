@@ -22,9 +22,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
 
     // A read receipt should not invalidate the builder's open editor.
+    const eventTime = new Date(repliedAt);
     const result = await prisma.feedbackReport.updateMany({
-      where: { ...where, repliedAt: new Date(repliedAt), updatedAt: report.updatedAt, replyReadAt: null },
-      data: { replyReadAt: new Date(), updatedAt: report.updatedAt },
+      where: { ...where, repliedAt: eventTime, updatedAt: report.updatedAt,
+        OR: [{ replyReadAt: null }, { replyReadAt: { lt: eventTime } }] },
+      data: { replyReadAt: new Date(Math.max(Date.now(), eventTime.getTime())), updatedAt: report.updatedAt },
     });
     if (!result.count) throw new AppError("This reply changed. Refresh to see the latest update.", 409, "STALE_REPLY");
     return Response.json({ id });

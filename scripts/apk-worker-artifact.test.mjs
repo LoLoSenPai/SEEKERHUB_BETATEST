@@ -23,6 +23,7 @@ test("real finalize NFT deploys both native and compiled APK workers without che
   const tracePath = join(project, ".next/server/app/api/uploads/releases/[sessionId]/finalize/route.js.nft.json");
   const trace = JSON.parse(await readFile(tracePath, "utf8"));
   const sourcePaths = trace.files.map((path) => resolve(dirname(tracePath), path));
+  assert(sourcePaths.includes(join(project, "src/lib/apk-signer.mjs")), "Real build NFT is missing the native APK signer");
   assert(sourcePaths.some((path) => path.replaceAll("\\", "/").endsWith("/adbkit-apkreader/lib/apkreader/parser/manifest.js")), "Real build NFT is missing native APK parser dependencies");
   const artifact = await mkdtemp(join(tmpdir(), "apk-real-next-artifact-"));
   const destination = (source) => join(artifact, within(source));
@@ -66,6 +67,7 @@ test("real finalize NFT deploys both native and compiled APK workers without che
       assert.equal(message.error, undefined, entry);
       assert.equal(message.result?.manifest.package, "com.example.beta", entry);
       assert.equal(message.result?.manifest.versionCode, 42, entry);
+      assert.equal(message.result?.signerSha256, null, entry);
     }
   } finally {
     await rm(artifact, { recursive: true, force: true });

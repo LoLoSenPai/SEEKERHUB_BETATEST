@@ -3,19 +3,23 @@ import { format } from "date-fns";
 import Link from "next/link";
 import { Badge } from "@/src/components/ui/badge";
 import { FeedbackEvidence } from "@/src/features/feedback/feedback-evidence";
+import { Conversation, type ReportConversation } from "./conversation";
 import { sentimentLabels, severityLabels, statusLabels, typeLabels, type ReportEvidence } from "./feedback";
+import { TesterReplyForm } from "./report-actions";
 
 type Report = Pick<FeedbackReport,
   "id" | "title" | "description" | "type" | "severity" | "sentiment" | "createdAt" |
-  "status" | "targetVersion" | "targetReleaseId" | "builderReply" | "repliedAt"
-> & ReportEvidence;
+  "status" | "targetVersion" | "targetReleaseId" | "updatedAt"
+> & ReportEvidence & ReportConversation;
 
-export function ReportCard({ report, releaseName, href, unread, children }: {
+export function ReportCard({ report, releaseName, href, unread, canReply, retestAction, children }: {
   report: Report;
   releaseName: string;
   href: string;
   unread?: boolean;
-  children: React.ReactNode;
+  canReply?: boolean;
+  retestAction?: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   const type = typeLabels[report.type];
   return (
@@ -39,17 +43,9 @@ export function ReportCard({ report, releaseName, href, unread, children }: {
         <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-muted-foreground">{report.description}</p>
       </div>
       <FeedbackEvidence report={report} />
-      {report.builderReply || unread ? (
-        <section className="rounded-xl bg-brand-soft p-4 text-sm">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-semibold">{!report.builderReply ? "New builder update" : unread ? "New builder reply" : "Builder reply"}</h3>
-            {report.repliedAt ? <time className="text-xs" dateTime={report.repliedAt.toISOString()}>
-              {format(report.repliedAt, "MMM d, yyyy")}
-            </time> : null}
-          </div>
-          {report.builderReply && <p className="mt-2 whitespace-pre-wrap leading-6">{report.builderReply}</p>}
-        </section>
-      ) : null}
+      <Conversation report={report} unread={unread} />
+      {retestAction}
+      {canReply && <TesterReplyForm id={report.id} updatedAt={report.updatedAt.toISOString()} />}
       {children}
     </article>
   );

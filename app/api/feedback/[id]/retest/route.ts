@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hasUnreadReply } from "@/src/features/feedback/feedback";
 import { getTesterRelease } from "@/src/features/projects/queries";
 import { auth } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/db";
@@ -36,6 +37,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
 
     const status = fixed ? "FIXED" : "IN_PROGRESS";
+    const time = new Date(Math.max(Date.now(), report.updatedAt.getTime() + 1));
     await prisma.$transaction(async tx => {
       // Claim this specific request before appending its result, including across simultaneous submissions.
       const live = {
@@ -48,12 +50,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           releaseId: report.releaseId, release: live, targetRelease: live,
         },
         data: {
-          status, updatedAt: new Date(Math.max(Date.now(), report.updatedAt.getTime() + 1)),
-          ...(report.repliedAt && !report.replyReadAt ? { replyReadAt: new Date() } : {}),
+          status, updatedAt: time, testerRepliedAt: time, builderReadAt: null, retestInviteOffered: false,
+          ...(hasUnreadReply(report) ? { replyReadAt: time } : {}),
         },
       });
       if (!result.count) throw stale;
-      await tx.feedbackRetest.create({ data: { reportId: id, releaseId, fixed } });
+      await tx.feedbackRetest.create({ data: { reportId: id, releaseId, fixed, createdAt: time } });
     });
     return Response.json({ id, status });
   } catch (error) {

@@ -49,6 +49,7 @@ jobs:
       INVITE_ENCRYPTION_KEY: ci-only-invite-encryption-key-000000000000
       RATE_LIMIT_SALT: ci-only-rate-limit-salt-000000000000
       ADMIN_EMAILS: admin@example.com
+      PUBLIC_BETAS_ENABLED: "true"
       CRON_SECRET: ci-only-cron-secret-0000000000000000
       RUN_INTEGRATION_TESTS: "true"
 

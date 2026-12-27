@@ -1,5 +1,21 @@
 # Beta readiness checkpoint
 
+## Open betas and feedback (2026-12-27, local only)
+
+- Review evidence: lint, typecheck, 806 unit tests, 107 integration tests, 30 Chromium scenarios, production build and packaged APK worker checks. The local Android SDK signed a disposable APK for the full upload path. The local PostgreSQL database has nine migrations and no Prisma drift. Migration rehearsal preserved legacy replies and created no open listings or enrollments. The private-only flag was also checked in a running local build. The gallery is in ignored `output/open-betas-review-20261227/index.html`.
+- PostgreSQL, MinIO and mock wallet/RPC paths were local. No production migration, deployment, external email delivery, mainnet call or physical phone test is covered by this checkpoint.
+- Existing releases stay private. A retest invitation is an explicit offer to one report author for one build; accepting it does not bypass wallet, SGT, group, allowlist or revocation checks. The tester and publisher can reply in a thread. Personal retests and open enrollments count towards unique testers without inventing invite claims.
+- New releases can be private, unlisted (shareable link, not confidential) or public (manual approval in `/admin/betas`). Browsing `/explore` never takes a place. Joining an eligible build adds it to My betas. A new public version is a suggestion, not an automatic enrollment. Closing recruitment keeps existing access; project suspension blocks new download links, including for private builds. A public listing needs fresh review after a suspension.
+- The first public approval pins the certificate to the Android package, including across projects. The worker supports a limited single-signer, single-certificate v2/v3 RSA or ECDSA profile, not v1-only, v3.1, key rotation or ZIP64. Unsupported builds cannot be approved. The check is not a malware scan or proof of the publisher's identity. Check the first publisher, package, certificate, listing, requested permissions and APK in an isolated environment before approval.
+
+### Rollout after explicit approval
+
+1. Record the current production commit and deployment, create a Neon backup, rehearse on a disposable branch, and compare migration history, schema and existing private data. Pause publishing during the switch.
+2. With `PUBLIC_BETAS_ENABLED` unset or `false`, apply `prisma migrate deploy` in order: `20261227010000_retest_conversations`, `20261227020000_beta_distribution`, `20261227030000_package_continuity`. Confirm that all nine migrations are applied and no existing releases acquired a listing.
+3. Deploy the matching application from `main` to Vercel. Verify GitHub checks, the production commit, health, sign-in, a private invitation, download, feedback and retest. Never deploy the local review environment or expose the storage bucket.
+4. When ready, set `PUBLIC_BETAS_ENABLED=true` on Vercel and redeploy. On the canonical domain, test an unlisted link, the pending/approved boundary, Explore, an actual Android wallet and SGT, delivery of opted-in email, a report and a suspension. Approve only real submissions; the sample apps in the review captures are test fixtures.
+5. To pause open distribution, disable the flag and redeploy the **same or newer code**. This also pauses existing open enrollments. Do not roll back to a build unaware of listings after open data exists. Keep the additive schema. Previously issued short-lived download URLs can remain valid for up to 60 seconds; installed copies cannot be recalled.
+
 ## Beta iterations (2026-12-27)
 
 - Local validation: lint, typecheck, 686 unit tests, 91 integration tests, 27 browser tests, production build and packaged APK worker checks passed. Production dependency audit reported no moderate, high or critical findings.

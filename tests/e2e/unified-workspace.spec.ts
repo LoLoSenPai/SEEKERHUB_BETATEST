@@ -42,7 +42,7 @@ test("one account starts testing, activates publishing explicitly and remembers 
     await page.screenshot({ path: testInfo.outputPath("welcome-desktop.png") });
     await page.getByRole("button", { name: "Open my testing library" }).click();
     await expect(page).toHaveURL(/\/tester$/);
-    await expect(page.getByRole("heading", { name: "No apps yet" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No betas yet" })).toBeVisible();
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/tester$/);
     await page.getByRole("button", { name: "Publishing", exact: true }).filter({ visible: true }).click();
@@ -59,8 +59,8 @@ test("one account starts testing, activates publishing explicitly and remembers 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "Testing", exact: true }).filter({ visible: true }).click();
     await expect(page).toHaveURL(/\/tester$/);
-    await expect(page.getByRole("heading", { name: "My apps", exact: true, level: 1 })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "No apps yet" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "My betas", exact: true, level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "No betas yet" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath("testing-switch-mobile.png") });

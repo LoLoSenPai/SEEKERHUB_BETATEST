@@ -49,7 +49,7 @@ export function reportDetails(input: {
 }
 
 export function hasUnreadReply(report: Pick<FeedbackReport, "repliedAt" | "replyReadAt">) {
-  return Boolean(report.repliedAt && !report.replyReadAt);
+  return Boolean(report.repliedAt && (!report.replyReadAt || report.replyReadAt < report.repliedAt));
 }
 
 export type TargetBuild = { id: string; versionName: string; versionCode: number };
@@ -61,6 +61,11 @@ export function buildLabel(build: Pick<TargetBuild, "versionName" | "versionCode
 export type ReportEvidence = Pick<FeedbackReport, "deviceContextJson"> & { screenshot: { reportId: string } | null };
 
 export const reportFollowUpSelect = {
+  testerRepliedAt: true, builderReadAt: true,
+  messages: {
+    select: { id: true, author: true, body: true, createdAt: true },
+    orderBy: [{ createdAt: "asc" as const }, { id: "asc" as const }],
+  },
   screenshot: { select: { reportId: true } },
   deviceContextJson: true,
   targetReleaseId: true,

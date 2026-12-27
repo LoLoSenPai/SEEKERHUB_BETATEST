@@ -72,6 +72,15 @@ export async function transferAnonymousAccountInTransaction(tx: Prisma.Transacti
       }
     }
 
+    const enrollments = await tx.betaEnrollment.findMany({ where: { userId: anonymousUserId } });
+    if (enrollments.length) {
+      await tx.betaEnrollment.createMany({
+        data: enrollments.map(entry => ({ ...entry, userId: durableUserId })),
+        skipDuplicates: true,
+      });
+      await tx.betaEnrollment.deleteMany({ where: { userId: anonymousUserId } });
+    }
+
     const checks = await tx.testCheck.findMany({
       where: { userId: anonymousUserId },
       select: { releaseId: true, task: true, createdAt: true },

@@ -9,13 +9,15 @@ import {
   setBuilderStatusAction,
   updateBuilderQuotaAction,
 } from "@/src/features/admin/actions";
+import { countPendingBetas } from "@/src/features/betas/admin-queries";
+import { openBetasEnabled } from "@/src/features/betas/policy";
 import { prisma } from "@/src/lib/db";
 import { requireAdminSession } from "@/src/lib/session";
 import { formatBytes } from "@/src/lib/utils";
 
 export default async function AdminPage() {
   await requireAdminSession();
-  const [builders, tasks, audit] = await Promise.all([
+  const [builders, tasks, audit, pending] = await Promise.all([
     prisma.builderProfile.findMany({
       include: { user: { include: { _count: { select: { ownedProjects: true } } } } },
       orderBy: { createdAt: "asc" },
@@ -30,6 +32,7 @@ export default async function AdminPage() {
       orderBy: { createdAt: "desc" },
       take: 50,
     }),
+    openBetasEnabled() ? countPendingBetas() : null,
   ]);
 
   return (
@@ -39,7 +42,11 @@ export default async function AdminPage() {
           <div className="section-eyebrow">Internal administration</div>
           <h1 className="mt-2 text-3xl font-semibold">Public beta controls</h1>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {pending !== null && <Link href="/admin/betas" prefetch={false}
+            className="rounded-xl bg-brand-soft px-4 py-3 text-sm font-bold text-brand hover:underline">
+            Beta review ({pending} pending)
+          </Link>}
           <ThemeToggle />
           <Link href="/builder" className="text-sm font-semibold">Builder workspace</Link>
         </div>

@@ -6,6 +6,7 @@ import { initialProgress, parseTestTasks, taskIndexes, updateProgress } from "./
 
 type TestPlanProps = {
   notes: string;
+  focus?: string;
   progressKey: string;
   releaseId: string;
   completedTasks: number[];
@@ -15,7 +16,7 @@ export function TestPlan(props: TestPlanProps) {
   return <ReleaseTestPlan key={props.progressKey} {...props} />;
 }
 
-function ReleaseTestPlan({ notes, progressKey, releaseId, completedTasks }: TestPlanProps) {
+function ReleaseTestPlan({ notes, focus, progressKey, releaseId, completedTasks }: TestPlanProps) {
   const { parts, tasks } = parseTestTasks(notes);
   const [{ changes, saving, error }, dispatch] = useReducer(updateProgress, initialProgress);
   const saved = new Set(completedTasks);
@@ -82,6 +83,7 @@ function ReleaseTestPlan({ notes, progressKey, releaseId, completedTasks }: Test
           </div>
         )}
       </div>
+      {focus && !notes.includes(focus) && <p className="mb-3 whitespace-pre-wrap font-semibold [overflow-wrap:anywhere]">{focus}</p>}
       <div className="text-base leading-6 [overflow-wrap:anywhere]">
         {parts.map((part, index) => !part.trim() ? null : index % 2 ? (
           <label key={index} className="flex min-h-11 cursor-pointer items-start gap-3 py-2.5">

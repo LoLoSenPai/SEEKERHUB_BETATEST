@@ -58,13 +58,44 @@ export const accessPolicyInputSchema = z.object({
   };
 });
 
+export const betaDetailsSchema = z.strictObject({
+  category: z.enum(["GAMES", "DEFI", "SOCIAL", "TOOLS", "OTHER"]),
+  publisherName: z.string().trim().min(2).max(64),
+  testingFocus: z.string().trim().min(1).max(500),
+});
+
 // Expiry is checked when publishing a draft, not when recovering an upload or a committed publish.
 export const releaseInvitationSchema = z.object({
   scope: z.enum(["release", "project", "existing"]).default("release"),
   maxUses: z.number().int().min(1).max(10_000).nullable().default(null),
   expiresAt: z.string().datetime().nullable().default(null),
+  beta: betaDetailsSchema.extend({ mode: z.enum(["PUBLIC", "UNLISTED"]) }).optional(),
 }).refine(value => value.scope !== "existing" || (value.maxUses === null && value.expiresAt === null),
-  "Existing invitations keep their own limits and expiration.");
+  "Existing invitations keep their own limits and expiration.")
+  .refine(value => !value.beta || value.scope === "release",
+    { path: ["scope"], message: "An open beta must be limited to this release." });
+
+export function validateReleaseAudience({ invitation, accessPolicy }: {
+  invitation?: z.infer<typeof releaseInvitationSchema>;
+  accessPolicy: z.infer<typeof accessPolicyInputSchema>;
+}, ctx: z.RefinementCtx) {
+  if (invitation?.beta) {
+    const reject = (field: keyof typeof accessPolicy, message: string) =>
+      ctx.addIssue({ code: "custom", path: ["accessPolicy", field], message });
+    if (accessPolicy.requireInviteAcceptance) reject("requireInviteAcceptance", "Open betas do not use invitations.");
+    if (accessPolicy.allowPreviousReleases) reject("allowPreviousReleases", "Open betas cannot include older releases.");
+    if (accessPolicy.requireSolanaMobile) reject("requireSolanaMobile", "Open betas cannot require a specific phone.");
+    if (accessPolicy.testerGroupId != null) reject("testerGroupId", "Open betas cannot use a tester group.");
+    if (accessPolicy.walletAllowlist.length) reject("walletAllowlist", "Open betas cannot use a wallet list.");
+    return;
+  }
+  if (invitation?.scope === "existing" && !accessPolicy.requireInviteAcceptance) {
+    ctx.addIssue({ code: "custom", path: ["invitation"], message: "Existing app-wide access requires an invitation." });
+  }
+  if (!accessPolicy.requireInviteAcceptance && !accessPolicy.walletAllowlist.length) {
+    ctx.addIssue({ code: "custom", path: ["accessPolicy", "walletAllowlist"], message: "Choose an invite link or add at least one allowed wallet." });
+  }
+}
 
 export const releaseDraftInputSchema = z.object({
   projectId: z.string().cuid(),
@@ -73,8 +104,7 @@ export const releaseDraftInputSchema = z.object({
   changelog: z.string().min(1).max(8_000),
   accessPolicy: accessPolicyInputSchema,
   invitation: releaseInvitationSchema.optional(),
-}).refine(value => value.invitation?.scope !== "existing" || value.accessPolicy.requireInviteAcceptance,
-  { path: ["invitation"], message: "Existing app-wide access requires an invitation." });
+}).superRefine(validateReleaseAudience);
 
 export const inviteInputSchema = z.object({
   projectId: z.string().cuid(),

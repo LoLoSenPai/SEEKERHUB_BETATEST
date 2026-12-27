@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@/src/lib/db";
+import { testerReleaseScope } from "@/src/features/betas/policy";
 import { AppError } from "@/src/lib/errors";
 import { hashInviteToken } from "@/src/lib/invite";
 import { walletChallengeSchema } from "@/src/lib/validation";
@@ -24,7 +25,7 @@ export async function resolveWalletSgtContext(context: WalletSgtContext) {
   const denied = () => new AppError("This invitation or release does not require an SGT check.", 400, "SGT_CONTEXT_NOT_REQUIRED");
   if ("releaseId" in context) {
     const release = await prisma.release.findFirst({
-      where: { id: context.releaseId, status: "PUBLISHED", deletedAt: null, project: { deletedAt: null },
+      where: { id: context.releaseId, ...testerReleaseScope(),
         accessPolicy: { requireVerifiedSeeker: true } },
       select: { id: true },
     });
@@ -33,14 +34,14 @@ export async function resolveWalletSgtContext(context: WalletSgtContext) {
   }
 
   const invite = await prisma.inviteLink.findFirst({
-    where: { tokenHash: hashInviteToken(context.inviteToken), revokedAt: null, project: { deletedAt: null },
+    where: { tokenHash: hashInviteToken(context.inviteToken), revokedAt: null, project: { deletedAt: null, betaSuspendedAt: null },
       OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
     select: { id: true, projectId: true, releaseId: true },
   });
   if (!invite) throw denied();
   // A project-wide invite can cover mixed policies; require at least one published SGT-gated build.
   const release = await prisma.release.findFirst({
-    where: { projectId: invite.projectId, id: invite.releaseId ?? undefined, status: "PUBLISHED", deletedAt: null,
+    where: { projectId: invite.projectId, id: invite.releaseId ?? undefined, status: "PUBLISHED", deletedAt: null, betaListing: null,
       accessPolicy: { requireVerifiedSeeker: true } },
     select: { id: true },
   });

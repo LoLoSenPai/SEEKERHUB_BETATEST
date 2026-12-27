@@ -1,12 +1,14 @@
 import { prisma } from "@/src/lib/db";
 import { auth } from "@/src/lib/auth";
 import { evaluateReleaseAccess } from "@/src/lib/access";
+import { betaAccessSelect, betaGate, testerReleaseScope } from "@/src/features/betas/policy";
+import { canRenewListingMedia } from "@/src/features/betas/queries";
 import { AppError } from "@/src/lib/errors";
 import { getServerEnv } from "@/src/lib/env";
 import { getInvitePreview } from "@/src/features/projects/queries";
 import { consumeRateLimit } from "@/src/lib/rate-limit";
 
-async function testerCanViewMedia(userId: string, projectId: string) {
+async function testerCanViewMedia(userId: string, projectId: string, mediaId: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId }, include: {
       wallets: true,
@@ -19,15 +21,22 @@ async function testerCanViewMedia(userId: string, projectId: string) {
   let cursor: string | undefined;
   for (;;) {
     const releases = await prisma.release.findMany({
-      where: { projectId, status: "PUBLISHED", deletedAt: null, project: { deletedAt: null } },
-      include: { accessPolicy: { include: { walletEntries: true } } }, orderBy: { id: "asc" },
+      where: { projectId, ...testerReleaseScope() },
+      include: {
+        betaListing: { select: { ...betaAccessSelect, mediaIds: true } },
+        accessPolicy: { include: { walletEntries: true } },
+        enrollments: { where: { userId }, select: { source: true } },
+      }, orderBy: { id: "asc" },
       take: 100, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
     for (const release of releases) {
+      if (release.betaListing && !release.betaListing.mediaIds.includes(mediaId)) continue;
       if (release.accessPolicy && evaluateReleaseAccess({
         policy: release.accessPolicy, testerMemberships: user.testerMemberships, inviteClaims: user.inviteClaims,
         wallets: user.wallets, deviceProfile: user.deviceProfiles[0] ?? null,
         projectId, releaseId: release.id, releasePublishedAt: release.publishedAt,
+        personalRetest: release.enrollments?.some(entry => entry.source === "RETEST"),
+        openBeta: betaGate(release),
       }).canViewMetadata) return true;
     }
     if (releases.length < 100) return false;
@@ -47,17 +56,20 @@ export async function authorizeMediaRenewal(request: Request, id: string) {
     select: { storageKey: true, projectId: true, project: { select: { ownerId: true } } },
   });
   if (!media) throw denied();
-  if (session?.user.id === media.project.ownerId || (session && await testerCanViewMedia(session.user.id, media.projectId))) return media.storageKey;
+  if (session?.user.id === media.project.ownerId || (session && await testerCanViewMedia(session.user.id, media.projectId, id))) return media.storageKey;
 
   // Invite previews may be anonymous. A same-origin referring invite URL carries
   // the existing bearer credential; validate it, never trust Referer as authorization.
   // Missing/referrer-stripped requests fail closed instead of inventing public access.
   let token: string | undefined;
+  let path: string | undefined;
   try {
     const referrer = new URL(request.headers.get("referer") ?? "");
+    if (referrer.origin === appOrigin) path = referrer.pathname;
     const match = /^\/invite\/([a-zA-Z0-9_-]{20,512})\/?$/.exec(referrer.pathname);
     if (referrer.origin === appOrigin && match) token = match[1];
   } catch { /* No usable invite credential. */ }
+  if (path && await canRenewListingMedia(id, media.projectId, path)) return media.storageKey;
   if (token) {
     const invite = await getInvitePreview(token, session?.user.id);
     if (invite && !invite.isFull && invite.project.id === media.projectId) return media.storageKey;

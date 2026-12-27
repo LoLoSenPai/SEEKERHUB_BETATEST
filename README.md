@@ -1,6 +1,14 @@
 # SeekerHub Public Beta
 
-SeekerHub is a web-first private Android beta distribution service for Solana Mobile builders. Builders upload signed APKs to private object storage, publish policy-gated releases, invite testers, and collect release-specific feedback. It is not an app store and it does not claim to cryptographically certify APK signatures.
+SeekerHub helps developers test Android APKs before release. It supports private invitations, unlisted links and reviewed public betas. APKs stay in private object storage in every mode. SeekerHub is not an app store or an APK safety certification service.
+
+## Open testing (opt-in)
+
+- Existing builds stay private. `PUBLIC_BETAS_ENABLED` defaults to `false`. Apply all schema migrations before deploying the new code, including when leaving the flag off. See the [rollout checklist](docs/beta-readiness.md).
+- **Private** keeps invitations, test groups and wallet allowlists. **Unlisted** lets anyone with a high-entropy link see the submitted listing and join if eligible. **Public** requires a supported signing certificate and explicit admin approval before listing in `/explore`.
+- The listing and enrollment are separate. A visitor can browse without creating an account. Joining a specific build checks capacity, time, revocations and the selected Android, Solana wallet or SGT requirement. SGT checks prove wallet token ownership, not the phone model.
+- Testers return through My betas or Feedback. A publisher can reply to a thread and offer a personal retest on another private version. Accepting replaces the invitation requirement for that version only, not group, allowlist, wallet or SGT restrictions. Joining open versions still requires a place.
+- Moderators use `/admin/betas` to review snapshots, feature a listing, resolve reports or suspend distribution. Never open an untrusted APK on a personal device. Signing continuity is not evidence that an APK is safe, or that the first submitter owns a brand.
 
 ## Unified Entry (2026-11-08)
 

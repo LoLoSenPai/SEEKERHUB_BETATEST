@@ -8,15 +8,18 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src
 import { ReleasePolicyEditor } from "@/src/features/releases/access-policy-fields";
 import { AccessPolicySummary } from "@/src/features/releases/access-policy-summary";
 import { getReleaseForOwner } from "@/src/features/projects/queries";
+import { getReleaseTesterCount } from "@/src/features/projects/builder-stats";
 import { requireBuilderSession } from "@/src/lib/session";
 import { formatBytes } from "@/src/lib/utils";
 import { PendingSubmitButton } from "@/src/components/ui/pending-submit-button";
 import { setReleaseArchivedAction, trashReleaseAction } from "@/src/features/releases/actions";
 import { ReleaseUploadForm } from "@/src/features/releases/release-upload-form";
+import { openBetasEnabled } from "@/src/features/betas/policy";
+import { PublisherListing } from "@/src/features/betas/publisher-listing";
 import { appWideCounts, previousRelease, readInvitationDraft } from "@/src/features/releases/publication-context";
 import { copyPolicy } from "@/src/features/releases/release-wizard";
 import { prisma } from "@/src/lib/db";
-import { releaseSharing } from "@/src/features/invites/share";
+import { releaseSharing, signerFingerprint } from "@/src/features/invites/share";
 import { ReleaseSharing } from "@/src/features/invites/release-sharing";
 
 export default async function BuilderReleaseDetailPage({
@@ -34,7 +37,8 @@ export default async function BuilderReleaseDetailPage({
     notFound();
   }
   const query = await searchParams;
-  if (release.status === "DRAFT") {
+  const { project, betaListing } = release;
+  if (release.status === "DRAFT" && !betaListing) {
     const [previous, counts] = await Promise.all([
       previousRelease(prisma, release.projectId), appWideCounts(prisma, release.projectId),
     ]);
@@ -49,6 +53,7 @@ export default async function BuilderReleaseDetailPage({
         <CardContent>
           {release.invitationDraft != null && !saved ? <p role="alert" className="mb-4 text-danger">Saved link settings could not be read. Review the scope, places and expiration before publishing.</p> : null}
           <ReleaseUploadForm key={release.id} projectId={release.projectId} projectSlug={slug} projectName={release.project.name}
+            openBetasEnabled={openBetasEnabled() && !project.betaSuspendedAt} publisherName={project.publisherName}
             packageName={release.project.androidPackageName} previous={previous} counts={counts}
             groups={release.project.testerGroups.map(({ id, name }) => ({ id, name }))}
             draft={{ id: release.id, version: release.versionName, policy, invitation: saved?.invitation,
@@ -58,8 +63,9 @@ export default async function BuilderReleaseDetailPage({
       <form action={trashReleaseAction} className="mt-5"><input type="hidden" name="releaseId" value={release.id} /><input type="hidden" name="projectSlug" value={slug} /><PendingSubmitButton variant="ghost" idleLabel="Move draft to trash" pendingLabel="Moving draft..." /></form>
     </DashboardFrame>;
   }
-  const sharing = releaseSharing(release, release.project.inviteLinks, query.invite);
   const { analytics } = release;
+  const uniqueTesters = await getReleaseTesterCount(release);
+  const signer = betaListing ? signerFingerprint(release.buildAsset) : null;
 
   return (
     <DashboardFrame
@@ -77,16 +83,17 @@ export default async function BuilderReleaseDetailPage({
         downloadCount={release.downloadEvents.length}
       />
       <div className="mb-6">
-        {release.status === "PUBLISHED" ?
-          <ReleaseSharing sharing={sharing} href={`/builder/apps/${slug}/invites?releaseId=${release.id}`}
+        {betaListing ? <PublisherListing release={release} /> : release.status === "PUBLISHED" ?
+          <ReleaseSharing sharing={releaseSharing(release, project.inviteLinks, query.invite)} href={`/builder/apps/${slug}/invites?releaseId=${release.id}`}
             title={query.published ? "Your release is published" : "Share this release"} />
           : <p role="status" className="rounded-xl border border-border p-4 text-sm">This version is archived. Republish it below to restore downloads.</p>}
       </div>
-      <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+      <div className={betaListing ? "min-w-0" : "grid gap-6 xl:grid-cols-[1.1fr_0.9fr]"}>
         <Card className="rounded-[1.75rem]">
           <CardHeader>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <CardTitle>Release metadata</CardTitle>
+              {!betaListing && <Badge>Private</Badge>}
               <Badge variant="brand">{release.status}</Badge>
             </div>
             <CardDescription>Server-side finalized after the APK reached private storage.</CardDescription>
@@ -96,7 +103,10 @@ export default async function BuilderReleaseDetailPage({
               <div><span className="text-muted-foreground">Version</span><div className="mt-1 font-semibold">{release.versionName} ({release.versionCode})</div></div>
               <div><span className="text-muted-foreground">Published</span><div className="mt-1 font-semibold">{format(release.publishedAt, "PPP p")}</div></div>
               <div><span className="text-muted-foreground">APK size</span><div className="mt-1 font-semibold">{release.buildAsset ? formatBytes(release.buildAsset.fileSizeBytes) : "Unknown"}</div></div>
-              <div><span className="text-muted-foreground">Signature marker</span><div className="mt-1 font-semibold">{release.buildAsset?.hasApkSignature ? "Detected" : "Not detected"}</div></div>
+              {betaListing?.mode === "PUBLIC" || signer ?
+                <div className="min-w-0"><span className="text-muted-foreground">Signing certificate (SHA-256)</span>
+                  <div className="mt-1 break-all font-mono text-xs">{signer ? `Verified: ${signer}` : "Not verified"}</div></div>
+                : <div><span className="text-muted-foreground">Signature marker</span><div className="mt-1 font-semibold">{release.buildAsset?.hasApkSignature ? "Detected" : "Not detected"}</div></div>}
             </div>
             <div className="rounded-[1.3rem] bg-muted/70 p-4 whitespace-pre-wrap leading-7 text-muted-foreground">{release.changelog}</div>
             <details className="min-w-0 rounded-[1.3rem] border border-border bg-card p-4">
@@ -110,13 +120,13 @@ export default async function BuilderReleaseDetailPage({
           </CardContent>
         </Card>
 
-        <AccessPolicySummary
+        {!betaListing && <AccessPolicySummary
           description="Policy-driven rules evaluated server-side before view, download, and feedback access."
           policy={release.accessPolicy}
-        />
+        />}
       </div>
 
-      <details className="mt-6 rounded-[1.75rem] border border-border bg-card p-5">
+      {!betaListing && <details className="mt-6 rounded-[1.75rem] border border-border bg-card p-5">
         <summary className="cursor-pointer font-semibold">Change who can access this release</summary>
         <Card className="mt-4 border-0 shadow-none">
         <CardHeader><CardTitle>Edit access policy</CardTitle><CardDescription>Allowlist entries require a linked wallet. SGT verification checks that wallet, not the phone currently being used.</CardDescription></CardHeader>
@@ -137,7 +147,7 @@ export default async function BuilderReleaseDetailPage({
             />
         </CardContent>
         </Card>
-      </details>
+      </details>}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
         <Card className="rounded-[1.75rem]">
@@ -146,13 +156,16 @@ export default async function BuilderReleaseDetailPage({
             <CardDescription>Who opened this version, requested a download, and shared feedback.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3 text-sm text-foreground">
-            <div>Links for this version: {release.inviteLinks.length}</div>
-            <div>Invite claims: {analytics.claims}</div>
-            <div>Waiting for access: {analytics.pendingClaims}</div>
-            <div>Places granted (not revoked): {analytics.grantedPlaces}</div>
-            <div>Revoked claims: {analytics.revokedClaims}</div>
-            <div>Places used: {analytics.occupiedPlaces}</div>
-            <div>Testers with a place: {analytics.uniqueTesters}</div>
+            {betaListing ? <div>Enrolled testers: {uniqueTesters}</div> : <>
+              <div>Unique testers: {uniqueTesters}</div>
+              {release._count.enrollments > 0 && <div>Personal retests accepted: {release._count.enrollments}</div>}
+              <div>Links for this version: {release.inviteLinks.length}</div>
+              <div>Invite claims: {analytics.claims}</div>
+              <div>Waiting for access: {analytics.pendingClaims}</div>
+              <div>Places granted (not revoked): {analytics.grantedPlaces}</div>
+              <div>Revoked claims: {analytics.revokedClaims}</div>
+              <div>Invite places used: {analytics.occupiedPlaces}</div>
+            </>}
             <div>Account viewers: {analytics.viewers.accounts}</div>
             <div>Guest viewers: {analytics.viewers.guests}</div>
             <div>Download links issued: {release.downloadEvents.length}</div>
@@ -161,7 +174,7 @@ export default async function BuilderReleaseDetailPage({
             <details className="text-xs leading-6 text-muted-foreground">
               <summary className="cursor-pointer font-medium text-foreground">How these numbers work</summary>
               <p className="mt-2">The same email or wallet account counts once for this version, including recovered guest activity. Guests are browser identities, not unique people. Events without an account are excluded from unique counts. Download links issued include repeat requests, not confirmed downloads or installs.</p>
-              <p className="mt-2">Claims include this version, app-wide invitations and granted invitations allowing access to earlier builds. App-wide places are shared across versions. Revoked places still consume capacity; closing a link does not revoke an existing place. Wallet, group and SGT requirements are checked again before downloading.</p>
+              {!betaListing && <p className="mt-2">Unique testers include non-revoked grants and accepted personal retests, counted once per identity. Retests do not consume invite places. Claims include this version, app-wide invitations and granted invitations allowing access to earlier builds. App-wide places are shared across versions. Revoked places still consume capacity; closing a link does not revoke an existing place. Wallet, group and SGT requirements are checked again before downloading.</p>}
             </details>
           </CardContent>
         </Card>

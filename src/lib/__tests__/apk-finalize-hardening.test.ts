@@ -2,6 +2,12 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import { describe, beforeEach, expect, it, vi } from "vitest";
 import { apkFixture } from "@/tests/fixtures/apk";
 
+const assetFields = vi.hoisted(() => ({} as { signerSha256?: string }));
+vi.mock("@prisma/client", async (importOriginal) => {
+  const client = await importOriginal<typeof import("@prisma/client")>();
+  return { ...client, Prisma: { ...client.Prisma, BuildAssetScalarFieldEnum: assetFields } };
+});
+
 const mocks = vi.hoisted(() => ({
   upload: { findFirst: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
   project: { findFirst: vi.fn(), update: vi.fn() },
@@ -45,6 +51,7 @@ let localPath: string;
 const invoke = () => POST(new Request("http://localhost/api/uploads/releases/upload/finalize", { method: "POST" }), { params: Promise.resolve({ sessionId: "upload" }) });
 
 beforeEach(() => {
+  assetFields.signerSha256 = "signerSha256";
   for (const group of Object.values(mocks)) {
     if (typeof group === "function") {
       if (group !== mocks.transaction) group.mockReset();
@@ -78,6 +85,32 @@ beforeEach(() => {
 });
 
 describe("APK finalize security contract", () => {
+  it("persists only the inspected signer and returns it on replay without inspecting again", async () => {
+    const signerSha256 = "cd".repeat(32);
+    upload.draftJson = { ...(upload.draftJson as object), signerSha256: "ff".repeat(32) };
+    mocks.inspect.mockResolvedValueOnce({ ...metadata, signerSha256 });
+    const response = await invoke();
+    expect(response.status).toBe(200);
+    const original = await response.json();
+    expect(original.metadata).toMatchObject({ signerSha256, signatureMarkerDetected: true });
+    expect(mocks.asset.create).toHaveBeenCalledWith({ data: expect.objectContaining({ signerSha256 }) });
+    mocks.asset.findUnique.mockResolvedValue({
+      ...mocks.asset.create.mock.calls[0][0].data,
+      release: { ...metadata, createdById: "builder", deletedAt: null,
+        project: { androidPackageName: metadata.packageName, deletedAt: null } },
+    });
+    expect(await (await invoke()).json()).toEqual(original);
+    expect(mocks.inspect).toHaveBeenCalledOnce();
+    expect(mocks.asset.create).toHaveBeenCalledOnce();
+  });
+  it("does not pass an unknown column to the previous generated client", async () => {
+    delete assetFields.signerSha256;
+    mocks.inspect.mockResolvedValueOnce({ ...metadata, signerSha256: "cd".repeat(32) });
+    const response = await invoke();
+    expect(response.status).toBe(200);
+    expect((await response.json()).metadata.signerSha256).toBeNull();
+    expect(mocks.asset.create.mock.calls[0][0].data).not.toHaveProperty("signerSha256");
+  });
   it("persists the invitation with the validated draft even if it expired during inspection", async () => {
     const invitation = { scope: "project", maxUses: 5, expiresAt: "2000-01-01T12:00:00.000Z" };
     upload.draftJson = { ...(upload.draftJson as object), invitation, accessPolicy: { testerGroupId: "qa", requireVerifiedSeeker: true } };
@@ -97,7 +130,9 @@ describe("APK finalize security contract", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ releaseId: "draft-release", metadata: { packageName: metadata.packageName, fileSizeBytes: expectedSize.toString() } });
     expect(mocks.release.create).toHaveBeenCalledWith({ data: expect.objectContaining({ status: "DRAFT" }) });
-    expect(mocks.asset.create).toHaveBeenCalledWith({ data: expect.objectContaining({ storageKey: finalKey, sha256Checksum: metadata.sha256Checksum }) });
+    expect(mocks.asset.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      storageKey: finalKey, sha256Checksum: metadata.sha256Checksum, signerSha256: null,
+    }) });
     expect(mocks.put).toHaveBeenCalledWith(expect.objectContaining({ key: finalKey, filePath: localPath }));
     expect(mocks.task.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({
       storageKey: upload.storageKey, resourceType: "UploadStaging",
@@ -121,7 +156,7 @@ describe("APK finalize security contract", () => {
     });
     const response = await invoke();
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ releaseId: "draft-release", metadata: { versionCode: 42 } });
+    expect(await response.json()).toMatchObject({ releaseId: "draft-release", metadata: { versionCode: 42, signerSha256: null } });
     expect(mocks.asset.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { storageKey: finalKey } }));
     expect(mocks.download).not.toHaveBeenCalled();
     expect(mocks.profile.update).not.toHaveBeenCalled();

@@ -1,4 +1,5 @@
 import { prisma } from "@/src/lib/db";
+import { releaseAnalyticsClaimScope } from "@/src/lib/analytics";
 
 type BuilderStatsRow = {
   claims: bigint;
@@ -28,6 +29,24 @@ function identities(accounts: bigint, guests: bigint) {
   return { accounts: count(accounts), guests: count(guests), total: count(accounts + guests) };
 }
 
+// BetaEnrollment is unique per (releaseId, userId). Only private builds with
+// both grants and personal retests need another query to resolve the overlap.
+export async function getReleaseTesterCount(release: {
+  id: string; projectId: string; publishedAt: Date; betaListing: { id: string } | null;
+  _count: { enrollments: number }; analytics: { uniqueTesters: number };
+}) {
+  if (release.betaListing || !release.analytics.uniqueTesters) return release._count.enrollments;
+  if (!release._count.enrollments) return release.analytics.uniqueTesters;
+  return prisma.user.count({
+    where: { OR: [
+      { betaEnrollments: { some: { releaseId: release.id } } },
+      { inviteClaims: { some: {
+        ...releaseAnalyticsClaimScope(release), grantedAt: { not: null }, revokedAt: null,
+      } } },
+    ] },
+  });
+}
+
 export async function getBuilderStats(ownerId: string) {
   // Historical totals include soft-deleted projects/releases and closed invite links.
   const [row] = await prisma.$queryRaw<BuilderStatsRow[]>`
@@ -35,18 +54,22 @@ export async function getBuilderStats(ownerId: string) {
       SELECT id FROM "AppProject" WHERE "ownerId" = ${ownerId}
     ), releases AS (
       SELECT r.id FROM "Release" r JOIN projects p ON p.id = r."projectId"
+    ), link_claims AS (
+      SELECT c."userId", c."grantedAt", c."revokedAt"
+      FROM projects p
+      JOIN "InviteLink" i ON i."projectId" = p.id
+      JOIN "InviteClaim" c ON c."inviteLinkId" = i.id
+    ), testers AS (
+      SELECT "userId" FROM link_claims WHERE "grantedAt" IS NOT NULL AND "revokedAt" IS NULL
+      UNION
+      SELECT e."userId" FROM releases r JOIN "BetaEnrollment" e ON e."releaseId" = r.id
     ), claim_stats AS (
       SELECT count(*) AS claims,
              count(*) FILTER (WHERE c."grantedAt" IS NULL AND c."revokedAt" IS NULL) AS "pendingClaims",
              count(*) FILTER (WHERE c."revokedAt" IS NOT NULL) AS "revokedClaims",
              count(c."grantedAt") FILTER (WHERE c."revokedAt" IS NULL) AS "grantedPlaces",
-             count(c."grantedAt") AS "occupiedPlaces",
-             count(DISTINCT c."userId") FILTER (
-               WHERE c."grantedAt" IS NOT NULL AND c."revokedAt" IS NULL
-             ) AS "uniqueTesters"
-      FROM projects p
-      JOIN "InviteLink" i ON i."projectId" = p.id
-      JOIN "InviteClaim" c ON c."inviteLinkId" = i.id
+             count(c."grantedAt") AS "occupiedPlaces"
+      FROM link_claims c
     ), views_by_user AS (
       SELECT v."userId", count(DISTINCT v."releaseId") AS views
       FROM releases r JOIN "ReleaseViewEvent" v ON v."releaseId" = r.id
@@ -68,6 +91,7 @@ export async function getBuilderStats(ownerId: string) {
       FROM downloads_by_user d LEFT JOIN "User" u ON u.id = d."userId" AND u.id <> ''
     )
     SELECT c.*, v.*, d.*,
+           (SELECT count(*) FROM testers) AS "uniqueTesters",
            (SELECT count(*) FROM releases r JOIN "FeedbackReport" f ON f."releaseId" = r.id) AS feedback,
            (SELECT count(*) FROM projects) AS "retainedProjectCount",
            (SELECT count(*) FROM releases) AS "retainedReleaseCount"

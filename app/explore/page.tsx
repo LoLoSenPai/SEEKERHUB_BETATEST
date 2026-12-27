@@ -1,0 +1,96 @@
+import type { Metadata } from "next";
+import Image from "next/image";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BadgeCheck, CircleCheck, SearchX, Smartphone, Sparkles, Wallet } from "lucide-react";
+import { AppIcon } from "@/src/features/project-media/app-media";
+import { PrivateMediaImage } from "@/src/features/project-media/private-media-image";
+import { BetaFrame } from "@/src/features/betas/beta-frame";
+import { audiences, categories, exploreFilters, exploreUrl, type BetaCard } from "@/src/features/betas/catalog";
+import { ExploreTools } from "@/src/features/betas/explore-tools";
+import { getExplore } from "@/src/features/betas/queries";
+import { getSession } from "@/src/lib/session";
+import styles from "@/src/features/betas/explore.module.css";
+
+export const metadata: Metadata = {
+  title: "Explore Android betas | SeekerHub",
+  description: "Try new Android apps and games before launch. Find a beta, test the APK and send feedback straight to the developer.",
+};
+
+function Listing({ beta, wide = false, feature = false }: { beta: BetaCard; wide?: boolean; feature?: boolean }) {
+  const banner = beta.media.find(m => m.kind === "BANNER");
+  const Gate = beta.audience === "SGT" ? BadgeCheck : beta.audience === "WALLET" ? Wallet : Smartphone;
+  const fallback = <div className={styles.coverType} aria-hidden="true">{beta.name.slice(0, 1)}</div>;
+  return <article className={styles.listing} data-wide={wide}>
+    <Link href={"/beta/" + beta.id} prefetch={false} aria-label={"View " + beta.name + " beta"} className={styles.card}>
+      <div className={styles.cover} data-category={beta.category}>
+        {banner ? <PrivateMediaImage id={banner.id} src={banner.url} alt="" width={banner.width} height={banner.height} fallback={fallback} /> : fallback}
+        {feature && <span className={styles.featured}><Sparkles size={16} aria-hidden="true" />Featured beta</span>}
+      </div>
+      <div className={styles.copy}>
+        <div className={styles.identity}>
+          <AppIcon media={beta.media} name={beta.name} className={styles.icon} />
+          <div>
+            <div className={styles.kicker}>{categories[beta.category]}</div>
+            <h3>{beta.name}</h3>
+            <p className={styles.publisher}>by {beta.publisherName}</p>
+          </div>
+        </div>
+        <p className={styles.description}>{beta.description || beta.testingFocus}</p>
+        <div className={styles.facts}>
+          <span><Gate size={16} aria-hidden="true" />{audiences[beta.audience]}</span>
+          <span><ArrowDownToLine size={15} aria-hidden="true" />{beta.size}</span>
+        </div>
+        <div className={styles.cardBottom}>
+          {beta.joined ? <span><CircleCheck size={16} aria-hidden="true" />Joined</span> :
+            <span>{beta.remaining !== null ? beta.remaining + (beta.remaining === 1 ? " spot left" : " spots left") : "Open to testers"}</span>}
+          <span className={styles.open}>{beta.joined ? "View beta" : "See details"}<ArrowUpRight size={17} aria-hidden="true" /></span>
+        </div>
+      </div>
+    </Link>
+  </article>;
+}
+
+export default async function ExplorePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [session, params] = await Promise.all([getSession(), searchParams]);
+  const filters = exploreFilters(params);
+  const results = await getExplore(filters, session?.user.id);
+  if (!results) notFound();
+  const { cards, page, pages, count } = results;
+  const filtered = Boolean(filters.category || filters.access || filters.q);
+  const spotlight = page === 1 && !filtered && cards[0]?.featured ? cards[0] : null;
+  const regular = spotlight ? cards.slice(1) : cards;
+  const path = exploreUrl(filters);
+
+  return <BetaFrame session={session} path={path}>
+    <section className={styles.intro}>
+      <div>
+        <h1>Explore <em>betas.</em></h1>
+        <p>Try Android apps before launch. Tell the people building them what works and what doesn’t.</p>
+      </div>
+      <Image src="/images/explore.webp" width={1280} height={358} alt="" unoptimized priority />
+    </section>
+    <ExploreTools key={path} filters={filters} />
+    <section aria-labelledby="results-title" className={styles.results}>
+      <h2 id="results-title">
+        <span className="brand-sun" aria-hidden="true" />
+        {filtered ? "Search results" : "Open now"} <span className={styles.count}>{count}</span>
+      </h2>
+      {spotlight && <Listing beta={spotlight} wide feature />}
+      {regular.length > 0 && <div className={styles.grid}>
+        {regular.map(beta => <Listing key={beta.id} beta={beta} wide={count === 1} />)}
+      </div>}
+      {!count && <div className={styles.empty}>
+        {filtered && <SearchX size={32} aria-hidden="true" />}
+        <h3>{filtered ? "No matching betas" : "No open betas right now"}</h3>
+        <p>{filtered ? "Try a different search or remove the filters." : "Check back when the next build is ready, or open a private invitation from a developer."}</p>
+        <Link href={filtered ? "/explore" : "/builder/apps/new"}>{filtered ? "Clear filters" : "Publish your own beta"}<ArrowRight size={18} aria-hidden="true" /></Link>
+      </div>}
+      {pages > 1 && <nav aria-label="Results pages" className={styles.pagination}>
+        {page > 1 && <Link href={exploreUrl({ ...filters, page: page - 1 })}><ArrowLeft size={16} aria-hidden="true" />Previous</Link>}
+        <span>{page} / {pages}</span>
+        {page < pages && <Link href={exploreUrl({ ...filters, page: page + 1 })}>Next<ArrowRight size={16} aria-hidden="true" /></Link>}
+      </nav>}
+    </section>
+  </BetaFrame>;
+}

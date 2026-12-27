@@ -4,6 +4,7 @@
 const { parentPort, workerData } = require("node:worker_threads");
 const yauzl = require("yauzl");
 const ManifestParser = require("@devicefarmer/adbkit-apkreader/lib/apkreader/parser/manifest");
+const { readApkSigner } = require("./apk-signer.mjs");
 
 const MAX_MANIFEST_BYTES = 4 * 1024 * 1024;
 const MAX_ENTRIES = 100000;
@@ -176,8 +177,13 @@ async function inspect(filePath) {
   });
 }
 
+async function inspectSnapshot(filePath) {
+  const manifest = await inspect(filePath);
+  return { ...manifest, signerSha256: await readApkSigner(filePath) };
+}
+
 if (parentPort && workerData?.apkManifestWorker === true) {
-  inspect(workerData.filePath).then(
+  inspectSnapshot(workerData.filePath).then(
     (result) => parentPort.postMessage({ result }),
     (error) => parentPort.postMessage({ error: error.message }),
   );

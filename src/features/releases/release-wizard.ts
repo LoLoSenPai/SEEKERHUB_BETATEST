@@ -27,6 +27,42 @@ export type Audience = {
 };
 export type LinkSettings = { scope: "release" | "project" | "existing"; limit: string; expiry: string };
 export const initialLink: LinkSettings = { scope: "release", limit: "", expiry: "" };
+export type Beta = NonNullable<PublishReleaseInput["invitation"]["beta"]>;
+export type BetaAudience = "android" | "wallet" | "seeker";
+export type Distribution = Omit<Beta, "mode"> & {
+  mode: "PRIVATE" | Beta["mode"];
+  audience: BetaAudience;
+  link: LinkSettings;
+};
+export const betaCategories = {
+  GAMES: "Games", DEFI: "DeFi", SOCIAL: "Social", TOOLS: "Tools", OTHER: "Other",
+} satisfies Record<Beta["category"], string>;
+export const betaAudiences = {
+  android: "Android", wallet: "Solana wallet", seeker: "Seeker Genesis Token",
+} satisfies Record<BetaAudience, string>;
+
+export function initialDistribution(publisherName?: string | null, draft?: {
+  policy?: Policy; invitation?: PublishReleaseInput["invitation"];
+}): Distribution {
+  const saved = draft?.invitation?.beta;
+  const policy = saved ? draft?.policy : undefined;
+  return {
+    mode: saved?.mode ?? "PRIVATE",
+    category: saved?.category ?? "OTHER",
+    publisherName: saved?.publisherName ?? publisherName?.trim() ?? "",
+    testingFocus: saved?.testingFocus ?? "",
+    audience: policy?.requireVerifiedSeeker ? "seeker" : policy?.requireLinkedWallet ? "wallet" : "android",
+    link: saved ? linkFromInvitation(draft?.invitation) : initialLink,
+  };
+}
+
+export function betaPolicy(audience: BetaAudience): Policy {
+  return {
+    requireInviteAcceptance: false, testerGroupId: null, walletAllowlist: [],
+    requireLinkedWallet: audience !== "android", requireVerifiedSeeker: audience === "seeker",
+    requireSolanaMobile: false, allowPreviousReleases: false,
+  };
+}
 
 export function copyPolicy(policy: Omit<Policy, "walletAllowlist"> & {
   walletEntries: Array<{ address: string }>;
@@ -137,18 +173,36 @@ export function preparePublication(notes: string, audience: Audience, link: Link
       throw new Error("Enter a valid Solana address on each line.");
     }
   }
-  const { scope, limit, expiry } = requireInviteAcceptance ? link : initialLink;
-  if (scope === "existing") return { changelog, accessPolicy, invitation: { scope, maxUses: null, expiresAt: null } };
+  return { changelog, accessPolicy, invitation: prepareLink(requireInviteAcceptance ? link : initialLink) };
+}
+
+function prepareLink({ scope, limit, expiry }: LinkSettings): PublishReleaseInput["invitation"] {
+  if (scope === "existing") return { scope, maxUses: null, expiresAt: null };
   const maxUses = limit ? Number(limit) : null;
   if (maxUses !== null && (!/^\d+$/.test(limit) || !Number.isSafeInteger(maxUses) || maxUses < 1 || maxUses > 10_000)) {
     throw new Error("Tester places must be between 1 and 10,000, or empty for unlimited.");
   }
   const date = expiry ? new Date(expiry) : null;
   if (date && !(date.getTime() > Date.now())) throw new Error("Choose an expiration in the future.");
-  return { changelog, accessPolicy, invitation: { scope, maxUses, expiresAt: date?.toISOString() ?? null } };
+  return { scope, maxUses, expiresAt: date?.toISOString() ?? null };
+}
+
+export function prepareBetaPublication(notes: string, settings: Distribution): PublishReleaseInput {
+  const { mode, category, audience, link } = settings;
+  if (mode === "PRIVATE") throw new Error("Choose how to share this beta.");
+  const publisherName = settings.publisherName.trim();
+  const testingFocus = settings.testingFocus.trim();
+  if (publisherName.length < 2 || publisherName.length > 64) throw new Error("Enter a public publisher name (2 to 64 characters).");
+  if (!testingFocus || testingFocus.length > 500) throw new Error("Describe what to test (1 to 500 characters).");
+  return {
+    changelog: checkNotes(notes),
+    accessPolicy: betaPolicy(audience),
+    invitation: { ...prepareLink({ ...link, scope: "release" }), beta: { mode, category, publisherName, testingFocus } },
+  };
 }
 
 export function needsConfirmation(previous: PreviousRelease | null, input: PublishReleaseInput) {
+  if (input.invitation.beta) return true;
   if (input.accessPolicy.requireInviteAcceptance && input.invitation.scope === "project") return true;
   if (!previous) return input.accessPolicy.allowPreviousReleases;
   return !previous.policy || isPolicyAudienceBroadened(previous.policy, input.accessPolicy);

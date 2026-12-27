@@ -22,6 +22,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ rele
         project: {
           ownerId: session.user.id,
           deletedAt: null,
+          betaSuspendedAt: null,
         },
       },
       include: {

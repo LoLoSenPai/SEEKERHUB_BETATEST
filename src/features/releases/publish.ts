@@ -3,6 +3,7 @@ import { prisma } from "@/src/lib/db";
 import { AppError } from "@/src/lib/errors";
 import { createInviteToken, encryptInviteToken, hashInviteToken } from "@/src/lib/invite";
 import { isTransactionConflict } from "@/src/lib/prisma-errors";
+import { publishBeta } from "@/src/features/betas/publication";
 import type { PublishReleaseInput } from "./publish-input";
 import { appWideCounts, previousRelease } from "./publication-context";
 import { existingTesters, needsConfirmation } from "./release-wizard";
@@ -77,7 +78,11 @@ export async function publishRelease(userId: string, releaseId: string, input: P
           } });
           inviteId = invite.id;
         }
-        await tx.auditLog.create({ data: { actorUserId: userId, action: "release.published", targetType: "Release", targetId: releaseId, metadataJson: { inviteId } } });
+        const listingId = await publishBeta(tx, release, input);
+        await tx.auditLog.create({ data: {
+          actorUserId: userId, action: "release.published", targetType: "Release", targetId: releaseId,
+          metadataJson: { inviteId, ...(listingId ? { listingId, mode: input.invitation.beta?.mode } : {}) },
+        } });
         return { release: { ...release, invitationDraft: null, status: "PUBLISHED" as const, changelog: input.changelog, publishedAt }, alreadyPublished: false, inviteId };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     } catch (error) {

@@ -34,7 +34,8 @@ describe("server-authorized combined challenge", () => {
     expect(result.message).toContain(`SGT access context: release:${releaseId}`);
     expect(result.message).toContain("does not prove that the current device is a Seeker");
     expect(mocks.release).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
-      id: releaseId, status: "PUBLISHED", deletedAt: null, project: { deletedAt: null }, accessPolicy: { requireVerifiedSeeker: true },
+      id: releaseId, status: "PUBLISHED", deletedAt: null, project: { deletedAt: null, betaSuspendedAt: null },
+      OR: expect.arrayContaining([{ betaListing: null }]), accessPolicy: { requireVerifiedSeeker: true },
     }) }));
     expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ purpose: "SIGN_IN_AND_VERIFY_SGT", address }) }));
     expect(mocks.rate).toHaveBeenCalledWith(expect.objectContaining({ action: "wallet.challenge" }));
@@ -50,10 +51,10 @@ describe("server-authorized combined challenge", () => {
     expect(message).toContain(`SGT access context: invite:invite-id;release:${releaseId}`);
     expect(message).not.toContain(token);
     expect(mocks.invite).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
-      tokenHash: `hash:${token}`, revokedAt: null, project: { deletedAt: null }, OR: expect.any(Array),
+      tokenHash: `hash:${token}`, revokedAt: null, project: { deletedAt: null, betaSuspendedAt: null }, OR: expect.any(Array),
     }) }));
     expect(mocks.release).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
-      projectId: "project-id", accessPolicy: { requireVerifiedSeeker: true },
+      projectId: "project-id", betaListing: null, accessPolicy: { requireVerifiedSeeker: true },
     }) }));
   });
 

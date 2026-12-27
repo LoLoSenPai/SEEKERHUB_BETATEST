@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as submit } from "@/app/api/feedback/route";
 import { PATCH as update } from "@/app/api/feedback/[id]/route";
 import { POST as read } from "@/app/api/feedback/[id]/read/route";
+import { POST as builderRead } from "@/app/api/feedback/[id]/builder-read/route";
+import { POST as message } from "@/app/api/feedback/[id]/messages/route";
 import { POST as retest } from "@/app/api/feedback/[id]/retest/route";
 import { PATCH as disable } from "@/app/api/feedback/[id]/notifications/route";
 import { AppError } from "@/src/lib/errors";
@@ -9,7 +11,7 @@ import { hasUnreadReply, statusLabels } from "./feedback";
 
 const mocks = vi.hoisted(() => ({
   session: vi.fn(), builder: vi.fn(), release: vi.fn(), rate: vi.fn(), device: vi.fn(),
-  create: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn(), target: vi.fn(), result: vi.fn(), send: vi.fn(),
+  create: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn(), target: vi.fn(), result: vi.fn(), send: vi.fn(), append: vi.fn(),
 }));
 vi.mock("@/src/lib/email", () => ({ sendTransactionalEmail: mocks.send }));
 vi.mock("@/src/lib/env", () => ({ getServerEnv: () => ({ BETTER_AUTH_URL: "https://hub.example.test" }) }));
@@ -23,7 +25,7 @@ vi.mock("@/src/lib/db", () => ({
     deviceProfile: { findFirst: mocks.device },
     release: { findFirst: mocks.target },
     $transaction: (work: (tx: object) => Promise<void>) => work({
-      feedbackReport: { updateMany: mocks.updateMany }, feedbackRetest: { create: mocks.result },
+      feedbackReport: { updateMany: mocks.updateMany }, feedbackRetest: { create: mocks.result }, feedbackMessage: { create: mocks.append },
     }),
   },
 }));
@@ -37,7 +39,7 @@ const edit = { updatedAt, status: "IN_PROGRESS" };
 const targetReleaseId = "ct12345678901234567890123";
 const ready = { updatedAt, status: "READY_TO_RETEST", targetReleaseId, targetVersionCode: 42 };
 const stored = {
-  releaseId, userId: "guest", updatedAt: new Date(updatedAt), builderReply: null, repliedAt: null,
+  releaseId, userId: "guest", updatedAt: new Date(updatedAt), builderReply: null, repliedAt: null, replyReadAt: null, messages: [],
   release: { projectId: "app" }, status: "NEW", notifyByEmail: false, targetReleaseId: null,
 };
 const access = {
@@ -138,7 +140,8 @@ describe("builder updates and tester notifications", () => {
     expect(receipt.status).toBe(200);
     expect(mocks.release).toHaveBeenCalledWith(releaseId, "guest");
     const write = mocks.updateMany.mock.calls[1][0];
-    expect(write.where).toEqual({ id, userId: "guest", repliedAt: data.repliedAt, updatedAt: new Date(updatedAt), replyReadAt: null });
+    expect(write.where).toEqual({ id, userId: "guest", repliedAt: data.repliedAt, updatedAt: new Date(updatedAt),
+      OR: [{ replyReadAt: null }, { replyReadAt: { lt: data.repliedAt } }] });
     expect(hasUnreadReply({ ...data, ...write.data })).toBe(false);
   });
 
@@ -186,6 +189,95 @@ describe("builder updates and tester notifications", () => {
   });
 });
 
+describe("retest notifications and standalone replies", () => {
+  const pending = { ...stored, status: ready.status, targetReleaseId, retestInviteOffered: true, notifyByEmail: true };
+  const reply = { updatedAt, status: ready.status, builderReply: "More details?", appendReply: true };
+
+  it.each([null, targetReleaseId])("sends a reply without resolving or replacing the existing target %s", async target => {
+    mocks.findFirst.mockResolvedValue({ ...pending, targetReleaseId: target });
+    mocks.target.mockResolvedValue(null);
+    expect((await update(request(reply, "PATCH"), context)).status).toBe(200);
+    expect(mocks.target).not.toHaveBeenCalled();
+    expect(mocks.release.mock.calls).toEqual([[releaseId, "guest"], [releaseId, "guest"]]);
+    const { where, data } = mocks.updateMany.mock.calls[0][0];
+    expect(where).toMatchObject({ id, userId: "guest", updatedAt: stored.updatedAt,
+      release: { project: { ownerId: "owner", deletedAt: null } } });
+    expect(data).toEqual({ updatedAt: expect.any(Date), builderReply: reply.builderReply,
+      repliedAt: expect.any(Date), replyReadAt: null });
+    expect(mocks.append).toHaveBeenCalledTimes(1);
+    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ subject: "New feedback reply on SeekerHub" }));
+  });
+
+  it("treats a new legacy reply with the same target as text only and keeps the existing offer", async () => {
+    mocks.findFirst.mockResolvedValueOnce({ ...pending, notifyByEmail: false });
+    const response = await update(request({ ...ready, builderReply: "More details?" }, "PATCH"), context);
+    expect(response.status).toBe(200);
+    expect(mocks.release.mock.calls).toEqual([[releaseId, "guest"]]);
+    expect(mocks.target).not.toHaveBeenCalled();
+    expect(mocks.updateMany.mock.calls[0][0].data).not.toHaveProperty("retestInviteOffered");
+    expect(mocks.append).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not bypass original access, stale revisions, or validation of a replacement target", async () => {
+    mocks.findFirst.mockResolvedValue(pending);
+    mocks.release.mockResolvedValueOnce({ decision: { canViewMetadata: false } });
+    expect((await update(request(reply, "PATCH"), context)).status).toBe(409);
+    expect((await update(request({ ...reply, updatedAt: "2020-01-01T00:00:00Z" }, "PATCH"), context)).status).toBe(409);
+    mocks.target.mockResolvedValue(null);
+    expect((await update(request({ ...reply, targetReleaseId: releaseId, targetVersionCode: 1 }, "PATCH"), context)).status).toBe(409);
+    mocks.updateMany.mockResolvedValue({ count: 0 });
+    expect((await update(request(reply, "PATCH"), context)).status).toBe(409);
+    expect(mocks.updateMany).toHaveBeenCalledTimes(1);
+    expect(mocks.append).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["CLOSED", false, false], ["FIXED", true, false], ["IN_PROGRESS", true, true],
+  ] as const)("cancels the request on %s and restores only a genuinely unread reply", async (status, hasText, unread) => {
+    const messageAt = new Date("2026-01-01");
+    const previous = { ...stored, builderReply: hasText ? "Sent earlier" : null,
+      messages: hasText ? [{ createdAt: messageAt }] : [], repliedAt: hasText ? messageAt : null,
+      replyReadAt: hasText && !unread ? new Date("2026-01-02") : null };
+    mocks.findFirst.mockResolvedValueOnce(previous);
+    expect((await update(request(ready, "PATCH"), context)).status).toBe(200);
+    const requested = { ...previous, ...mocks.updateMany.mock.calls[0][0].data };
+    expect(hasUnreadReply(requested)).toBe(true);
+    expect(requested.replyReadAt).toEqual(previous.replyReadAt);
+    mocks.findFirst.mockResolvedValueOnce(requested);
+    expect((await update(request({ updatedAt: requested.updatedAt, status }, "PATCH"), context)).status).toBe(200);
+    const cancelled = { ...requested, ...mocks.updateMany.mock.calls[1][0].data };
+    expect(hasUnreadReply(cancelled)).toBe(unread);
+    expect(cancelled.repliedAt).toEqual(previous.repliedAt);
+    expect(mocks.append).not.toHaveBeenCalled();
+  });
+
+  it("keeps a closing reply unread even when the retest request was already read", async () => {
+    mocks.findFirst.mockResolvedValueOnce({ ...pending, notifyByEmail: false, repliedAt: stored.updatedAt,
+      replyReadAt: stored.updatedAt });
+    expect((await update(request({ ...reply, status: "CLOSED" }, "PATCH"), context)).status).toBe(200);
+    const { data } = mocks.updateMany.mock.calls[0][0];
+    expect(data).toMatchObject({ status: "CLOSED", retestInviteOffered: false, replyReadAt: null, repliedAt: data.updatedAt });
+    expect(mocks.append.mock.calls[0][0].data.createdAt).toEqual(data.repliedAt);
+    expect(hasUnreadReply(data)).toBe(true);
+  });
+
+  it("acknowledges a request newer than the last read message on a tester response", async () => {
+    mocks.findFirst.mockResolvedValueOnce({ ...pending, repliedAt: stored.updatedAt, replyReadAt: new Date("2026-01-02") });
+    expect((await message(request({ updatedAt, body: "Checking now" }), context)).status).toBe(200);
+    const { data } = mocks.updateMany.mock.calls[0][0];
+    expect(data.replyReadAt).toEqual(data.testerRepliedAt);
+    expect(hasUnreadReply({ repliedAt: stored.updatedAt, replyReadAt: data.replyReadAt })).toBe(false);
+  });
+
+  it("does not echo legacy text or acknowledge a tester message on a status change", async () => {
+    mocks.findFirst.mockResolvedValueOnce({ ...stored, builderReply: "Old text", testerRepliedAt: stored.updatedAt });
+    await update(request({ ...edit, builderReply: "Old text" }, "PATCH"), context);
+    expect(mocks.append).not.toHaveBeenCalled();
+    expect(mocks.updateMany.mock.calls[0][0].data).toEqual({ status: edit.status, updatedAt: expect.any(Date) });
+  });
+});
+
 describe("retest results", () => {
   const pending = { ...stored, status: ready.status, targetReleaseId, repliedAt: stored.updatedAt, replyReadAt: null };
   const answer = { updatedAt, releaseId: targetReleaseId, fixed: true };
@@ -201,7 +293,10 @@ describe("retest results", () => {
         targetRelease: { projectId: "app", deletedAt: null, status: "PUBLISHED" } },
       data: { status, replyReadAt: expect.any(Date) },
     });
-    expect(mocks.result).toHaveBeenCalledWith({ data: { reportId: id, releaseId: targetReleaseId, fixed } });
+    const { data } = mocks.updateMany.mock.calls[0][0];
+    expect(data).toMatchObject({ testerRepliedAt: data.updatedAt, builderReadAt: null, retestInviteOffered: false });
+    expect(data.testerRepliedAt.getTime()).toBeGreaterThan(stored.updatedAt.getTime());
+    expect(mocks.result).toHaveBeenCalledWith({ data: { reportId: id, releaseId: targetReleaseId, fixed, createdAt: data.testerRepliedAt } });
   });
 
   it("rejects stale, duplicate, forged and legacy retests without appending", async () => {
@@ -233,10 +328,83 @@ describe("retest results", () => {
   });
 });
 
+describe("private conversations", () => {
+  const body = { updatedAt, body: " Works on my Seeker now! " };
+
+  it("appends an intentionally repeated reply without duplicating text on legacy status edits", async () => {
+    const reply = { ...edit, builderReply: "Thanks!" };
+    mocks.findFirst.mockResolvedValue({ ...stored, builderReply: reply.builderReply });
+    await update(request(reply, "PATCH"), context);
+    expect(mocks.append).not.toHaveBeenCalled();
+    await update(request({ ...reply, appendReply: true }, "PATCH"), context);
+    expect(mocks.append).toHaveBeenCalledTimes(1);
+  });
+
+  it("appends both roles, scoped to the report revision and the session", async () => {
+    mocks.findFirst.mockResolvedValueOnce({ ...stored, repliedAt: stored.updatedAt });
+    expect((await message(request(body), context)).status).toBe(200);
+    expect(mocks.findFirst.mock.calls[0][0].where).toEqual({ id, userId: "guest" });
+    expect(mocks.updateMany.mock.calls[0][0]).toMatchObject({
+      where: { userId: "guest", updatedAt: stored.updatedAt, status: { not: "CLOSED" } },
+      data: { builderReadAt: null, testerRepliedAt: expect.any(Date), replyReadAt: expect.any(Date) },
+    });
+    mocks.findFirst.mockResolvedValueOnce({ ...stored, testerRepliedAt: stored.updatedAt });
+    expect((await update(request({ ...edit, builderReply: " Thanks! " }, "PATCH"), context)).status).toBe(200);
+    expect(mocks.updateMany.mock.calls[1][0].data.builderReadAt).toBeInstanceOf(Date);
+    expect(mocks.append.mock.calls.map(([arg]) => arg.data)).toEqual([
+      { reportId: id, body: body.body.trim(), author: "TESTER", createdAt: expect.any(Date) },
+      { reportId: id, body: "Thanks!", author: "BUILDER", createdAt: expect.any(Date) },
+    ]);
+  });
+
+  it("rejects forged, revoked, missing, stale and closed conversations", async () => {
+    mocks.session.mockResolvedValueOnce(null);
+    expect((await message(request(body), context)).status).toBe(401);
+    for (const invalid of [{ author: "BUILDER" }, { body: " " }, { body: "x".repeat(2001) }]) {
+      expect((await message(request({ ...body, ...invalid }), context)).status).toBe(400);
+    }
+    mocks.release.mockResolvedValueOnce({ decision: { canSubmitFeedback: false } });
+    expect((await message(request(body), context)).status).toBe(404);
+    mocks.findFirst.mockResolvedValueOnce(null);
+    expect((await message(request(body), context)).status).toBe(404);
+    mocks.updateMany.mockResolvedValue({ count: 0 });
+    expect((await message(request(body), context)).status).toBe(409);
+    expect((await update(request({ ...edit, builderReply: "Retry" }, "PATCH"), context)).status).toBe(409);
+    expect(mocks.append).not.toHaveBeenCalled();
+  });
+
+  it("only lets the owner acknowledge the last tester message without changing the report revision", async () => {
+    const mark = () => builderRead(request({ testerRepliedAt: updatedAt }), context);
+    mocks.findFirst.mockResolvedValueOnce(null);
+    expect((await mark()).status).toBe(409);
+    expect((await mark()).status).toBe(200);
+    expect(mocks.updateMany.mock.calls[0][0]).toMatchObject({
+      where: { id, testerRepliedAt: stored.updatedAt, builderReadAt: null, release: { project: { ownerId: "owner" } } },
+      data: { updatedAt: stored.updatedAt, builderReadAt: expect.any(Date) },
+    });
+  });
+});
+
 describe("private opt-in emails", () => {
   const subscribed = { ...stored, notifyByEmail: true };
   const reply = { ...edit, builderReply: "Private details" };
   beforeEach(() => { mocks.findFirst.mockResolvedValue(subscribed); });
+
+  it("only offers personal invitations explicitly and never overrides a revoked tester or another audience", async () => {
+    const needs = (code: string) => ({ ...access, decision: {
+      canSubmitFeedback: false, canViewMetadata: false, reasons: [{ blocking: true, code }],
+    } });
+    for (const code of ["GROUP_REQUIRED", "TESTER_REVOKED", "WALLET_NOT_ALLOWLISTED", "INVITE_FULL"]) {
+      mocks.release.mockResolvedValueOnce(access).mockResolvedValueOnce(needs(code));
+      expect((await update(request({ ...ready, offerInvite: true }, "PATCH"), context)).status).toBe(409);
+    }
+    mocks.release.mockResolvedValueOnce(access).mockResolvedValueOnce(needs("INVITE_REQUIRED"));
+    expect((await update(request(ready, "PATCH"), context)).status).toBe(409);
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+    mocks.release.mockResolvedValueOnce(access).mockResolvedValueOnce(needs("INVITE_REQUIRED"));
+    expect((await update(request({ ...ready, offerInvite: true }, "PATCH"), context)).status).toBe(200);
+    expect(mocks.updateMany.mock.calls[0][0].data.retestInviteOffered).toBe(true);
+  });
 
   it.each([reply, ready, { ...ready, builderReply: reply.builderReply }])("notifies once for a new reply or retest", async body => {
     mocks.findFirst.mockResolvedValueOnce(subscribed).mockResolvedValueOnce({ ...subscribed, targetReleaseId });
@@ -271,7 +439,8 @@ describe("private opt-in emails", () => {
       .mockResolvedValueOnce({ ...subscribed, targetReleaseId });
     expect((await update(request(ready, "PATCH"), context)).status).toBe(200);
     expect(mocks.send).toHaveBeenCalledTimes(1);
-    expect(mocks.updateMany.mock.calls[0][0].data).toMatchObject({ repliedAt: expect.any(Date), replyReadAt: null });
+    expect(mocks.updateMany.mock.calls[0][0].data).toMatchObject({ repliedAt: expect.any(Date) });
+    expect(mocks.updateMany.mock.calls[0][0].data).not.toHaveProperty("replyReadAt");
   });
 
   it("keeps a successful update when the provider fails", async () => {

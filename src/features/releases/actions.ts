@@ -57,7 +57,7 @@ async function saveReleasePolicy(formData: FormData) {
 
   const release = await prisma.$transaction(async (tx) => {
     const release = await tx.release.findFirst({
-      where: { id: releaseId, deletedAt: null, project: { ownerId: session.user.id, deletedAt: null } },
+      where: { id: releaseId, deletedAt: null, betaListing: null, project: { ownerId: session.user.id, deletedAt: null } },
       include: { project: true, accessPolicy: { include: { walletEntries: true } } },
     });
     if (!release) throw new PolicyFormError("Release not found.");

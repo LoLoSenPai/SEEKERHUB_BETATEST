@@ -7,7 +7,7 @@ import { InviteLinkCopyButton } from "./invite-link-copy-button";
 
 const subscribe = () => () => {};
 
-export function ShareControls({ url, direct = false }: { url: string; direct?: boolean }) {
+export function ShareControls({ url, direct = false, beta = false }: { url: string; direct?: boolean; beta?: boolean }) {
   const canShare = useSyncExternalStore(subscribe, () => typeof navigator.share === "function", () => false);
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -39,7 +39,8 @@ export function ShareControls({ url, direct = false }: { url: string; direct?: b
   }
 
   return <div className="flex min-w-0 flex-wrap items-center gap-2">
-    <InviteLinkCopyButton url={url} label={direct ? "Copy release link" : "Copy invite link"} />
+    <InviteLinkCopyButton url={url} label={beta ? "Copy beta link" : direct ? "Copy release link" : "Copy invite link"}
+      copiedLabel={beta ? "Beta link copied" : direct ? "Release link copied" : "Invite link copied"} />
     <Button size="sm" variant="outline" aria-haspopup="dialog" onClick={showCode}><QrCode className="size-4" />QR code</Button>
     {canShare ? <Button size="sm" variant="outline" onClick={share}><Share2 className="size-4" />Share</Button> : null}
     {shareError ? <p role="status" className="text-sm">Sharing unavailable. Copy the link instead.</p> : null}
@@ -48,9 +49,9 @@ export function ShareControls({ url, direct = false }: { url: string; direct?: b
         <h3 id={titleId} className="font-bold">Scan to open on Android</h3>
         <Button size="sm" variant="ghost" aria-label="Close QR code" onClick={() => dialog.current?.close()}><X className="size-5" /></Button>
       </div>
-      <canvas ref={canvas} role="img" aria-label="QR code for the private beta link" hidden={qrStatus !== "ready"} className="my-4 aspect-square w-full rounded-xl" />
+      <canvas ref={canvas} role="img" aria-label={beta ? "QR code for the beta link" : "QR code for the private beta link"} hidden={qrStatus !== "ready"} className="my-4 aspect-square w-full rounded-xl" />
       {qrStatus !== "ready" ? <p role="status" className="my-4">{qrStatus === "loading" ? "Creating QR code..." : "Could not create a QR code. Copy the link instead."}</p> : null}
-      <p className="text-sm leading-6 text-muted-foreground">Only share this code with your intended testers. The same access rules apply.</p>
+      <p className="text-sm leading-6 text-muted-foreground">{beta ? "Anyone with this code can open the beta page. Eligibility and place limits apply." : "Only share this code with your intended testers. The same access rules apply."}</p>
       <p className="mt-3 select-all break-all font-mono text-xs">{url}</p>
     </dialog>
   </div>;

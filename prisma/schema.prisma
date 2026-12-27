@@ -108,6 +108,8 @@ model User {
   testerMemberships TesterMembership[]
   testerAccesses    TesterAccess[]
   inviteClaims      InviteClaim[]
+  betaEnrollments   BetaEnrollment[]
+  betaReports       BetaReport[]
   feedbackReports   FeedbackReport[]
   testChecks        TestCheck[]
   downloadEvents    DownloadEvent[]
@@ -205,6 +207,8 @@ model AppProject {
   description        String?
   publisherName      String?
   androidPackageName String?
+  approvedSignerSha256 String?
+  betaSuspendedAt    DateTime?
   deletedAt          DateTime?
   purgeAfter         DateTime?
   createdAt          DateTime               @default(now())
@@ -270,11 +274,100 @@ model Release {
   feedbackReports   FeedbackReport[] @relation("ReportedRelease")
   retestRequests    FeedbackReport[] @relation("TargetRelease")
   retestResults     FeedbackRetest[]
+  enrollments       BetaEnrollment[]
+  betaListing       BetaListing?
   testChecks        TestCheck[]
 
   @@unique([projectId, versionCode])
   @@index([projectId, status])
   @@index([deletedAt, purgeAfter])
+}
+
+enum EnrollmentSource {
+  RETEST
+  OPEN
+}
+
+model BetaEnrollment {
+  releaseId String
+  userId    String
+  source    EnrollmentSource
+  createdAt DateTime         @default(now())
+  release   Release          @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([releaseId, userId])
+  @@index([userId, createdAt])
+}
+
+enum BetaMode {
+  UNLISTED
+  PUBLIC
+}
+
+enum BetaCategory {
+  GAMES
+  DEFI
+  SOCIAL
+  TOOLS
+  OTHER
+}
+
+enum BetaReview {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+// Pin the first publicly approved certificate independently of the project.
+// Trashing and recreating an app must not reset its approved signing identity.
+model BetaPackage {
+  packageName  String   @id
+  signerSha256 String
+  approvedAt   DateTime @default(now())
+}
+
+model BetaListing {
+  id            String       @id @default(uuid())
+  releaseId     String       @unique
+  mode          BetaMode
+  category      BetaCategory
+  review        BetaReview   @default(PENDING)
+  publisherName String
+  name          String
+  description   String?
+  testingFocus  String
+  mediaIds      String[]
+  maxSeats      Int?
+  closesAt      DateTime?
+  closedAt      DateTime?
+  reviewedAt    DateTime?
+  reviewNote    String?
+  featured      Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  release       Release      @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+  reports       BetaReport[]
+
+  @@index([mode, review, closedAt, createdAt])
+  @@index([review, updatedAt])
+}
+
+model BetaReport {
+  id         String      @id @default(cuid())
+  listingId  String
+  userId     String?
+  reason     String
+  details    String
+  createdAt  DateTime    @default(now())
+  resolvedAt DateTime?
+  listing    BetaListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  user       User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([listingId, userId])
+  @@index([resolvedAt, createdAt])
+  @@index([userId])
 }
 
 model BuildAsset {
@@ -290,6 +383,7 @@ model BuildAsset {
   uploadedAt       DateTime          @default(now())
   validatedAt      DateTime?
   hasApkSignature  Boolean           @default(false)
+  signerSha256     String?
   release          Release           @relation(fields: [releaseId], references: [id], onDelete: Cascade)
 
   @@index([uploadedAt])
@@ -499,6 +593,9 @@ model FeedbackReport {
   builderReply      String?
   targetVersion     String?
   targetReleaseId   String?
+  retestInviteOffered Boolean        @default(false)
+  testerRepliedAt   DateTime?
+  builderReadAt     DateTime?
   notifyByEmail     Boolean          @default(false)
   repliedAt         DateTime?
   replyReadAt       DateTime?
@@ -508,6 +605,7 @@ model FeedbackReport {
   release           Release          @relation("ReportedRelease", fields: [releaseId], references: [id], onDelete: Cascade)
   targetRelease     Release?         @relation("TargetRelease", fields: [targetReleaseId], references: [id], onDelete: SetNull)
   retests           FeedbackRetest[]
+  messages          FeedbackMessage[]
   screenshot        FeedbackScreenshot?
   user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   deviceProfile     DeviceProfile?   @relation(fields: [deviceProfileId], references: [id], onDelete: SetNull)
@@ -515,6 +613,23 @@ model FeedbackReport {
   @@index([releaseId, createdAt])
   @@index([userId])
   @@index([targetReleaseId])
+  @@index([updatedAt, id])
+}
+
+enum FeedbackAuthor {
+  BUILDER
+  TESTER
+}
+
+model FeedbackMessage {
+  id        String         @id @default(cuid())
+  reportId  String
+  author    FeedbackAuthor
+  body      String
+  createdAt DateTime       @default(now())
+  report    FeedbackReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([reportId, createdAt])
 }
 
 model FeedbackRetest {

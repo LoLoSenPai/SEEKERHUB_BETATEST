@@ -3,9 +3,18 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/src/lib/db";
 import { requireAdminSession } from "@/src/lib/session";
+import { restoreAfterPurge } from "@/src/features/betas/moderation";
 import { deleteObject } from "@/src/lib/storage/s3";
 import { assertUploadDeletionAllowed, settleUploadReservation, uploadTaskTypes } from "@/src/lib/storage/cleanup-uploads";
 import { assertMediaDeletionAllowed, assertMediaObjectAbsent, settleMediaDeletion } from "@/src/lib/storage/cleanup-media";
+
+export async function restoreAfterPurgeAction(formData: FormData) {
+  const admin = await requireAdminSession();
+  await restoreAfterPurge(admin.user.id, {
+    projectId: formData.get("projectId"), suspendedAt: formData.get("suspendedAt"), note: formData.get("note"),
+  });
+  revalidatePath("/admin/betas");
+}
 
 export async function setBuilderStatusAction(formData: FormData) {
   const admin = await requireAdminSession();

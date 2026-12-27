@@ -1,5 +1,6 @@
 import { format } from "date-fns";
-import { notFound } from "next/navigation";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
 import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
 import { BuilderJourney } from "@/src/components/layout/builder-journey";
 import { Badge } from "@/src/components/ui/badge";
@@ -30,7 +31,9 @@ export default async function InvitesPage({
   if (!project) {
     notFound();
   }
-  const publishedReleases = project.releases.filter((release) => release.status === "PUBLISHED");
+  const requested = project.releases.find(release => release.id === releaseId);
+  if (requested?.betaListing) redirect(`/builder/apps/${project.slug}/releases/${requested.id}`);
+  const publishedReleases = project.releases.filter((release) => release.status === "PUBLISHED" && !release.betaListing);
   const selectedRelease = publishedReleases.find((release) => release.id === releaseId);
 
   const now = new Date();
@@ -52,7 +55,7 @@ export default async function InvitesPage({
       kind="builder"
       currentPath="/builder"
       title={`${project.name} invite links`}
-      subtitle="Create a shareable link, set its tester limit, and decide which release or group it unlocks."
+      subtitle="Invite links only apply to eligible private releases. Manage public and unlisted betas from their build pages."
       identityLabel={session.user.email}
     >
       <BuilderJourney
@@ -81,7 +84,7 @@ export default async function InvitesPage({
                 <div className="mt-1">{error}</div>
               </div>
             ) : null}
-            <form action={createInviteLinkAction} className="grid gap-5">
+            {publishedReleases.length ? <form action={createInviteLinkAction} className="grid gap-5">
               <input type="hidden" name="projectId" value={project.id} />
               <input type="hidden" name="projectSlug" value={project.slug} />
               <div className="grid gap-2">
@@ -113,7 +116,9 @@ export default async function InvitesPage({
                 <InviteExpiryField />
               </div>
               <PendingSubmitButton idleLabel="Create share link" pendingLabel="Creating share link..." />
-            </form>
+            </form> : <p className="text-sm text-muted-foreground">No published private builds.{" "}
+              <Link className="font-semibold text-brand underline" href={`/builder/apps/${project.slug}#releases`}>View builds</Link>
+            </p>}
           </CardContent>
         </Card>
 

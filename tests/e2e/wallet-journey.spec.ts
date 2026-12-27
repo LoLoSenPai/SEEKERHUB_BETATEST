@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import AxeBuilder from "@axe-core/playwright";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
@@ -123,10 +124,36 @@ async function installWallet(context: BrowserContext, keypair: nacl.SignKeyPair,
   return { signedMessages, requests };
 }
 
+test("the wallet chooser explains an empty registry and restores keyboard focus", async ({ page }) => {
+  const { baseUrl } = reviewEnvironment();
+  await page.goto(baseUrl + "/sign-in");
+  const trigger = page.getByRole("button", { name: connectWalletLabel });
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  const chooser = page.getByRole("dialog", { name: "Choose a Solana wallet" });
+  await expect(chooser).toContainText("No wallet detected");
+  const close = chooser.getByRole("button", { name: "Close wallet chooser" });
+  await expect(close).toBeFocused();
+  const { violations } = await new AxeBuilder({ page }).include("dialog[open]")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  expect(violations.map(v => v.id)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(chooser).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await close.click();
+  await expect(trigger).toBeFocused();
+});
+
 async function connectWallet(page: Page, signInLabel = combinedSignInLabel) {
   await page.getByRole("button", { name: connectWalletLabel }).click();
-  // The installed adapter adds an icon alt text and a "Detected" badge.
-  await page.getByRole("button", { name: new RegExp(walletName) }).click();
+  const chooser = page.getByRole("dialog", { name: "Choose a Solana wallet" });
+  await expect(chooser.getByRole("button", { name: "Close wallet chooser" })).toBeVisible();
+  expect(await chooser.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => performance.getEntriesByType("resource")
+    .filter(r => /^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(r.name)))).toEqual([]);
+  await chooser.getByRole("button", { name: walletName + " Detected" }).click();
+  await expect(chooser).toHaveCount(0);
   await expect(page.getByRole("button", { name: signInLabel, exact: true })).toBeEnabled();
 }
 
@@ -395,6 +422,7 @@ test("Android combines sign-in explicitly and keeps linked-wallet SGT verificati
     await expect(page.getByText("One signature authorizes both", { exact: false })).toBeVisible();
     await noImplicitAuth();
     await noOverflow();
+    await expect(page.getByRole("dialog", { name: "Choose a Solana wallet" })).toHaveCount(0);
     await expect(page.locator(".wallet-adapter-modal")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("android-wallet-connected-390.png"), fullPage: true });
 

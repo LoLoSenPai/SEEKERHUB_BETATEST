@@ -63,7 +63,8 @@ describe("bounded APK manifest inspection", () => {
     await expect(readApkManifest(await file(apkFixture()), 1)).rejects.toThrow("timed out");
   });
 
-  it("traces the native worker and dependencies and runs from an isolated traced artifact", async () => {
+  // Tracing and copying the dependency tree can exceed Vitest's 5s default on busy Windows disks.
+  it("traces the native worker and dependencies and runs from an isolated traced artifact", { timeout: 30_000 }, async () => {
     const require = createRequire(import.meta.url);
     const { nodeFileTrace } = require("next/dist/compiled/@vercel/nft");
     const trace = await nodeFileTrace(["src/lib/apk-worker.ts"], {

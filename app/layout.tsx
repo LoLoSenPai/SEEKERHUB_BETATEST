@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { DM_Sans, Manrope } from "next/font/google";
 import "./globals.css";
-import "@solana/wallet-adapter-react-ui/styles.css";
 import { Providers } from "./providers";
 import { BRAND_ICONS, BRAND_NAME } from "@/src/lib/brand";
 import { Traffic } from "@/src/features/impact/traffic";

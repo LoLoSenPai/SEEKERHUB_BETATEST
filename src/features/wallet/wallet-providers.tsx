@@ -4,7 +4,7 @@ import { ConnectionProvider, WalletProvider } from "@solana/wallet-adapter-react
 import type { Adapter, WalletError } from "@solana/wallet-adapter-base";
 import { SeekerConnectWalletName } from "@solana-mobile/seeker-connect-wallet-standard";
 import { toast } from "sonner";
-import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
+import { WalletChooserProvider } from "./wallet-chooser";
 import {
   createDefaultAuthorizationCache,
   createDefaultChainSelector,
@@ -59,7 +59,7 @@ export function WalletProviders({ children }: { children: React.ReactNode }) {
   return (
     <ConnectionProvider endpoint={env.NEXT_PUBLIC_SOLANA_RPC_URL}>
       <WalletProvider wallets={configuredWalletAdapters} autoConnect onError={handleWalletError}>
-        <WalletModalProvider>{children}</WalletModalProvider>
+        <WalletChooserProvider>{children}</WalletChooserProvider>
       </WalletProvider>
     </ConnectionProvider>
   );

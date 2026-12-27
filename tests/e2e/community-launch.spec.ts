@@ -24,6 +24,12 @@ test("public traffic drops cookies, arbitrary URL data and private paths", async
   const errors: string[] = [];
   try {
     const page = await reviewPage(browser, contexts, errors);
+    const externalStyles: string[] = [];
+    page.on("request", r => {
+      if (["font", "stylesheet"].includes(r.resourceType()) && new URL(r.url()).origin !== new URL(baseUrl).origin) {
+        externalStyles.push(r.url());
+      }
+    });
     await page.context().addCookies([{ name: "test", value: "private-cookie", url: baseUrl }]);
     const sent = page.waitForResponse(baseUrl + "/api/traffic");
     await page.goto(baseUrl + "/?utm_source=discord&private=do-not-record");
@@ -38,6 +44,7 @@ test("public traffic drops cookies, arbitrary URL data and private paths", async
     expect(events).toContainEqual(["home", "discord"]);
     expect(events).toContainEqual(["click-explore", "discord"]);
     expect(JSON.stringify(events)).not.toContain("do-not-record");
+    expect(externalStyles).toEqual([]);
     await fits(page);
     const optedOut = await reviewPage(browser, contexts, errors);
     await optedOut.addInitScript(() => Object.defineProperty(navigator, "globalPrivacyControl", { value: true }));

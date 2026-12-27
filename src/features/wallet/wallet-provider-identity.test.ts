@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@solana/wallet-adapter-react", () => ({ ConnectionProvider: () => null, WalletProvider: () => null }));
-vi.mock("@solana/wallet-adapter-react-ui", () => ({ WalletModalProvider: () => null }));
+vi.mock("./wallet-chooser", () => ({ WalletChooserProvider: () => null }));
 vi.mock("@solana-mobile/seeker-connect-wallet-standard", () => ({ SeekerConnectWalletName: "Seeker Connect" }));
 vi.mock("@solana-mobile/wallet-standard-mobile", () => ({
   registerMwa: mocks.registerMwa,

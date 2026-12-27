@@ -27,9 +27,12 @@ export async function notifyFeedbackUpdate(id: string, updatedAt: Date, ready: b
     }
     await sendTransactionalEmail({
       to: user.email,
-      subject: ready ? "A retest is ready on SeekerHub" : "New feedback reply on SeekerHub",
-      text: "Sign in to view the update. You can turn off emails for this report in Feedback.",
-      actionLabel: "View feedback",
+      section: "Testing",
+      subject: ready ? "A new build is ready to retest" : "The developer replied to your feedback",
+      text: ready ? "Open your report to see what changed and how to try the new build."
+        : "Read the reply and continue the conversation in your report.",
+      actionLabel: "View report",
+      footer: "You can turn off email updates for this report in Feedback.",
       actionUrl: new URL("/tester/feedback#" + id, getServerEnv().BETTER_AUTH_URL).href,
     });
   } catch {

@@ -4,20 +4,27 @@ import { getBucketName, storageClient } from "@/src/lib/storage/s3";
 
 export const socialHeaders = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" };
 
+type ImageSource = { storageKey: string; fileSizeBytes: bigint };
+
 // The caller must authorize the media against its specific source first.
-export async function socialImage(media: { storageKey: string; fileSizeBytes: bigint } | null) {
-  const headers = socialHeaders;
+export async function readProjectJpeg(media: ImageSource | null, usage: "social" | "email") {
   if (!media || media.fileSizeBytes > 1024n * 1024n ||
-      !/^projects\/[\w-]+\/media\/[\w-]+\.webp$/.test(media.storageKey)) return new Response(null, { status: 404, headers });
-   // Return a normalized JPEG, not a redirect to a short-lived private R2 URL.
+      !/^projects\/[\w-]+\/media\/[\w-]+\.webp$/.test(media.storageKey)) return null;
   const object = await storageClient.send(new GetObjectCommand({
     Bucket: getBucketName(), Key: media.storageKey,
-  }), { abortSignal: AbortSignal.timeout(6000) });
+  }), { abortSignal: AbortSignal.timeout(usage === "email" ? 2500 : 6000) });
   if (!object.Body || object.ContentLength !== Number(media.fileSizeBytes)) {
     if (object.Body && "destroy" in object.Body) object.Body.destroy();
-    return new Response(null, { status: 404, headers });
+    return null;
   }
-  const image = await sharp(await object.Body.transformToByteArray(), { limitInputPixels: 2_000_000 })
-    .flatten({ background: "#fff7eb" }).jpeg({ quality: 85 }).toBuffer();
+  const image = sharp(await object.Body.transformToByteArray(), { limitInputPixels: 2_000_000 });
+  if (usage === "email") image.resize(104, 104, { withoutEnlargement: true });
+  return image.flatten({ background: "#fff7eb" }).jpeg({ quality: 85 }).toBuffer();
+}
+
+export async function socialImage(media: ImageSource | null) {
+  const headers = socialHeaders;
+  const image = await readProjectJpeg(media, "social");
+  if (!image) return new Response(null, { status: 404, headers });
   return new Response(new Uint8Array(image), { headers: { ...headers, "Content-Type": "image/jpeg" } });
 }

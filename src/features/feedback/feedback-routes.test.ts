@@ -222,7 +222,7 @@ describe("retest notifications and standalone replies", () => {
     expect(data).toEqual({ updatedAt: expect.any(Date), builderReply: reply.builderReply,
       repliedAt: expect.any(Date), replyReadAt: null });
     expect(mocks.append).toHaveBeenCalledTimes(1);
-    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ subject: "New feedback reply on SeekerHub" }));
+    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ subject: "The developer replied to your feedback" }));
   });
 
   it("treats a new legacy reply with the same target as text only and keeps the existing offer", async () => {

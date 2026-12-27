@@ -1,12 +1,16 @@
 import type { NotificationJob, Prisma } from "@prisma/client";
 import { activeBetaRelease, openBetasEnabled } from "@/src/features/betas/policy";
 import { sendTransactionalEmail } from "@/src/lib/email";
+import type { EmailInput } from "@/src/lib/email-template";
 import { getServerEnv } from "@/src/lib/env";
 import { needsAccountEmail } from "@/src/lib/workspace";
+import { emailApp, emailLabel, listingFields } from "./email-app";
 
-type Message = { to: string; subject: string; text: string; path: string; actionLabel: string; footer: string };
-const moderatorFooter = "You receive these alerts as a SeekerHub moderator. Sign in with an admin account.";
-const publisherFooter = "This is a service update about a beta you manage on SeekerHub.";
+type Message = Pick<EmailInput, "to" | "section" | "subject" | "heading" | "text" | "app"> & {
+  path: string; actionLabel: string; footer: string; secondary?: { path: string; label: string };
+};
+const moderatorFooter = "Sign in with an admin account to review this queue.";
+const publisherFooter = "You received this update because you manage this app.";
 
 async function resolveMessage(db: Prisma.TransactionClient, { kind, subjectId }: NotificationJob): Promise<Message | null> {
   const moderator = getServerEnv().MODERATION_EMAIL;
@@ -14,28 +18,38 @@ async function resolveMessage(db: Prisma.TransactionClient, { kind, subjectId }:
 
   if (kind === "SITE_FEEDBACK" || kind === "BETA_REPORT" || kind === "BETA_REVIEW") {
     if (!moderator) throw new Error("Missing moderation mailbox");
-    const common = { to: moderator, footer: moderatorFooter };
+    const common = { to: moderator, section: "Moderation", footer: moderatorFooter } as const;
     if (kind === "SITE_FEEDBACK") {
       const item = await db.siteFeedback.findFirst({ where: { resolvedAt: null }, select: id });
       return item && {
-        ...common, subject: "New feedback about SeekerHub", text: "There is a new message in the site feedback inbox.",
+        ...common, subject: "New website feedback", text: "Read the message and check whether the sender requested a reply.",
         path: "/admin/site-feedback", actionLabel: "View site feedback",
       };
     }
     if (kind === "BETA_REPORT") {
       const report = await db.betaReport.findFirst({ where: { resolvedAt: null }, select: id });
       return report && {
-        ...common, subject: "A beta has been reported on SeekerHub", text: "Review unresolved reports before taking action.",
+        ...common, subject: "A beta has been reported", text: "Check the report and the listing before deciding whether to pause distribution.",
         path: "/admin/betas?view=reports", actionLabel: "Review reports",
       };
     }
     if (!openBetasEnabled()) return null;
-    const pending = await db.betaListing.findFirst({
-      where: { review: "PENDING", mode: "PUBLIC", withdrawnAt: null, release: activeBetaRelease }, select: id,
-    });
-    return pending && {
-      ...common, subject: "A public beta needs review", text: "Check the submission before it appears in SeekerHub Explore.",
-      path: "/admin/betas?view=pending", actionLabel: "Review submissions",
+    const where = { review: "PENDING", mode: "PUBLIC", withdrawnAt: null, release: activeBetaRelease } as const;
+    const count = await db.betaListing.count({ where });
+    if (!count) return null;
+    const path = "/admin/betas?view=pending";
+    if (count > 1) return {
+      ...common, subject: `${count} public betas need review`, text: "Review the pending submissions before they appear in Explore.",
+      path, actionLabel: "Review submissions",
+    };
+    const pending = await db.betaListing.findFirst({ where, select: {
+      ...listingFields, release: { select: { projectId: true, versionName: true } },
+    } });
+    const app = pending && await emailApp(db, pending, pending.release);
+    return app && {
+      ...common, app, subject: `${app.label} is ready for review`, heading: "Ready for review",
+      text: "Check the build and its public listing before it appears in Explore.",
+      path, actionLabel: "Review submission",
     };
   }
 
@@ -52,10 +66,10 @@ async function resolveMessage(db: Prisma.TransactionClient, { kind, subjectId }:
     });
     if (!user || needsAccountEmail(user.email)) return null;
     return {
-      to: user.email, subject: "New tester activity on SeekerHub",
-      text: "Your testers have sent feedback, a reply or a retest result. Open your inbox to see what changed.",
+      to: user.email, section: "Publishing", subject: "New tester activity",
+      text: "Check your inbox for new feedback, replies or retest results.",
       path: "/builder/feedback", actionLabel: "View feedback",
-      footer: "You opted in to tester updates. Turn off these emails at the top of your Feedback page.",
+      footer: "You can turn off tester updates at the top of your Feedback page.",
     };
   }
 
@@ -63,14 +77,14 @@ async function resolveMessage(db: Prisma.TransactionClient, { kind, subjectId }:
     const suspended = kind === "SUSPENDED";
     const project = await db.appProject.findFirst({
       where: { id: subjectId, owner, deletedAt: null, betaSuspendedAt: suspended ? { not: null } : null },
-      select: { slug: true, owner: { select: { email: true } } },
+      select: { name: true, slug: true, owner: { select: { email: true } } },
     });
     if (!project || needsAccountEmail(project.owner.email)) return null;
     return {
-      to: project.owner.email, footer: publisherFooter,
-      subject: suspended ? "Distribution paused on SeekerHub" : "Distribution restored on SeekerHub",
-      text: suspended ? "An administrator paused distribution for your app. Open the project for details."
-        : "An administrator lifted the hold on your app. Public builds still require approval.",
+      to: project.owner.email, section: "Publishing", footer: publisherFooter,
+      subject: `${emailLabel(project.name) || "Your app"}: distribution ${suspended ? "paused" : "restored"}`,
+      text: suspended ? "An administrator paused distribution. Open your project to review the details."
+        : "The hold has been lifted. Public builds still need approval before they can appear in Explore.",
       path: "/builder/apps/" + encodeURIComponent(project.slug), actionLabel: "View project",
     };
   }
@@ -81,28 +95,41 @@ async function resolveMessage(db: Prisma.TransactionClient, { kind, subjectId }:
       betaListing: { mode: "PUBLIC", review: kind, withdrawnAt: null },
       project: { owner, deletedAt: null, betaSuspendedAt: null },
     },
-    select: { project: { select: { slug: true, owner: { select: { email: true } } } } },
+    select: {
+      projectId: true, versionName: true,
+      project: { select: { slug: true, owner: { select: { email: true } } } },
+      betaListing: { select: { ...listingFields, id: true } },
+    },
   });
-  if (!release || needsAccountEmail(release.project.owner.email)) return null;
+  if (!release?.betaListing || needsAccountEmail(release.project.owner.email)) return null;
   const approved = kind === "APPROVED";
+  const app = await emailApp(db, release.betaListing, release);
+  const manage = "/builder/apps/" + encodeURIComponent(release.project.slug) + "/releases/" + encodeURIComponent(subjectId);
+  const showListing = approved && openBetasEnabled();
   return {
-    to: release.project.owner.email, footer: publisherFooter,
-    subject: approved ? "Your SeekerHub beta was approved" : "Your SeekerHub beta needs changes",
-    text: approved ? "Your public listing was approved. Check its enrollment status and share it with testers."
-      : "Open your build to see the review notes and update your listing before resubmitting.",
-    path: "/builder/apps/" + encodeURIComponent(release.project.slug) + "/releases/" + encodeURIComponent(subjectId),
-    actionLabel: "View build",
+    to: release.project.owner.email, section: "Publishing", footer: publisherFooter, app,
+    subject: approved ? `${app.label} has been approved!` : `${app.label} needs changes`,
+    heading: approved ? "Your beta is approved" : "Changes requested",
+    text: approved
+      ? showListing ? "Check enrollment on your public listing, then share it with your community."
+        : "Public listings are currently paused. You can still manage your build."
+      : "Read the review notes, update your listing and submit it again.",
+    path: showListing ? "/beta/" + encodeURIComponent(release.betaListing.id) : manage,
+    actionLabel: showListing ? "View public listing" : approved ? "Manage build" : "View review notes",
+    secondary: showListing ? { label: "Manage build", path: manage } : undefined,
   };
 }
 
 export async function deliverNotification(db: Prisma.TransactionClient, job: NotificationJob) {
   const message = await resolveMessage(db, job);
   if (!message) return "skipped" as const;
-  const { path, footer, ...mail } = message;
+  const { path, secondary, ...mail } = message;
+  const origin = getServerEnv().BETTER_AUTH_URL;
   await sendTransactionalEmail({
     ...mail,
-    actionUrl: new URL(path, getServerEnv().BETTER_AUTH_URL).href,
-    notification: { key: "seekerhub/" + job.id, footer },
+    actionUrl: new URL(path, origin).href,
+    secondary: secondary && { label: secondary.label, url: new URL(secondary.path, origin).href },
+    notification: { key: "seekerhub/" + job.id },
   });
   return "sent" as const;
 }

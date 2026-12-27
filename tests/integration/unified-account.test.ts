@@ -120,7 +120,7 @@ async function assertSession(jar: CookieJar, id: string, email: string, emailVer
 async function magicSignIn(email: string, jar: CookieJar) {
   const index = sendTransactionalEmail.mock.calls.length;
   expect(await jsonRequest("/sign-in/magic-link", jar, { email, callbackURL: "/tester/account" })).toMatchObject({ status: true });
-  const url = capturedEmail(index, email, "Continue to SeekerHub");
+  const url = capturedEmail(index, email, "Sign in");
   await followLink(url, jar);
 }
 

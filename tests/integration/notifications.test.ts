@@ -52,10 +52,16 @@ function scopedClient(jobIds: string[], userIds: string[], releaseIds: string[],
         args.where = { AND: [args.where ?? {}, { userId: { in: userIds } }] };
         return query(args);
       } },
-      betaListing: { findFirst({ args, query }) {
-        args.where = { AND: [args.where ?? {}, { releaseId: { in: releaseIds } }] };
-        return query(args);
-      } },
+      betaListing: {
+        findFirst({ args, query }) {
+          args.where = { AND: [args.where ?? {}, { releaseId: { in: releaseIds } }] };
+          return query(args);
+        },
+        count({ args, query }) {
+          args.where = { AND: [args.where ?? {}, { releaseId: { in: releaseIds } }] };
+          return query(args);
+        },
+      },
     },
   }) as unknown as Prisma.TransactionClient;
 }
@@ -266,7 +272,7 @@ integration("PostgreSQL notification outbox", () => {
     expect(send).toHaveBeenCalledTimes(2);
   });
 
-  it("only sends generic moderator inbox links and suppresses disabled public reviews", async () => {
+  it("keeps moderator links private and suppresses unsafe labels and disabled reviews", async () => {
     vi.stubEnv("PUBLIC_BETAS_ENABLED", "true");
     const { owner, listing } = await beta("PENDING");
     const item = await db.siteFeedback.create({ data: { userId: owner.id, category: "other", message: privateText } });
@@ -299,9 +305,25 @@ integration("PostgreSQL notification outbox", () => {
     expect(send).toHaveBeenCalledTimes(3);
   });
 
+  it.each([1, 2])("describes the actual moderation queue for %i pending builds", async count => {
+    vi.stubEnv("PUBLIC_BETAS_ENABLED", "true");
+    const { listing } = await beta("PENDING");
+    await db.betaListing.update({ where: { id: listing.id }, data: { name: "Orchard", publisherName: "studio.skr" } });
+    if (count > 1) await beta("PENDING");
+    await queueNotification(db, { kind: "BETA_REVIEW", subjectId: listing.id }, new Date(randomInt(1, 200_000) * hour));
+    await drain();
+    expect(send).toHaveBeenCalledTimes(1);
+    const mail = send.mock.calls[0][0];
+    expect(mail.subject).toBe(count === 1 ? "Orchard v1 is ready for review" : "2 public betas need review");
+    expect(mail.app).toEqual(count === 1 ? { label: "Orchard v1", details: "Games · studio.skr" } : undefined);
+    expect(mail.actionUrl).toBe(url("/admin/betas?view=pending"));
+  });
+
   it.each(["APPROVED", "REJECTED"] as const)("sends %s once to the owner only while the review is current", async kind => {
+    vi.stubEnv("PUBLIC_BETAS_ENABLED", "true");
     const uploader = await builder();
-    const { owner, release, project } = await beta(kind, uploader.id);
+    const { owner, release, project, listing } = await beta(kind, uploader.id);
+    await db.betaListing.update({ where: { id: listing.id }, data: { name: "Orchard", publisherName: "studio.skr" } });
     const stale = await beta(kind, uploader.id);
     const decision = { kind, subjectId: release.id, eventId: randomUUID() };
     await queueNotification(db, decision);
@@ -314,11 +336,25 @@ integration("PostgreSQL notification outbox", () => {
     expect(outbox.find(job => job.subjectId === stale.release.id)?.outcome).toBe("skipped");
     expect(outbox.find(job => job.subjectId === release.id)?.outcome).toBe("sent");
     expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith(expect.objectContaining({
-      to: owner.email, actionUrl: url("/builder/apps/" + project.slug + "/releases/" + release.id),
-      subject: expect.stringMatching(kind === "APPROVED" ? /approved/i : /needs changes/i),
-    }));
+    const manage = url("/builder/apps/" + project.slug + "/releases/" + release.id);
+    const mail = send.mock.calls[0][0];
+    expect(mail).toMatchObject({
+      to: owner.email, actionUrl: kind === "APPROVED" ? url("/beta/" + listing.id) : manage,
+      subject: kind === "APPROVED" ? "Orchard v1 has been approved!" : "Orchard v1 needs changes",
+    });
+    expect(mail.secondary?.url).toBe(kind === "APPROVED" ? manage : undefined);
     expect(JSON.stringify(send.mock.calls)).not.toMatch(/CONFIDENTIAL|private\.example\.test|secret-token/);
+  });
+
+  it("keeps the build link but omits public URLs when Explore is disabled", async () => {
+    vi.stubEnv("PUBLIC_BETAS_ENABLED", "false");
+    const { release, project } = await beta("APPROVED");
+    await queueNotification(db, { kind: "APPROVED", subjectId: release.id, eventId: randomUUID() });
+    await drain();
+    const mail = send.mock.calls[0][0];
+    expect(mail.actionUrl).toBe(url("/builder/apps/" + project.slug + "/releases/" + release.id));
+    expect(mail.secondary).toBeUndefined();
+    expect(JSON.stringify(mail)).not.toContain("CONFIDENTIAL");
   });
 
   it("does not deliver service decisions to internal or newly unverified addresses", async () => {

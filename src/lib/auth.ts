@@ -28,8 +28,9 @@ export const auth = betterAuth({
       sendChangeEmailConfirmation: async ({ user, newEmail, url }) => {
         await sendTransactionalEmail({
           to: user.email,
-          subject: "Confirm your SeekerHub email change",
-          text: `Confirm the request to change your account email to ${newEmail}. Your account and linked wallets stay the same.`,
+          section: "Account",
+          subject: "Confirm your email change",
+          text: `Confirm that you want to use ${newEmail} for your account. Your linked wallets and beta access will stay the same.`,
           actionLabel: "Confirm email change",
           actionUrl: url,
         });
@@ -43,8 +44,9 @@ export const auth = betterAuth({
     sendResetPassword: async ({ user, url }) => {
       await sendTransactionalEmail({
         to: user.email,
-        subject: "Reset your SeekerHub password",
-        text: "Use this secure link to choose a new password.",
+        section: "Account",
+        subject: "Reset your password",
+        text: "Choose a new password to sign back in. Your current password still works until you change it.",
         actionLabel: "Reset password",
         actionUrl: url,
       });
@@ -56,8 +58,9 @@ export const auth = betterAuth({
     sendVerificationEmail: async ({ user, url }) => {
       await sendTransactionalEmail({
         to: user.email,
-        subject: "Verify your SeekerHub email",
-        text: "Verify this email address to securely access your SeekerHub account.",
+        section: "Account",
+        subject: "Verify your email address",
+        text: "Confirm this address to finish setting up your account.",
         actionLabel: "Verify email",
         actionUrl: url,
       });
@@ -91,9 +94,10 @@ export const auth = betterAuth({
       sendMagicLink: async ({ email, url }) => {
         await sendTransactionalEmail({
           to: email,
-          subject: "Your SeekerHub sign-in link",
-          text: "Open this secure link to sign in to your SeekerHub account. Use the same browser to keep your guest access.",
-          actionLabel: "Continue to SeekerHub",
+          section: "Account",
+          subject: "Your sign-in link",
+          text: "This link expires in 15 minutes. To keep your guest access, open it in the browser you used to request it.",
+          actionLabel: "Sign in",
           actionUrl: url,
         });
       },

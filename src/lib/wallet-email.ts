@@ -16,8 +16,10 @@ export function walletEmailPlugin() {
     async sendVerificationOTP({ email, otp }) {
       await sendTransactionalEmail({
         to: email,
-        subject: "Your SeekerHub email code",
-        text: "Enter this code in the browser where you signed in with your wallet. It expires in 10 minutes. Never share it.",
+        section: "Account",
+        subject: "Your email verification code",
+        text: "Enter this code in the browser where you signed in with your wallet. It expires in 10 minutes.",
+        footer: "Never share this code. If you didn't request it, you can ignore this email.",
         code: otp,
       });
     },

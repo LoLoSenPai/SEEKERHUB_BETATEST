@@ -104,6 +104,7 @@ test("builder adds private app images and an invited tester can return to feedba
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/builder/apps/${project.slug}`));
     await expect(page.getByRole("heading", { name: "Orbit Notes", exact: true, level: 1 })).toBeVisible();
+    await page.getByRole("link", { name: "App profile", exact: true }).click();
     await waitForWorkspaceAppearance(page);
     await test.step("Screenshot: builder fallback", () => page.screenshot({ path: testInfo.outputPath("builder-fallback-desktop.png"), fullPage: false, caret: "initial", timeout: 5_000 }));
     const asset = await readFile("public/images/workspace-atmosphere.png");
@@ -372,6 +373,7 @@ test("builder adds private app images and an invited tester can return to feedba
       .map(row => row.author)).toEqual(["BUILDER", "TESTER", "BUILDER"]);
     await page.setViewportSize({ width: 1536, height: 1024 });
     await page.goto(baseUrl + "/builder/apps/" + project.slug);
+    await page.getByText("Beta analytics", { exact: true }).click();
     await expect(page.getByRole("region", { name: "Beta progress" })).toContainText("Tester-confirmed fixes");
     await waitForWorkspaceAppearance(page);
     await page.screenshot({ path: testInfo.outputPath("beta-progress.png") });

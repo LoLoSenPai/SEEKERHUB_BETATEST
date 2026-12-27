@@ -7,8 +7,9 @@ import type { WalletAction } from "./use-wallet-action";
 import { WalletName } from "./wallet-name";
 import type { WalletSgtContext, WalletSgtOutcome } from "./wallet-request";
 
-export function ContinueWithWallet({ action, disabled = false, accountWalletConnected = false, onChoose, onAuthenticated, sgtContext }: {
+export function ContinueWithWallet({ action, disabled = false, accountWalletConnected = false, onChoose, onAuthenticated, sgtContext, compact }: {
   action: WalletAction;
+  compact?: boolean;
   disabled?: boolean;
   accountWalletConnected?: boolean;
   onChoose?: () => void;
@@ -34,8 +35,10 @@ export function ContinueWithWallet({ action, disabled = false, accountWalletConn
         </p>
       </> : <>
         <WalletConnectButton disabled={disabled || action.pending} onChoose={onChoose} />
-        <p className="text-xs leading-5 text-muted-foreground">{sgtContext ? "Connect your wallet, then sign once to authorize sign-in and a fresh SGT ownership check. No payment is requested." : "Connect your wallet, then sign in with a signature. No payment is requested."}</p>
-        <p className="text-xs leading-5 text-muted-foreground">On Android, your default compatible wallet may open directly. Choose the account inside your wallet.</p>
+        <p className="text-xs leading-5 text-muted-foreground">{sgtContext ? "Connect your wallet, then sign once to authorize sign-in and a fresh SGT ownership check. No payment is requested."
+          : compact ? "Sign a message to create or recover your account. No payment required."
+          : "Connect your wallet, then sign in with a signature. No payment is requested."}</p>
+        {!compact && <p className="text-xs leading-5 text-muted-foreground">On Android, your default compatible wallet may open directly. Choose the account inside your wallet.</p>}
       </>}
       {action.error ? <p role="alert" className="text-sm text-danger">{action.error}</p> : null}
     </div>

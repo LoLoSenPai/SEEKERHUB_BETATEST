@@ -4,7 +4,7 @@ import sharp from "sharp";
 import Home, { generateMetadata } from "@/app/page";
 import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
 import { BrandIcon } from "./brand-icon";
-import { BRAND_ICON_PATH } from "@/src/lib/brand";
+import { BRAND_MARK_PATH } from "@/src/lib/brand";
 
 vi.mock("@/src/lib/session", () => ({ getSession: async () => null }));
 vi.mock("@/src/lib/env", () => ({ getClientEnv: () => ({ NEXT_PUBLIC_APP_URL: "https://hub.example.test/" }) }));
@@ -14,12 +14,12 @@ vi.mock("@/src/components/layout/workspace-switcher", () => ({ WorkspaceSwitcher
 
 describe("brand surfaces", () => {
   it("uses a shared decorative icon with stable square dimensions", () => {
-    expect(BrandIcon({ size: 28 }).props).toMatchObject({ src: BRAND_ICON_PATH, alt: "", "aria-hidden": "true", width: 28, height: 28 });
+    expect(BrandIcon({ size: 28 }).props).toMatchObject({ src: BRAND_MARK_PATH, alt: "", "aria-hidden": "true", width: 28, height: 28 });
   });
 
   it("shows a sample build and starts publishing without an intermediate role choice", async () => {
     const markup = renderToStaticMarkup(await Home());
-    expect(markup).toContain(encodeURIComponent(BRAND_ICON_PATH));
+    expect(markup).toContain(encodeURIComponent(BRAND_MARK_PATH));
     expect(markup).not.toContain("lucide-square");
     expect(markup).not.toMatch(/class="home-art-mark">S/);
     expect(markup).toContain("Aster Trails");
@@ -50,7 +50,7 @@ describe("brand surfaces", () => {
   it.each(["builder", "tester"] as const)("uses the asset in both desktop and mobile %s workspace headers", (kind) => {
     const markup = renderToStaticMarkup(DashboardFrame({ kind, currentPath: kind === "builder" ? "/builder" : "/tester", title: "Apps", subtitle: "", children: "Content" }));
     expect(markup).not.toContain("lucide-square");
-    expect(markup).toContain(encodeURIComponent(BRAND_ICON_PATH));
+    expect(markup).toContain(encodeURIComponent(BRAND_MARK_PATH));
     expect(markup.match(/alt=""/g)).toHaveLength(2);
     expect(markup.match(/href="\/dashboard"/g)).toHaveLength(2);
   });

@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import AxeBuilder from "@axe-core/playwright";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import { expect, test as base, type Locator, type Page } from "@playwright/test";
@@ -54,6 +55,92 @@ async function duplicateSubmit(form: Locator) {
   await form.page().waitForTimeout(200);
 }
 
+test("the project and version links share one workspace, including after switching tabs", async ({ page, builder }, info) => {
+  const { baseUrl } = localEnvironment();
+  const base = `/builder/apps/${builder.slug}`;
+  const latest = await builder.prisma.release.update({ where: { id: builder.releaseId }, data: {
+    status: "PUBLISHED", versionName: "0.7.1", versionCode: 10, changelog: "- [ ] Menu consistency\n- [ ] Wallet connection",
+    accessPolicy: { create: { requireInviteAcceptance: true } },
+  } });
+  const older = await builder.prisma.release.create({ data: {
+    projectId: latest.projectId, createdById: latest.createdById,
+    versionName: "0.4.1", versionCode: 4, publishedAt: new Date(latest.publishedAt.getTime() - 60_000),
+    changelog: "Check the earlier version", accessPolicy: { create: { requireLinkedWallet: true } },
+  } });
+
+  const tabs = page.getByRole("navigation", { name: "Project navigation" });
+  const tab = (name: string) => tabs.getByRole("link", { name, exact: true });
+  const change = page.getByRole("button", { name: "Change visibility", exact: true });
+  const versions = page.getByRole("navigation", { name: "Build versions" });
+  const scope = page.locator("select[name=releaseId]");
+  await page.evaluate(() => localStorage.setItem("seekerhub-theme", "dark"));
+  await page.setViewportSize({ width: 1487, height: 1058 });
+  await page.goto(baseUrl + base + "#releases");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.getByRole("heading", { name: "Transition project", level: 1 })).toBeInViewport();
+  await expect(page.getByRole("heading", { name: "Build 0.7.1" })).toBeVisible();
+  await expect(page.getByText("Menu consistency", { exact: true })).toBeVisible();
+  await expect(change).toBeInViewport();
+  await expect(page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "Explore" })).toHaveAttribute("href", "/explore");
+  await expect(tab("Builds")).toHaveAttribute("aria-current", "page");
+  await page.screenshot({ path: info.outputPath("builds-desktop.png") });
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await versions.getByRole("link", { name: /0\.4\.1/ }).click();
+  await expect(change).toHaveAttribute("aria-description", "Build 0.4.1");
+  await tab("Invite links").click();
+  await expect(scope).toHaveValue(older.id);
+  await page.getByLabel("Internal label", { exact: true }).fill("Studio QA");
+  await scope.selectOption(latest.id);
+  await expect(tab("Builds")).toHaveAttribute("href", base + "/releases/" + latest.id);
+  await scope.selectOption(older.id);
+  await expect(page.getByLabel("Internal label", { exact: true })).toHaveValue("Studio QA");
+  for (const name of ["Testers", "App profile", "Feedback", "Builds"]) {
+    await tab(name).click();
+    await expect(tab(name)).toHaveAttribute("aria-current", "page");
+    await expect(tab("Builds")).toHaveAttribute("href", base + "/releases/" + older.id);
+  }
+  await expect(page.getByRole("heading", { name: "Build 0.4.1" })).toBeVisible();
+  await expect(change).toHaveAttribute("aria-description", "Build 0.4.1");
+  await page.getByRole("button", { name: "Preview as tester" }).click();
+  const preview = page.getByRole("dialog", { name: "Tester preview" });
+  await expect(preview).toContainText("Check the earlier version");
+  await expect(preview.getByRole("link", { name: /Download/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Preview as tester" })).toBeFocused();
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+    await expect(change).toBeInViewport({ ratio: 1 });
+    const bottomNav = page.getByRole("navigation", { name: "Mobile workspace" });
+    expect(await change.evaluate(el => el.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(await bottomNav.evaluate(el => el.getBoundingClientRect().top));
+    expect(await tabs.evaluate(nav => nav.clientHeight)).toBeLessThan(62);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath(`builds-${width}.png`) });
+  }
+  await change.click();
+  const dialog = page.getByRole("dialog", { name: "Visibility for build 0.4.1" });
+  await dialog.getByRole("radio", { name: "Public", exact: true }).check();
+  await expect(dialog.getByText(/Testers with a linked Solana wallet/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Submit for review" })).toBeDisabled();
+  await expect(page.locator("dialog[open]")).toHaveCount(1);
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath("builds-visibility.png") });
+  expect((await new AxeBuilder({ page }).include("dialog[open]").analyze()).violations).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(change).toBeFocused();
+  await page.getByRole("combobox", { name: "Version" }).selectOption(base + "/releases/" + latest.id);
+  await expect(change).toHaveAttribute("aria-description", "Build 0.7.1");
+  await page.goto(baseUrl + base + "/invites?releaseId=missing");
+  await expect(page.getByText(/This build is unavailable/)).toBeVisible();
+  await expect(scope).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Create share link" })).toHaveCount(0);
+  await expect(tab("Builds")).toHaveAttribute("href", base);
+  await tab("Builds").click();
+  await expect(change).toHaveAttribute("aria-description", "Build 0.7.1");
+});
+
 async function holdNavigation(page: Page, pathname: string) {
   let release!: () => void;
   let arrived!: () => void;
@@ -69,6 +156,7 @@ async function holdNavigation(page: Page, pathname: string) {
 }
 
 test("project create preserves values and lock through navigation; failure permits retry; save stays editable", async ({ page, builder }) => {
+  await page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "My apps" }).click();
   await page.getByRole("link", { name: "New app", exact: true }).click();
   // The previous project page also has App name/Description: wait for the create form.
   await expect(page.getByRole("heading", { name: "Create app project", exact: true })).toBeVisible();
@@ -105,6 +193,7 @@ test("project create preserves values and lock through navigation; failure permi
     expect(await builder.prisma.appProject.count({ where: { name } })).toBe(1);
   } finally { navigation.release(); }
   await expect(page).toHaveURL(new RegExp(`${destination}$`));
+  await page.getByRole("link", { name: "App profile", exact: true }).click();
   await page.getByLabel("App name").fill("Edited name");
   await page.getByRole("button", { name: "Save project", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Project saved." })).toBeVisible();
@@ -115,7 +204,7 @@ test("project create preserves values and lock through navigation; failure permi
 });
 
 test("APK finalize error retries the saved upload; success stays locked until destination", async ({ page, builder }) => {
-  await page.getByRole("link", { name: "Upload release", exact: true }).click();
+  await page.getByRole("link", { name: "Upload build", exact: true }).click();
   let reservations = 0;
   let finalizations = 0;
   await page.route("**/api/uploads/releases", async (route) => {

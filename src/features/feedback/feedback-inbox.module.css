@@ -4,22 +4,19 @@
   overflow-wrap: anywhere;
 }
 
-.appBar, .heading, .actions, .app, .counts, .tools, .meta, .byline, .summary, .pages, .footer {
+.heading, .app, .counts, .tools, .meta, .byline, .summary, .pages, .footer {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: .75rem 1rem;
 }
 
-.appBar, .heading {
+.heading {
   border-bottom: 1px solid var(--border);
   padding-block: clamp(1rem, 2.2cqi, 1.8rem);
 }
 
-.appBar { padding-top: 0; }
 .app { min-width: 0; flex-wrap: nowrap; max-width: 100%; }
-.app > a { flex: none; }
-.app .icon { width: clamp(2.75rem, 6cqi, 4.5rem); height: auto; aspect-ratio: 1; }
 
 .picker, .version {
   position: relative;
@@ -30,7 +27,7 @@
   border-radius: .7rem;
 }
 
-.picker, .heading h1, .detail h2 {
+.heading h1, .detail h2 {
   font: 800 clamp(1.7rem, 3.8cqi, 2.8rem)/1.08 var(--font-display, var(--font-sans));
   letter-spacing: -.032em;
 }
@@ -54,21 +51,10 @@
   outline-offset: 2px;
 }
 
-.latest {
-  border-left: 1px solid var(--border);
-  padding-left: 1rem;
-  font-size: clamp(1rem, 2cqi, 1.35rem);
-  font-weight: 600;
-  color: var(--muted-foreground);
-}
-
-.actions { margin-left: auto; align-items: flex-start; }
-.actions button, .actions > a { height: 2.85rem; font-size: 1rem; }
-.share { display: grid; max-width: 16rem; gap: .25rem; }
-.share > span { font-size: .75rem; color: var(--muted-foreground); }
-
 .heading, .tools { justify-content: space-between; }
-.heading h1 { display: flex; align-items: center; gap: .28em; font-size: clamp(1.85rem, 5cqi, 3.75rem); }
+.heading { padding-top: 0; }
+.heading h1 { font-size: clamp(1.75rem, 4cqi, 2.25rem); }
+.picker { font-weight: 650; }
 .counts {
   gap: .25em .8em;
   color: var(--muted-foreground);
@@ -141,14 +127,14 @@
 }
 
 .detail:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
-.meta { gap: .5rem .9rem; font-size: clamp(1rem, 1.85cqi, 1.35rem); }
+.meta { gap: .5rem .9rem; font-size: clamp(.9375rem, 1.65cqi, 1.125rem); }
 .meta strong, .byline strong { color: var(--foreground); }
 .meta .status { font-size: .8em; margin-left: auto; }
-.detail h2 { margin: 1.15rem 0 .85rem; font-size: clamp(1.8rem, 4cqi, 3.2rem); }
+.detail h2 { margin: 1.15rem 0 .85rem; font-size: clamp(1.5rem, 2.8cqi, 2.125rem); line-height: 1.18; }
 .byline { gap: .5rem 1rem; }
 .byline strong { font-size: 1.1em; }
 .byline svg { padding: .45rem; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: var(--brand-soft); }
-.description { margin-block: .9rem 1.75rem; white-space: pre-wrap; font-size: clamp(1rem, 1.95cqi, 1.4rem); line-height: 1.45; }
+.description { margin-block: .9rem 1.75rem; white-space: pre-wrap; font-size: clamp(1rem, 1.65cqi, 1.1875rem); line-height: 1.55; }
 .conversation { margin-top: 1.25rem; min-width: 0; }
 .threadHeader, .messageMeta {
   display: flex;
@@ -195,11 +181,6 @@
   .list button { padding: .85rem; }
   .detail { padding: 1.25rem 0; margin-top: 1rem; border-top: 1px solid var(--border); }
   .detail:focus-visible { outline-offset: 3px; }
-  .appBar { gap: .8rem; }
-  .actions { margin: 0; width: 100%; gap: .65rem; }
-  .actions button, .actions > a { padding-inline: .85rem; font-size: .9rem; }
-  .share { max-width: 50%; }
   .app { gap: .65rem; }
-  .latest { padding-left: .75rem; }
   .meta .status { margin-left: 0; }
 }

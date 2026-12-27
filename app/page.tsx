@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, ChevronDown } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronDown, Compass } from "lucide-react";
 import { BrandIcon } from "@/src/components/brand/brand-icon";
 import { BetaDemo } from "@/src/components/brand/beta-demo";
 import { BetaProgress } from "@/src/components/brand/beta-progress";
@@ -55,14 +55,19 @@ export default async function Home() {
       <main id="home-content">
         <section className="home-hero" aria-labelledby="home-title">
           <div className="home-copy">
-            <div className="home-kicker"><span className="brand-sun" aria-hidden="true" />For Solana developers</div>
+            <div className="home-kicker">For Solana developers</div>
             <h1 id="home-title">Test it before<br />you <em>ship it.</em></h1>
-            <p>{explore ? "Test your Android APK with a private group or open it to the community before you publish on the Solana dApp Store." :
+            <p>{explore ? "Share your Android APK privately or run a public beta. Verify fixes before you publish on the Solana dApp Store." :
               "Run a private Android beta. Share your APK and verify fixes before you publish on the Solana dApp Store."}</p>
             <div className="home-actions">
               <Link className="home-primary" href={href}>{session ? "Open dashboard" : "Start a beta"} <ArrowUpRight aria-hidden="true" /></Link>
               <BetaDemo />
             </div>
+            {explore && <Link className="home-explore" href="/explore" prefetch={false}>
+              <Compass size={24} aria-hidden="true" />
+              <span><strong>Explore public betas</strong>Anyone can browse without an account.</span>
+              <ArrowRight size={19} aria-hidden="true" />
+            </Link>}
           </div>
           <div className="home-hero-art" aria-hidden="true" />
         </section>

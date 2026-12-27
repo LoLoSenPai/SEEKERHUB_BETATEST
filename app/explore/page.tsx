@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BadgeCheck, CircleCheck, SearchX, Smartphone, Sparkles, Wallet } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BadgeCheck, CircleCheck, SearchX, Smartphone, Wallet } from "lucide-react";
 import { AppIcon } from "@/src/features/project-media/app-media";
 import { PrivateMediaImage } from "@/src/features/project-media/private-media-image";
 import { BetaFrame } from "@/src/features/betas/beta-frame";
@@ -25,7 +25,7 @@ function Listing({ beta, wide = false, feature = false }: { beta: BetaCard; wide
     <Link href={"/beta/" + beta.id} prefetch={false} aria-label={"View " + beta.name + " beta"} className={styles.card}>
       <div className={styles.cover} data-category={beta.category}>
         {banner ? <PrivateMediaImage id={banner.id} src={banner.url} alt="" width={banner.width} height={banner.height} fallback={fallback} /> : fallback}
-        {feature && <span className={styles.featured}><Sparkles size={16} aria-hidden="true" />Featured beta</span>}
+        {feature && <span className={styles.featured}>Featured beta</span>}
       </div>
       <div className={styles.copy}>
         <div className={styles.identity}>
@@ -66,14 +66,13 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
     <section className={styles.intro}>
       <div>
         <h1>Explore <em>betas.</em></h1>
-        <p>Try Android apps before launch. Tell the people building them what works and what doesn’t.</p>
+        <p>Browse Android apps and games without an account. Some betas require a wallet or a Seeker Genesis Token to join.</p>
       </div>
       <Image src="/images/explore.webp" width={1280} height={358} alt="" unoptimized priority />
     </section>
     <ExploreTools key={path} filters={filters} />
     <section aria-labelledby="results-title" className={styles.results}>
       <h2 id="results-title">
-        <span className="brand-sun" aria-hidden="true" />
         {filtered ? "Search results" : "Open now"} <span className={styles.count}>{count}</span>
       </h2>
       {spotlight && <Listing beta={spotlight} wide feature />}

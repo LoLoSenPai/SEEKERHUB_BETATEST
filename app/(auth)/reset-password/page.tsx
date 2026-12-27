@@ -1,8 +1,21 @@
 import { ResetPasswordForm } from "@/src/components/auth/auth-utility-form";
-import { Card, CardContent, CardDescription, CardHeader } from "@/src/components/ui/card";
+import { AccountEntry } from "@/src/components/auth/account-entry";
+import { buttonVariants } from "@/src/components/ui/button";
+import Link from "next/link";
 import { getAuthReturnTo } from "@/src/lib/auth-navigation";
 
 export default async function ResetPasswordPage({ searchParams }: { searchParams: Promise<{ token?: string; intent?: string; returnTo?: string }> }) {
   const params = await searchParams;
-  return <main className="page-shell min-h-screen justify-center"><Card className="mx-auto w-full max-w-lg"><CardHeader><div className="section-eyebrow">Account security</div><h1 className="text-2xl font-semibold">Choose a new password</h1><CardDescription>Use at least eight characters and avoid reusing a password from another service.</CardDescription></CardHeader><CardContent><ResetPasswordForm token={params.token} returnTo={getAuthReturnTo(params)} /></CardContent></Card></main>;
+  const returnTo = getAuthReturnTo(params);
+  const token = typeof params.token === "string" && params.token.trim() ? params.token : null;
+  if (!token) {
+    return <AccountEntry title="Reset link unavailable" description="This reset link is incomplete or expired. Request a new one to change your password.">
+      <Link href={`/forgot-password?returnTo=${encodeURIComponent(returnTo)}`} className={buttonVariants()}>Request a new link</Link>
+      <Link href={`/sign-in?method=password&returnTo=${encodeURIComponent(returnTo)}`} className="text-center text-sm font-semibold text-brand hover:underline">Back to sign in</Link>
+    </AccountEntry>;
+  }
+  return <AccountEntry title="Choose a new password" description="Use at least eight characters.">
+    <ResetPasswordForm token={token} returnTo={returnTo} />
+    <Link href={`/sign-in?method=password&returnTo=${encodeURIComponent(returnTo)}`} className="text-center text-sm font-semibold text-brand hover:underline">Back to sign in</Link>
+  </AccountEntry>;
 }

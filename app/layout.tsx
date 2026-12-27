@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { DM_Sans, IBM_Plex_Mono, Outfit } from "next/font/google";
+import { DM_Sans, Manrope } from "next/font/google";
 import "./globals.css";
 import "@solana/wallet-adapter-react-ui/styles.css";
 import { Providers } from "./providers";
@@ -10,14 +10,8 @@ const body = DM_Sans({
   subsets: ["latin"],
 });
 
-const display = Outfit({
+const display = Manrope({
   variable: "--font-display",
-  subsets: ["latin"],
-});
-
-const plexMono = IBM_Plex_Mono({
-  variable: "--font-plex-mono",
-  weight: ["400", "500"],
   subsets: ["latin"],
 });
 
@@ -40,7 +34,7 @@ export default function RootLayout({
       lang="en"
       data-scroll-behavior="smooth"
       suppressHydrationWarning
-      className={`${body.variable} ${display.variable} ${plexMono.variable} h-full bg-background text-foreground antialiased`}
+      className={`${body.variable} ${display.variable} h-full bg-background text-foreground antialiased`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />

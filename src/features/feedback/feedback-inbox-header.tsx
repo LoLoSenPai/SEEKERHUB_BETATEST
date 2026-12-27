@@ -1,9 +1,6 @@
 import Link from "next/link";
-import { Grid2X2, Link2, Plus } from "lucide-react";
-import { buttonVariants } from "@/src/components/ui/button";
-import { InviteLinkCopyButton } from "@/src/features/invites/invite-link-copy-button";
-import { releaseSharing, shareInviteSelect } from "@/src/features/invites/share";
-import { AppIcon } from "@/src/features/project-media/app-media";
+import { Grid2X2 } from "lucide-react";
+import { LinkProgress } from "@/src/components/layout/link-progress";
 import { prisma } from "@/src/lib/db";
 import { statusLabels } from "./feedback";
 import { InboxPicker } from "./feedback-inbox";
@@ -12,85 +9,37 @@ import styles from "./feedback-inbox.module.css";
 type ProjectScope = { ownerId: string; deletedAt: null; slug?: string };
 type ReleaseScope = { project: ProjectScope; deletedAt: null; id?: string };
 
-async function AppActions({ project }: { project: ProjectScope }) {
-  const selected = await prisma.appProject.findFirst({
-    where: project,
-    select: {
-      id: true, slug: true,
-      releases: {
-        where: { deletedAt: null, status: "PUBLISHED" },
-        orderBy: [{ publishedAt: "desc" }, { id: "desc" }], take: 1,
-        select: {
-          id: true, versionName: true, projectId: true, status: true, deletedAt: true,
-          accessPolicy: { select: { testerGroupId: true, requireInviteAcceptance: true, allowPreviousReleases: true } },
-        },
-      },
-      inviteLinks: { where: { revokedAt: null }, orderBy: { createdAt: "desc" }, select: shareInviteSelect },
-    },
-  });
-  if (!selected) return null;
-  const latest = selected.releases[0];
-  const sharing = releaseSharing(latest, selected.inviteLinks);
-  const base = `/builder/apps/${selected.slug}`;
-  return <>
-    {latest && <Link className={styles.latest} href={`${base}/releases/${latest.id}`}>
-      <span className="sr-only">Latest published build: </span>{versionLabel(latest.versionName)}
-    </Link>}
-    <div className={styles.actions}>
-      {sharing.kind === "invite" || sharing.kind === "direct" ? (
-        <div className={styles.share}>
-          <InviteLinkCopyButton key={latest.id} url={sharing.url}
-            label={sharing.kind === "invite" ? "Copy invite link" : "Copy release link"} />
-          <span>{sharing.kind === "invite" ? `${sharing.label} · ${sharing.scope}` : "Direct link · Eligible accounts only"}</span>
-        </div>
-      ) : latest ? (
-        <Link href={`${base}/invites?releaseId=${latest.id}`} className={buttonVariants({ variant: "outline" })}>
-          <Link2 aria-hidden="true" size={18} />Manage invites
-        </Link>
-      ) : null}
-      <Link href={`${base}/releases/new`} className={buttonVariants()}><Plus aria-hidden="true" />New build</Link>
-    </div>
-  </>;
-}
-
 function versionLabel(name: string) {
   return /^\d/.test(name) ? "v" + name : name;
 }
 
 export async function InboxHeader({ app, scope }: { app?: string; scope: ReleaseScope }) {
   const [apps, counts] = await Promise.all([
-    prisma.appProject.findMany({
+    app ? [] : prisma.appProject.findMany({
       where: { ownerId: scope.project.ownerId, deletedAt: null },
-      select: { id: true, name: true, slug: true }, orderBy: { name: "asc" },
+      select: { name: true, slug: true }, orderBy: { name: "asc" },
     }),
     prisma.feedbackReport.groupBy({ by: ["status"], where: { release: scope }, _count: true }),
   ]);
-  const active = apps.find(item => item.slug === app);
-  const media = active ? await (await import("@/src/features/project-media/queries")).getProjectMedia(active.id) : [];
   const totals = new Map(counts.map(row => [row.status, row._count]));
   return <header className={styles.header}>
-    <div className={styles.appBar}>
-      <div className={styles.app}>
-        {active ? <Link href={`/builder/apps/${active.slug}`} aria-label={`Open ${active.name}`}>
-          <AppIcon media={media} name={active.name} className={styles.icon} />
-        </Link> : <Grid2X2 aria-hidden="true" className={styles.icon} />}
-        <InboxPicker app={app} label="Filter by app" title={active?.name ?? (app ? "App unavailable" : "All apps")}>
-          {app && !active && <option value={app} disabled>App unavailable</option>}
-          <option value="">{app ? "Show all apps" : "All apps"}</option>
-          {apps.map(item => <option key={item.slug} value={item.slug}>{item.name}</option>)}
-        </InboxPicker>
-      </div>
-      {active ? <AppActions project={scope.project} /> :
-        <Link className={buttonVariants({ variant: "outline", className: "ml-auto" })} href="/builder">Open my apps</Link>}
-    </div>
     <div className={styles.heading}>
-      <h1><span className="brand-sun" aria-hidden="true" />Tester feedback</h1>
-      <ul aria-label="Feedback by status" className={styles.counts}>
+      {app ? <h2 className="text-xl font-bold">Tester feedback</h2> : <h1>Tester feedback</h1>}
+      {counts.length > 0 && <ul aria-label="Feedback by status" className={styles.counts}>
         {Object.entries(statusLabels).map(([status, label]) => {
           const count = totals.get(status as keyof typeof statusLabels);
           return count ? <li key={status}>{count} {label.toLowerCase()}</li> : null;
         })}
-      </ul>
+      </ul>}
+      {app ? <Link href="/builder/feedback" className="text-sm font-bold text-brand hover:underline">
+        All apps<LinkProgress label="All apps" />
+      </Link> : <div className={styles.app}>
+        <Grid2X2 aria-hidden="true" size={18} />
+        <InboxPicker label="Filter by app" title="All apps">
+          <option value="">All apps</option>
+          {apps.map(item => <option key={item.slug} value={item.slug}>{item.name}</option>)}
+        </InboxPicker>
+      </div>}
     </div>
   </header>;
 }
@@ -113,9 +62,10 @@ export function InboxVersions({ builds, project, release }: {
   const current = builds.find(item => item.id === release);
   return <>
     <InboxPicker label="Filter by version" app={project.slug} release={release ?? ""}
-      title={current ? versionLabel(current.versionName) + " (#" + current.versionCode + ")" : "All versions"}>
+      title={current ? versionLabel(current.versionName) + " (#" + current.versionCode + ")" : release ? "Build unavailable" : "All versions"}>
+      {release && !current && <option value={release} disabled>Build unavailable</option>}
       <option value="">All versions</option>
-      {builds.filter(build => build._count.feedbackReports).map(build => (
+      {builds.filter(build => project.slug || build._count.feedbackReports || build.id === release).map(build => (
         <option key={build.id} value={build.id}>
           {!project.slug && build.project.name + " · "}{versionLabel(build.versionName)} (#{build.versionCode})
         </option>

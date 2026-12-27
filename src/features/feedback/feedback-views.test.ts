@@ -4,6 +4,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import TesterFeedbackPage from "@/app/(tester)/tester/feedback/page";
 import BuilderFeedbackPage from "@/app/(builder)/builder/feedback/page";
 import { FeedbackForm } from "./feedback-form";
+import { FeedbackInbox } from "./feedback-inbox";
+import { getProjectTesterLabel } from "@/src/lib/tester-identity.server";
 import { FeedbackNotice } from "./feedback-notice";
 import { ReportCard } from "./report-card";
 import { useDraftRevision } from "./report-actions";
@@ -13,11 +15,20 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/src/components/layout/dashboard-frame", () => ({
   DashboardFrame: ({ children }: { children: ReactNode }) => children,
 }));
+vi.mock("@/src/components/layout/project-frame", () => ({
+  ProjectFrame: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock("@/src/features/projects/workspace", () => ({
+  getWorkspaceSession: async () => ({ user: { id: "owner", email: "owner@example.test" } }),
+}));
+vi.mock("./feedback-inbox-header", async importOriginal => ({
+  ...await importOriginal<typeof import("./feedback-inbox-header")>(),
+  InboxHeader: () => null,
+}));
 vi.mock("@/src/lib/session", () => ({
   requireTesterSession: async () => ({ user: { id: "guest", isAnonymous: true } }),
   requireBuilderSession: async () => ({ user: { id: "owner", email: "owner@example.test" } }),
 }));
-vi.mock("@/src/lib/tester-identity", () => ({ getTesterIdentityLabel: () => "Guest" }));
 vi.mock("@/src/features/projects/queries", () => ({
   getAccessibleReleasesForUser: mocks.releases, getTesterIdentity: async () => null,
 }));
@@ -37,6 +48,7 @@ const releases = [
   { id: "target", projectId: "app", versionName: "2.0", versionCode: 42, project: { name: "Notes", slug: "notes" } },
 ];
 const report = {
+  user: { id: "private-id", name: "Wallet tester", isAnonymous: false, email: "temp-user@seekerhub.local" },
   id: "feedback", releaseId: "old", release: releases[2], type: "BUG", title: "Unable to save",
   description: "My notes disappeared", severity: "HIGH", sentiment: "NEGATIVE", status: "READY_TO_RETEST",
   targetVersion: "2.0", builderReply: "Try saving again", repliedAt: new Date(), replyReadAt: null,
@@ -151,6 +163,21 @@ it("keeps the result visible after responding without offering another submissio
   expect(html).not.toContain("Turn off emails");
 });
 
+it("only serializes a project label, even when nested objects contain private fields", () => {
+  const row = {
+    ...report, userId: "private-id", user: { ...report.user, wallets: [{ address: "private-address" }] },
+    deviceContextJson: { ...report.deviceContextJson, email: "private-email" },
+    messages: [{ id: "msg", author: "TESTER", body: "Hi", createdAt: new Date(), sender: "private-sender" }],
+    type: "BUG", severity: "HIGH", sentiment: "NEGATIVE", status: "READY_TO_RETEST",
+  } as const;
+  const { props } = FeedbackInbox({
+    reports: [{ ...row, messages: [...row.messages] }], showApp: true, targets: [], children: null,
+  });
+  expect(props.reports[0].testerLabel).toBe(getProjectTesterLabel("notes", row.user));
+  expect(props.reports[0].deviceContextJson).toEqual(report.deviceContextJson);
+  expect(JSON.stringify(props)).not.toMatch(/private-|seekerhub\.local|Wallet tester|"user"|"userId"|"wallets"/);
+});
+
 it("renders the owner's existing reply, status and version under the selected app", async () => {
   const page = await BuilderFeedbackPage({ searchParams: Promise.resolve({ app: "notes", cursor: "cursor" }) });
   expect(mocks.findMany.mock.calls[0][0].where).toEqual({
@@ -158,6 +185,9 @@ it("renders the owner's existing reply, status and version under the selected ap
     id: { lt: "cursor" },
   });
   const html = renderToStaticMarkup(page);
+  expect(mocks.findMany.mock.calls[0][0].select.user.select).toEqual({ id: true, name: true, isAnonymous: true });
+  expect(html).toContain(getProjectTesterLabel("notes", report.user));
+  expect(html).not.toMatch(/private-id|Wallet tester|seekerhub\.local/);
   expect(html).toContain("Reply or update status");
   expect(html.match(/Try saving again/g)).toHaveLength(1);
   expect(html).toMatch(/<textarea[^>]*name="builderReply"[^>]*><\/textarea>/);
@@ -184,10 +214,11 @@ it("shows the ordered thread once alongside the original report, evidence and re
     expect(html.indexOf("My notes disappeared")).toBeLessThan(html.indexOf("Which screen?"));
     expect(html.indexOf("Which screen?")).toBeLessThan(html.indexOf("Editor\n&lt;Save&gt;"));
     expect(html).toContain(">Publisher</strong>");
-    expect(html).toContain(">Tester</strong>");
     expect(html).toContain(messages[1].createdAt.toISOString());
   }
   expect(tester).toContain("New builder reply");
+  expect(tester).toContain(">Tester</strong>");
+  expect(publisher).toContain(`>${getProjectTesterLabel("notes", report.user)}</strong>`);
   expect(publisher).toContain("Reply to tester");
   expect(publisher).toContain("Send reply");
   expect(publisher.indexOf("Send reply")).toBeLessThan(publisher.indexOf("<details"));

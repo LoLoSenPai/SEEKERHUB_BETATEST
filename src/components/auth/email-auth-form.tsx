@@ -16,11 +16,15 @@ export function EmailAuthForm({
   mode,
   returnTo: requestedReturnTo,
   defaultMethod,
+  publicEntry = false,
+  initialEmail,
 }: {
   mode: "sign-in" | "sign-up";
   intent?: "builder" | "tester";
   returnTo: string;
   defaultMethod?: EmailAuthMethod;
+  publicEntry?: boolean;
+  initialEmail?: string;
 }) {
   const router = useRouter();
   const inFlight = useRef(false);
@@ -29,10 +33,21 @@ export function EmailAuthForm({
   const [method, setMethod] = useState(() => getEmailAuthMethod(mode, defaultMethod));
   const isMagicLink = mode === "sign-in" && method === "magic";
   const returnTo = getAuthReturnTo({ returnTo: requestedReturnTo });
+  const publishing = /^\/builder(?:[/?#]|$)/.test(returnTo);
+  const testing = /^\/(tester|invite)(?:[/?#]|$)/.test(returnTo);
+  const limited = "Too many attempts. Wait a few minutes before trying again.";
 
   return (
-    <Card className="w-full max-w-lg rounded-3xl shadow-sm">
-      <CardHeader className="mb-4">
+    <Card className={publicEntry ? "border-0 bg-transparent" : "w-full max-w-lg rounded-3xl shadow-sm"}>
+      {publicEntry ? (
+        <CardDescription className="mb-4">
+          {mode === "sign-up" ? "One account for testing and publishing."
+            : publishing ? "Publishing requires a verified email. A wallet can help you sign in, but it does not verify your email."
+            : testing ? "Use the same email or wallet you tested with."
+            : isMagicLink ? "Sign in or create an account with an email link."
+            : "Enter your account email and password."}
+        </CardDescription>
+      ) : <CardHeader className="mb-4">
         <CardDescription>
           {mode === "sign-up"
             ? "Use your name, email and a password. Verify your email to finish setting up your account."
@@ -44,8 +59,8 @@ export function EmailAuthForm({
                   : "Sign in or create an account by email. Open the link in this browser to keep guest access."
               : "Enter the email and password for your account."}
         </CardDescription>
-      </CardHeader>
-      <CardContent>
+      </CardHeader>}
+      <CardContent className={publicEntry ? "p-0" : undefined}>
         <form
           className="grid gap-4"
           onSubmit={async (event) => {
@@ -67,6 +82,7 @@ export function EmailAuthForm({
                   newUserCallbackURL: returnTo,
                   errorCallbackURL: `/sign-in?returnTo=${encodeURIComponent(returnTo)}`,
                 });
+                if (publicEntry && result.error?.status === 429) throw new Error(limited);
                 if (result.error) throw new Error(result.error.message ?? "Unable to send the sign-in link.");
                 router.push(`/magic-link-sent?email=${encodeURIComponent(email)}&returnTo=${encodeURIComponent(returnTo)}`);
                 return;
@@ -76,6 +92,7 @@ export function EmailAuthForm({
                 mode === "sign-up"
                   ? await authClient.signUp.email({ name, email, password, callbackURL: returnTo })
                   : await authClient.signIn.email({ email, password, callbackURL: returnTo });
+              if (publicEntry && result.error?.status === 429) throw new Error(limited);
               if (result.error) throw new Error(result.error.message ?? "Authentication failed.");
 
               if (mode === "sign-up") {
@@ -98,7 +115,7 @@ export function EmailAuthForm({
           ) : null}
           <div className="grid gap-2">
             <Label htmlFor="email">Email</Label>
-            <Input id="email" name="email" type="email" autoComplete="email" placeholder="you@example.com" required disabled={loading} />
+            <Input id="email" name="email" type="email" defaultValue={initialEmail} autoComplete="email" placeholder="you@example.com" required disabled={loading} />
           </div>
           {!isMagicLink ? (
             <div className="grid gap-2">
@@ -111,11 +128,16 @@ export function EmailAuthForm({
           ) : null}
           <div aria-live="polite" className="empty:hidden">
             {error ? (
-              <div className="flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+              <div className={publicEntry ? "flex items-center gap-2 text-sm text-danger" : "flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"}>
                 <AlertCircle className="size-4" />{error}
               </div>
             ) : null}
           </div>
+          {publicEntry && (isMagicLink || mode === "sign-up") && (
+            <p className="text-sm leading-5 text-muted-foreground">
+              {isMagicLink ? "Open the link in this browser to keep guest access." : "Use at least 8 characters. Check your email after signing up to confirm your address."}
+            </p>
+          )}
           <Button type="submit" disabled={loading}>
             {loading ? (isMagicLink ? "Sending link..." : mode === "sign-in" ? "Signing in..." : "Creating account...") : isMagicLink ? "Send magic link" : mode === "sign-in" ? "Sign in" : "Create account"}
           </Button>

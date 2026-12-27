@@ -33,6 +33,7 @@ export function PublisherSummary({ listing, taken, suspendedAt, href }: {
 }
 
 type PublisherRelease = BetaShareRelease & {
+  id: string;
   project: { slug: string };
   betaListing: Pick<BetaListing, "publisherName" | "name" | "category" | "testingFocus" | "reviewNote" | "updatedAt"> | null;
   accessPolicy: Pick<AccessPolicy, "requireVerifiedSeeker" | "requireLinkedWallet"> | null;
@@ -67,7 +68,7 @@ export function PublisherListing({ release }: { release: PublisherRelease }) {
       <a href={sharing.url} className="min-w-0 flex-[1_1_16rem] break-all font-mono text-xs text-brand underline">{sharing.url}</a>
       <ShareControls key={sharing.url} url={sharing.url} beta />
     </div>}
-    {sharing.action === "resubmit" && <Link href={`/builder/apps/${release.project.slug}#settings`}
+    {sharing.action === "resubmit" && <Link href={`/builder/apps/${release.project.slug}/profile?releaseId=${encodeURIComponent(release.id)}`}
       className="inline-block font-semibold text-brand underline">Edit app details and images</Link>}
     {sharing.status === "expired" && <p>Publish a new version to accept more testers.</p>}
     {release.status === "PUBLISHED" && <p className="text-muted-foreground">Closing enrollment does not affect enrolled testers. Archive this release to stop their access.</p>}

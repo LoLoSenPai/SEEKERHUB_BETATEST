@@ -82,7 +82,7 @@ test("builder publishes a one-seat unlisted Android beta and a new guest joins w
       await page.getByLabel("Password", { exact: true }).fill(password);
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page).toHaveURL(baseUrl + projectPath, { timeout: 30_000 });
-      await page.getByRole("link", { name: "Upload release", exact: true }).click();
+      await page.getByRole("link", { name: "Upload build", exact: true }).click();
       await page.getByLabel("Choose a signed Android APK").setInputFiles({
         name: "open-fixture.apk", mimeType: "application/vnd.android.package-archive", buffer: apk,
       });

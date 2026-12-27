@@ -1,16 +1,14 @@
 import { notFound } from "next/navigation";
-import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
-import { BuilderJourney } from "@/src/components/layout/builder-journey";
 import { ReleaseUploadForm } from "@/src/features/releases/release-upload-form";
 import { openBetasEnabled } from "@/src/features/betas/policy";
 import { appWideCounts, previousRelease } from "@/src/features/releases/publication-context";
 import { prisma } from "@/src/lib/db";
 import { activeUploadFilter, uploadCapacity } from "@/src/lib/upload-capacity";
-import { requireBuilderSession } from "@/src/lib/session";
+import { getWorkspaceSession } from "@/src/features/projects/workspace";
 
 export default async function NewReleasePage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const session = await requireBuilderSession();
+  const session = await getWorkspaceSession();
   const { builderProfile: profile, user: { id: userId } } = session;
   const [project, retained, active] = await Promise.all([
     prisma.appProject.findFirst({
@@ -18,7 +16,6 @@ export default async function NewReleasePage({ params }: { params: Promise<{ slu
       select: {
         id: true, slug: true, name: true, androidPackageName: true, publisherName: true, betaSuspendedAt: true,
         testerGroups: { select: { id: true, name: true }, orderBy: { name: "asc" } },
-        _count: { select: { releases: { where: { deletedAt: null } }, inviteLinks: true } },
       },
     }),
     prisma.release.count({ where: { project: { ownerId: userId } } }),
@@ -33,19 +30,9 @@ export default async function NewReleasePage({ params }: { params: Promise<{ slu
   const { freeBytes, effectiveBytes } = uploadCapacity(profile);
 
   return (
-    <DashboardFrame
-      kind="builder"
-      currentPath="/builder"
-      title={`${last ? "Update" : "First release for"} ${project.name}`}
-      subtitle="Prepare your build and review who can test it. Nothing uploads until you confirm."
-      identityLabel={session.user.email}
-    >
-      <BuilderJourney
-        projectSlug={project.slug}
-        current="release"
-        releaseCount={project._count.releases}
-        inviteCount={project._count.inviteLinks}
-      />
+    <>
+      <h2 className="text-2xl font-bold">{last ? "Upload a new build" : "Upload your first build"}</h2>
+      <p className="mt-1 mb-6 text-sm text-muted-foreground">Choose who can test. Nothing uploads until you confirm.</p>
       <ReleaseUploadForm
         projectId={project.id}
         projectSlug={project.slug}
@@ -61,6 +48,6 @@ export default async function NewReleasePage({ params }: { params: Promise<{ slu
           retained, active, maxStoredReleases: profile.maxStoredReleases,
         }}
       />
-    </DashboardFrame>
+    </>
   );
 }

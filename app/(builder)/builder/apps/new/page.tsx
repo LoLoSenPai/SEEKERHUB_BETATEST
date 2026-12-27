@@ -12,7 +12,7 @@ export default async function NewAppProjectPage() {
       currentPath="/builder/apps/new"
       title="Create app project"
       subtitle="Tell testers what they’ll be installing. You can add images and upload your first APK next."
-      identityLabel={session.user.email}
+      identityLabel={session.user.email} identityName={session.user.name}
     >
       <Card className="max-w-2xl">
         <CardHeader>

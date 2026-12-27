@@ -59,7 +59,7 @@ export async function updateProjectAction(formData: FormData) {
     });
   });
 
-  revalidatePath(`/builder/apps/${project.slug}`);
+  revalidatePath(`/builder/apps/${project.slug}`, "layout");
 }
 
 export async function deleteProjectAction(formData: FormData) {
@@ -83,7 +83,7 @@ export async function deleteProjectAction(formData: FormData) {
   }
 
   if (confirmation !== project.name) {
-    redirect(`/builder/apps/${project.slug}?deleteError=confirmation`);
+    redirect(`/builder/apps/${project.slug}/profile?deleteError=confirmation`);
   }
 
   const deletedAt = new Date();

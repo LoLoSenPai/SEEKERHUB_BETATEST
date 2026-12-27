@@ -1,6 +1,10 @@
 import Link from "next/link";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src/components/ui/card";
+import { AccountEntry } from "@/src/components/auth/account-entry";
+import { buttonVariants } from "@/src/components/ui/button";
 
 export default function AccountSuspendedPage() {
-  return <main className="page-shell min-h-screen justify-center"><Card className="mx-auto w-full max-w-lg"><CardHeader><div className="section-eyebrow">Builder access paused</div><CardTitle>This workspace is suspended</CardTitle><CardDescription>Publishing and builder administration are disabled. Existing tester access remains subject to each release policy.</CardDescription></CardHeader><CardContent><Link href="/abuse" className="text-sm font-semibold text-foreground hover:underline">Contact SeekerHub support</Link></CardContent></Card></main>;
+  return <AccountEntry title="Publishing suspended" description="You cannot publish or manage this workspace. You can still test builds where you have access.">
+    <Link href="/tester" className={buttonVariants()}>My betas</Link>
+    <Link href="/abuse" className="text-center text-sm font-semibold text-brand hover:underline">Contact SeekerHub support</Link>
+  </AccountEntry>;
 }

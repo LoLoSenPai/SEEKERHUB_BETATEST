@@ -48,7 +48,6 @@ export default async function BetaPage({ params }: Props) {
     <Link href="/explore" className={styles.back}><ArrowLeft size={17} aria-hidden="true" />Explore betas</Link>
     <div className={styles.layout}>
       <section className={styles.presentation} aria-labelledby="app-name">
-        {hasBanner && <AppBanner media={beta.media} className={styles.banner} />}
         <div className={styles.identity}>
           <AppIcon media={beta.media} name={beta.name} className={styles.icon} />
           <div>
@@ -57,41 +56,49 @@ export default async function BetaPage({ params }: Props) {
             <p>by <strong>{beta.publisherName}</strong></p>
           </div>
         </div>
-        <div className={styles.focus}>
-          <h2><span className="brand-sun" aria-hidden="true" />What to test</h2>
-          <p>{beta.testingFocus}</p>
-        </div>
+        {hasBanner && <AppBanner media={beta.media} className={styles.banner} />}
       </section>
       <section className={styles.join} aria-label="Beta access">
-        <h2>{beta.joined ? "You’re in" : "Test this build"}</h2>
+        <h2>{beta.revoked || (!beta.joined && beta.seats !== "open") ? "Beta access" : beta.joined ? "You’re in" : "Test this build"}</h2>
         <div className={styles.facts}>
           <span><Download aria-hidden="true" />APK · v{beta.version} · {beta.size}</span>
-          <span>{beta.audience === "ANDROID" ? <Smartphone aria-hidden="true" /> : <Wallet aria-hidden="true" />}{audiences[beta.audience]}</span>
+          <span>{beta.audience === "ANDROID" ? <Smartphone aria-hidden="true" /> : <Wallet aria-hidden="true" />}{beta.audience === "WALLET" ? "Solana wallet required" : audiences[beta.audience]}</span>
           {beta.seats === "open" && beta.remaining !== null && !beta.joined &&
             <span><Users aria-hidden="true" />{beta.remaining} {beta.remaining === 1 ? "spot" : "spots"} left</span>}
           {!beta.joined && beta.closesAt && beta.seats === "open" &&
             <span><CalendarClock aria-hidden="true" />Closes {new Date(beta.closesAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })} (UTC)</span>}
         </div>
+        {beta.audience === "SGT" && (
+          <details className={styles.sgt}>
+            <summary>What is an SGT?</summary>
+            <p>A Seeker Genesis Token (SGT) is a token linked to a Solana Seeker. Verification checks that your wallet holds it, not which device you’re using. The result is valid for 24 hours.</p>
+          </details>
+        )}
         {beta.revoked ? <p role="status">Your access to this app has been revoked.</p> :
           beta.joined ? <>
             <Link href={"/tester/releases/" + beta.releaseId} className={buttonVariants({ className: "min-h-13 text-base" })}>Open beta <ArrowRight aria-hidden="true" /></Link>
-            <p><CircleCheck size={16} aria-hidden="true" /> Find this build anytime in <Link href="/tester">My betas</Link>.</p>
+            <p><CircleCheck size={16} aria-hidden="true" /> Return via <Link href="/tester">Testing › My betas</Link> to request the APK or give feedback.</p>
           </> : beta.seats !== "open" ? <>
             <p role="status">{beta.seats === "closed" ? "Registration has closed." : "All spots are taken."} Existing testers can still open this build.</p>
-            <Link className={styles.recover} href={session ? "/tester" : signInPath}>{session ? "My betas" : "Already joined? Sign in"}</Link>
+            <Link className={styles.recover} href={session ? "/tester" : signInPath}>{session ? "Testing › My betas" : "Already joined? Sign in"}</Link>
           </> : !beta.requirementMet ? <>
             <WalletProviders>
               <WalletLinkCard compact linkedWallets={beta.linkedWallets} requiredSeeker={beta.audience === "SGT"}
                 showSeeker={beta.audience === "SGT"} sgtContext={beta.audience === "SGT" ? { releaseId: beta.releaseId } : undefined} />
             </WalletProviders>
-            <p>Checking your wallet doesn’t take a spot. Join once you’re ready.</p>
+            <p>Checking your wallet doesn’t reserve a spot. Select Join beta after verification.</p>
           </> : <>
+            <p>Join to reserve a spot, then request the APK.</p>
             <JoinButton id={beta.id} hasSession={Boolean(session)} />
-            {session && !session.user.isAnonymous ? <p>Once you join, find the APK and send feedback in <Link href="/tester">My betas</Link>.</p> :
-              <p>Join as a guest in this browser. <Link href={signInPath}>Sign in</Link> to recover a previous spot.</p>}
+            {session && !session.user.isAnonymous ? <p>After joining, return via <Link href="/tester">Testing › My betas</Link> to give feedback.</p> :
+              <p>Join as a guest in this browser. Already joined? <Link href={signInPath}>Sign in</Link> with your linked email or wallet.</p>}
           </>}
       </section>
       <section className={styles.about} aria-label="App details">
+        <div className={styles.focus}>
+          <h2>What to test</h2>
+          <p>{beta.testingFocus}</p>
+        </div>
         {beta.description && <><h2>About this app</h2><p>{beta.description}</p></>}
         <AppScreenshots media={beta.media} />
         <p className={styles.android}>{beta.packageName}{beta.minSdk && " · Android SDK " + beta.minSdk + "+"}</p>

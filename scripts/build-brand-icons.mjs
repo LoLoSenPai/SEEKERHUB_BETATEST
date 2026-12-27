@@ -8,12 +8,57 @@ const metadata = await sharp(source).metadata();
 if (!metadata.width || metadata.width !== metadata.height) throw new Error("The brand source must be square.");
 await mkdir(publicDirectory, { recursive: true });
 
-async function png(size) {
-  return sharp(source).resize(size, size).ensureAlpha().png({ compressionLevel: 9 }).toBuffer();
+// The original blue tile has very little red. Keep the transition to white
+// as partial coverage so the diagonal bridge retains its antialiasing.
+const mask = await sharp(source).extractChannel("red").linear(255 / 200, -51).png().toBuffer();
+const tabMask = await sharp(mask)
+  .trim({ background: "black", threshold: 1 })
+  .resize(448, 448, { fit: "contain" })
+  .extend(32)
+  .toColourspace("b-w")
+  .png().toBuffer();
+
+function mark(alpha, background, size = 512) {
+  return sharp({ create: { width: size, height: size, channels: 3, background } })
+    .joinChannel(alpha).png().toBuffer();
 }
 
-for (const [name, size] of [["seekerhub-icon.png", 512], ["favicon-32.png", 32], ["apple-touch-icon.png", 180]]) {
-  const bytes = await png(size);
+// ICO has no theme selector. Erode the black margin to outline the white mark.
+const outline = await sharp(tabMask).erode(26).toColourspace("b-w").png().toBuffer();
+const fallback = await sharp(await mark(outline, "black"))
+  .composite([{ input: await mark(tabMask, "white") }]).png().toBuffer();
+
+// Keep the original safe area on opaque wallet and home-screen tiles.
+const tileMask = await sharp(mask).resize(512).toColourspace("b-w").png().toBuffer();
+const tile = await sharp(Buffer.from([
+  5, 10, 16,   7, 27, 38,
+  6, 40, 51,   5, 87, 94,
+]), { raw: { width: 2, height: 2, channels: 3 } })
+  .resize(512, 512, { kernel: "linear" })
+  .composite([{ input: await mark(tileMask, "white") }])
+  .png().toBuffer();
+
+for (const size of [16, 32]) {
+  const alpha = await sharp(tabMask).resize(size).toColourspace("b-w").png().toBuffer();
+  for (const color of ["black", "white"]) {
+    const name = `favicon-${color}-${size}.png`;
+    const bytes = await mark(alpha, color, size);
+    await writeFile(new URL(name, publicDirectory), bytes);
+    console.log(`${name}: ${size}x${size}, ${bytes.length} bytes`);
+  }
+}
+
+function png(image, size) {
+  return sharp(image).resize(size, size).ensureAlpha().png({ compressionLevel: 9 }).toBuffer();
+}
+
+for (const [name, image, size] of [
+  ["seekerhub-mark.png", await mark(tabMask, "black"), 128],
+  ["seekerhub-icon.png", tile, 512],
+  ["apple-touch-icon.png", tile, 180],
+  ["favicon-32.png", fallback, 32],
+]) {
+  const bytes = await png(image, size);
   await writeFile(new URL(name, publicDirectory), bytes);
   console.log(`${name}: ${size}x${size}, ${bytes.length} bytes`);
 }
@@ -27,7 +72,7 @@ header.writeUInt16LE(sizes.length, 4);
 const frames = [];
 let offset = header.length;
 for (const [index, size] of sizes.entries()) {
-  const frame = await png(size);
+  const frame = await png(fallback, size);
   const entry = 6 + index * 16;
   header[entry] = size === 256 ? 0 : size;
   header[entry + 1] = size === 256 ? 0 : size;

@@ -33,10 +33,12 @@ function parseLocalExpiration(formData: FormData) {
 export async function createInviteLinkAction(formData: FormData) {
   const session = await requireBuilderSession();
   const projectSlug = String(formData.get("projectSlug"));
+  const releaseId = parseNullableString(formData.get("releaseId"));
+  const context: Record<string, string> = releaseId ? { releaseId } : {};
 
   const parsed = inviteInputSchema.safeParse({
     projectId: formData.get("projectId"),
-    releaseId: parseNullableString(formData.get("releaseId")),
+    releaseId,
     testerGroupId: parseNullableString(formData.get("testerGroupId")),
     label: formData.get("label"),
     maxUses: parseNullableString(formData.get("maxUses")),
@@ -47,10 +49,10 @@ export async function createInviteLinkAction(formData: FormData) {
     const issue = parsed.error.issues[0];
     const message = issue?.message ?? "Invalid invite settings.";
 
-    redirect(buildInvitesPath(projectSlug, { error: message }));
+    redirect(buildInvitesPath(projectSlug, { ...context, error: message }));
   }
   if (parsed.data.expiresAt && new Date(parsed.data.expiresAt) <= new Date()) {
-    redirect(buildInvitesPath(projectSlug, { error: "Invite expiration must be in the future." }));
+    redirect(buildInvitesPath(projectSlug, { ...context, error: "Invite expiration must be in the future." }));
   }
 
   const project = await prisma.appProject.findFirst({
@@ -70,7 +72,7 @@ export async function createInviteLinkAction(formData: FormData) {
       ? prisma.testerGroup.findFirst({ where: { id: parsed.data.testerGroupId, projectId: parsed.data.projectId } })
       : null,
   ]);
-  if (parsed.data.releaseId && !release) redirect(buildInvitesPath(projectSlug, { error: "Select a published release from this project." }));
+  if (parsed.data.releaseId && !release) redirect(buildInvitesPath(projectSlug, { ...context, error: "Select a published release from this project." }));
   if (parsed.data.testerGroupId && !testerGroup) throw new Error("The selected tester group does not belong to this project.");
   if (release?.accessPolicy?.testerGroupId && release.accessPolicy.testerGroupId !== parsed.data.testerGroupId) {
     redirect(buildInvitesPath(projectSlug, { releaseId: release.id, error: "Select the tester group required by this release." }));
@@ -99,7 +101,7 @@ export async function createInviteLinkAction(formData: FormData) {
   });
 
   revalidatePath(`/builder/apps/${projectSlug}/invites`);
-  redirect(buildInvitesPath(projectSlug, { created: invite.id }));
+  redirect(buildInvitesPath(projectSlug, { created: invite.id, ...context }));
 }
 
 export async function revokeInviteLinkAction(formData: FormData) {
@@ -133,5 +135,6 @@ export async function revokeInviteLinkAction(formData: FormData) {
   }
 
   revalidatePath(`/builder/apps/${projectSlug}/invites`);
-  redirect(buildInvitesPath(projectSlug));
+  const selected = parseNullableString(formData.get("selectedReleaseId"));
+  redirect(buildInvitesPath(projectSlug, selected ? { releaseId: selected } : undefined));
 }

@@ -10,10 +10,11 @@ const draft = { mode: "PUBLIC", details, limit: "", expiry: "", consent: true } 
 describe("ChangeVisibility", () => {
   it("initially renders only the trigger, not a second set of listing fields", () => {
     const html = renderToStaticMarkup(createElement(ChangeVisibility, {
-      ...release, ...details, releaseId: "release", maxSeats: null, closesAt: null,
+      ...release, ...details, releaseId: "release", versionName: "1.2.3", maxSeats: null, closesAt: null,
       requiresWallet: false, requiresSgt: false, needsSigner: true,
     }));
     expect(html).toContain("Change visibility</button>");
+    expect(html).toContain('aria-description="Build 1.2.3"');
     expect(html).not.toContain("<form");
   });
 

@@ -87,7 +87,7 @@ test("a signed public upload shows the verified certificate to its owner but sta
       await page.getByLabel("Password", { exact: true }).fill(password);
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page).toHaveURL(baseUrl + projectPath, { timeout: 30_000 });
-      await page.getByRole("link", { name: "Upload release", exact: true }).click();
+      await page.getByRole("link", { name: "Upload build", exact: true }).click();
       await page.getByLabel("Choose a signed Android APK").setInputFiles(apk);
       const next = page.getByRole("button", { name: "Continue", exact: true });
       await next.click();
@@ -150,6 +150,7 @@ test("a signed public upload shows the verified certificate to its owner but sta
       await expect(page).toHaveURL(url => url.origin === baseUrl &&
         url.pathname === `${projectPath}/releases/${release.id}` && !url.searchParams.has("invite"));
       await expect(page.getByText("Pending admin review", { exact: true })).toBeVisible();
+      await page.getByText("Technical details", { exact: true }).click();
       await expect(page.getByText(`Verified: ${signerSha256}`, { exact: true })).toBeVisible();
       await expect(page.getByText(testingFocus, { exact: true })).toBeVisible();
       await expect(page.locator('a[href*="/beta/"]')).toHaveCount(0);
@@ -235,7 +236,7 @@ test("a signed public upload shows the verified certificate to its owner but sta
         const [response] = await Promise.all([
           page.waitForResponse(r => r.url() === `${baseUrl}/api/releases/${release.id}/visibility` &&
             r.request().method() === "POST", { timeout: 60_000 }),
-          form.getByRole("button", { name: "Save visibility" }).click(),
+          form.getByRole("button", { name: mode === "PRIVATE" ? "Make private" : "Submit for review", exact: true }).click(),
         ]);
         expect(response.status(), await response.text()).toBe(200);
         expect(response.request().postDataJSON()).toMatchObject({ mode, consent: true });
@@ -255,6 +256,7 @@ test("a signed public upload shows the verified certificate to its owner but sta
       await page.reload();
       await changeVisibility("PUBLIC");
       await expect(page.getByText("Pending admin review", { exact: true })).toBeVisible();
+      await page.getByText("Technical details", { exact: true }).click();
       await expect(page.getByText(`Verified: ${signerSha256}`, { exact: true })).toBeVisible();
       await expect(page.locator('a[href*="/beta/"]')).toHaveCount(0);
       await expect(page.getByRole("button", { name: /Copy (beta|invite|release) link/ })).toHaveCount(0);

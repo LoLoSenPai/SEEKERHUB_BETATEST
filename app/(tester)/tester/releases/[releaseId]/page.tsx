@@ -39,7 +39,7 @@ export default async function TesterReleaseDetailPage({ params }: { params: Prom
   if (!recentView) await prisma.releaseViewEvent.create({ data: { releaseId, userId: session.user.id, deviceProfileId: user.deviceProfiles[0]?.id } });
 
   return <DashboardFrame kind="tester" currentPath={`/tester/releases/${release.id}`} title={release.project.name} subtitle={release.betaListing?.mode === "PUBLIC" ? "Public Android beta" : release.betaListing ? "Unlisted Android beta" : "Private Android beta"} compactHeader isGuest={Boolean(session.user.isAnonymous)} identityLabel={getTesterIdentityLabel({ ...session.user, wallets: user.wallets })} identityWalletAddress={(user.wallets.find((wallet) => wallet.isPrimary) ?? user.wallets[0])?.address}>
-    <div className="workspace-enter mx-auto grid max-w-2xl grid-cols-1 items-start gap-x-12 xl:max-w-5xl xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+    <div className="workspace-enter mx-auto grid max-w-2xl grid-cols-1 items-start xl:max-w-5xl xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="contents min-w-0 xl:block">
           <BetaHero
             project={release.project}
@@ -52,25 +52,25 @@ export default async function TesterReleaseDetailPage({ params }: { params: Prom
             versions={feedbackVersions.map(({ id, versionName, versionCode }) => ({ id, versionName, versionCode }))}
             lastRequestId={lastRequested(feedbackVersions)?.id}
             canEmail={Boolean(session.user.emailVerified && !session.user.isAnonymous && !needsAccountEmail(session.user.email))} /> :
-            <div className="my-4 rounded-2xl bg-warm p-4 text-sm text-warm-foreground">
+            <div className="my-4 rounded-lg border-l-4 border-brand bg-panel p-4 text-sm">
               <p className="font-bold">Complete access before downloading</p>
               {decision.reasons.filter(reason => reason.blocking).map(reason => <p key={reason.code} className="mt-2">{reason.message}</p>)}
             </div>}
           {walletBlock && <section><h2 className="mb-3 text-lg font-semibold">{seekerBlock ? "Verify Seeker access" : "Complete wallet access"}</h2>
             <WalletLinkCard linkedWallets={user.wallets} requiredSeeker={seekerBlock} showSeeker={seekerBlock} sgtContext={seekerBlock ? { releaseId: release.id } : undefined} />
           </section>}
+          <div className="mt-3 space-y-1 text-sm leading-6 text-muted-foreground">
+            {decision.canDownload && <p>Return via <Link href="/tester" className={styles.inlineLink}>Testing › My betas</Link> without a new invite.</p>}
+            {session.user.isAnonymous && <p>Guest access is limited to this browser. <Link href="/tester/account" className={styles.inlineLink}>Set up account recovery</Link></p>}
+          </div>
         </div>
-        <div className="mt-4 min-w-0 px-1 xl:mt-0">
+        <div className="mt-5 min-w-0 xl:mt-13 xl:ml-8 xl:border-l xl:border-border xl:pl-8">
           {(release.changelog || release.betaListing) && <TestPlan notes={release.changelog} focus={release.betaListing?.testingFocus} releaseId={release.id} completedTasks={checks.map(row => row.task)}
             progressKey={`seekerhub:tasks:${session.user.id}:${release.id}`} />}
           {decision.canDownload && <details className={styles.disclosure}>
             <summary>Installation help<ChevronDown aria-hidden="true" /></summary>
-            <p>Open the APK from Downloads on Android. Only install builds from publishers you trust. Return to <Link className="font-semibold underline" href="/tester">My betas</Link> in this browser to leave feedback. You won’t need the original link.</p>
+            <p>Check Downloads on Android. If the file is missing, use Download APK again. Only install builds from publishers you trust.</p>
           </details>}
-          {release.betaListing ? <div className="mb-3 text-sm">
-            <Link className="inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-4" href={`/beta/${release.betaListing.id}`}>View beta listing</Link>
-            <ReportBeta id={release.betaListing.id} />
-          </div> : <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-muted-foreground underline" href="/abuse" referrerPolicy="no-referrer">Report an unsafe app</Link>}
           <details className={styles.disclosure}>
             <summary>Release details<ChevronDown aria-hidden="true" /></summary>
             <div className="space-y-2">
@@ -82,12 +82,14 @@ export default async function TesterReleaseDetailPage({ params }: { params: Prom
               </div>}
             </div>
           </details>
-          <AppScreenshots media={media} />
-          <div className="border-t border-border py-5 text-sm leading-6 text-muted-foreground">
-            <h2 className="mb-1 font-bold text-foreground">Coming back later?</h2>
-            <p>Find this build in <Link className="font-semibold underline" href="/tester">My betas</Link> and track replies in <Link className="font-semibold underline" href="/tester/feedback">Feedback</Link>.</p>
-            {session.user.isAnonymous && <p className="mt-3">Guest access is saved in this browser only. <Link href="/tester/account" className="font-semibold underline">Set up account recovery</Link>.</p>}
+          <div className="border-t border-border py-3 text-sm">
+            <Link href="/tester/feedback" className={`${styles.inlineLink} mr-5 inline-flex min-h-11 items-center`}>Track feedback and replies</Link>
+            {release.betaListing ? <>
+              <Link className={`${styles.inlineLink} inline-flex min-h-11 items-center`} href={`/beta/${release.betaListing.id}`}>View beta listing</Link>
+              <ReportBeta id={release.betaListing.id} />
+            </> : <Link className="inline-flex min-h-11 items-center font-semibold text-muted-foreground underline" href="/abuse" referrerPolicy="no-referrer">Report an unsafe app</Link>}
           </div>
+          <AppScreenshots media={media} />
         </div>
     </div>
   </DashboardFrame>;

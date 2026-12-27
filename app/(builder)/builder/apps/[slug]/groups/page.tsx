@@ -1,7 +1,5 @@
 import { notFound } from "next/navigation";
-import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
-import { BuilderJourney } from "@/src/components/layout/builder-journey";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src/components/ui/card";
+import { LockKeyhole, Plus, UsersRound } from "lucide-react";
 import { FieldLabel } from "@/src/components/ui/field-help";
 import { Input } from "@/src/components/ui/input";
 import { PendingSubmitButton } from "@/src/components/ui/pending-submit-button";
@@ -15,13 +13,15 @@ import {
   updateTesterGroupAction,
 } from "@/src/features/groups/actions";
 import { RevokedMembers } from "@/src/features/groups/revoked-members";
-import { getProjectForOwner } from "@/src/features/projects/queries";
-import { requireBuilderSession } from "@/src/lib/session";
+import { AccessRow } from "@/src/features/groups/access-row";
+import { getProjectTesterLabel } from "@/src/lib/tester-identity.server";
+import { getProjectTesters } from "@/src/features/projects/queries";
+import { getWorkspaceSession } from "@/src/features/projects/workspace";
 
 export default async function GroupsPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const session = await requireBuilderSession();
-  const project = await getProjectForOwner(slug, session.user.id, { includeRevokedMemberships: true });
+  const session = await getWorkspaceSession();
+  const project = await getProjectTesters(slug, session.user.id);
 
   if (!project) {
     notFound();
@@ -30,143 +30,113 @@ export default async function GroupsPage({ params }: { params: Promise<{ slug: s
   const activeProjectUsers = new Set(project.testerAccesses.filter((access) => !access.revokedAt).map((access) => access.userId));
   const groups = project.testerGroups.map((group) => {
     const members = group.memberships.filter((member) => member.projectId === project.id);
-    const active = members.filter((member) => !member.revokedAt);
+    const active = members.filter((member) => !member.revokedAt).map((member) => ({
+      id: member.id, label: getProjectTesterLabel(project.slug, member.user),
+    }));
     const revoked = members.filter((member) => member.revokedAt).map((member) => ({
-      id: member.id, email: member.user.email, projectActive: activeProjectUsers.has(member.userId),
+      id: member.id, label: getProjectTesterLabel(project.slug, member.user), projectActive: activeProjectUsers.has(member.userId),
     }));
     return { group, active, revoked };
   });
 
   return (
-    <DashboardFrame
-      kind="builder"
-      currentPath="/builder"
-      title={`${project.name} tester groups`}
-      subtitle="Build reusable cohorts such as internal QA, creators, or community testers."
-      identityLabel={session.user.email}
-    >
-      <BuilderJourney
-        projectSlug={project.slug}
-        current="test"
-        releaseCount={project.releases.length}
-        inviteCount={project.inviteLinks.length}
-        downloadCount={project.releases.reduce((total, release) => total + release._count.downloadEvents, 0)}
-      />
-      <div className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
-        <Card className="rounded-[1.75rem]">
-          <CardHeader>
-            <CardTitle>Create tester group</CardTitle>
-            <CardDescription>Create a group, select it on a release, then create an invite using that same group.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form action={createTesterGroupAction} className="grid gap-5">
-              <input type="hidden" name="projectId" value={project.id} />
-              <input type="hidden" name="projectSlug" value={project.slug} />
-              <div className="grid gap-2">
-                <FieldLabel htmlFor="name" helpTitle="Group name" help="Use a stable cohort name such as Internal QA or Community Alpha. Testers do not need to enter it themselves.">Name</FieldLabel>
-                <Input id="name" name="name" placeholder="Core QA" required />
-              </div>
-              <div className="grid gap-2">
-                <FieldLabel htmlFor="description" helpTitle="Group purpose" help="Optional internal note explaining who belongs in this cohort and what they should test.">Description</FieldLabel>
-                <Textarea id="description" name="description" placeholder="Who belongs to this cohort?" />
-              </div>
-              <PendingSubmitButton idleLabel="Create group" pendingLabel="Creating group..." />
-            </form>
-          </CardContent>
-        </Card>
-
-        <Card className="rounded-[1.75rem]">
-          <CardHeader>
-            <CardTitle>Existing groups</CardTitle>
-            <CardDescription>
-              Removing someone blocks this group and its invite links, including future links. Other access stays active. Used places are not returned.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {groups.length ? (
-              groups.map(({ group, active, revoked }) => (
-                <div key={group.id} className="rounded-[1.4rem] border border-border bg-card p-4">
-                  <form action={updateTesterGroupAction} className="grid gap-3">
+      <div className="@container">
+        <p className="mb-6 text-sm text-muted-foreground">
+          Guest codes match feedback for this app only. <a href="#project-access" className="font-semibold text-foreground underline underline-offset-4">Manage app access</a>
+        </p>
+        <div className="grid gap-8 @4xl:grid-cols-[1.15fr_1fr]">
+          <section aria-labelledby="groups-heading" className="min-w-0">
+            <h2 id="groups-heading" className="flex items-center gap-3 text-2xl font-bold">
+              <UsersRound aria-hidden="true" className="text-brand" />Groups
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+              Removing a tester blocks this group and its current and future invite links. Other access stays active. Used places are not returned.
+            </p>
+            <details open={!groups.length} className="my-5 rounded-xl border border-border">
+              <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-4 font-semibold">
+                <Plus aria-hidden="true" size={18} />New group
+              </summary>
+              <form action={createTesterGroupAction} className="grid gap-4 p-4 pt-1">
+                <input type="hidden" name="projectId" value={project.id} />
+                <input type="hidden" name="projectSlug" value={project.slug} />
+                <div className="grid gap-2">
+                  <FieldLabel htmlFor="name" helpTitle="Group name" help="Choose the same group on a build and its invite link.">Name</FieldLabel>
+                  <Input id="name" name="name" placeholder="Core QA" required />
+                </div>
+                <div className="grid gap-2">
+                  <FieldLabel htmlFor="description" helpTitle="Group purpose" help="An internal note about who belongs in this group.">Description (optional)</FieldLabel>
+                  <Textarea id="description" name="description" placeholder="What should this group test?" />
+                </div>
+                <PendingSubmitButton idleLabel="Create group" pendingLabel="Creating..." />
+              </form>
+            </details>
+            {groups.length ? groups.map(({ group, active, revoked }) => (
+              <article key={group.id} className="mb-5 min-w-0 rounded-xl border border-border bg-card p-4 sm:p-5">
+                <h3 className="border-l-4 border-brand pl-3 text-xl font-bold [overflow-wrap:anywhere]">{group.name}</h3>
+                {group.description && <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground [overflow-wrap:anywhere]">{group.description}</p>}
+                <details className="text-sm">
+                  <summary className="w-fit cursor-pointer py-3 font-semibold">Edit group</summary>
+                  <form action={updateTesterGroupAction} className="grid gap-3 pb-3">
                     <input type="hidden" name="groupId" value={group.id} />
                     <input type="hidden" name="projectSlug" value={project.slug} />
                     <Input name="name" defaultValue={group.name} aria-label={`${group.name} name`} required />
                     <Textarea name="description" defaultValue={group.description ?? ""} aria-label={`${group.name} description`} />
                     <PendingSubmitButton variant="secondary" idleLabel="Save group" pendingLabel="Saving..." />
                   </form>
-                  <div className="mt-4 border-t border-border pt-4">
-                    <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Active testers</div>
-                    <div className="mt-3 grid gap-2">
-                      {active.length ? active.map((membership) => (
-                        <div key={membership.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/60 px-3 py-2 text-sm">
-                          <span className="min-w-0 break-all">{membership.user.email}</span>
-                          <form action={removeGroupMemberAction}>
-                            <input type="hidden" name="membershipId" value={membership.id} />
-                            <PendingSubmitButton variant="secondary" size="sm" idleLabel="Remove from group" pendingLabel="Removing..." />
-                          </form>
-                        </div>
-                      )) : <div className="text-sm text-muted-foreground">No granted testers in this group.</div>}
-                    </div>
-                  </div>
-                  <RevokedMembers groupName={group.name} members={revoked} />
-                  <form action={deleteTesterGroupAction} className="mt-4">
-                    <input type="hidden" name="groupId" value={group.id} />
-                    <input type="hidden" name="projectSlug" value={project.slug} />
-                    <PendingSubmitButton variant="danger" size="sm" idleLabel="Delete unused group" pendingLabel="Deleting..." />
-                  </form>
-                </div>
-              ))
-            ) : (
-              <div className="rounded-[1.3rem] border border-dashed border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
-                No tester groups yet.
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+                  {!active.length && !revoked.length && (
+                    <form action={deleteTesterGroupAction} className="grid gap-3 pb-3">
+                      <input type="hidden" name="groupId" value={group.id} />
+                      <input type="hidden" name="projectSlug" value={project.slug} />
+                      <label className="flex items-start gap-2 [overflow-wrap:anywhere]">
+                        <input type="checkbox" className="mt-1 shrink-0 accent-brand" required />
+                        Delete {group.name} permanently. Only groups without builds or invites can be deleted.
+                      </label>
+                      <PendingSubmitButton variant="danger" idleLabel="Delete unused group" pendingLabel="Deleting..." />
+                    </form>
+                  )}
+                </details>
+                <h4 className="mb-2 mt-3 text-sm font-semibold">Active testers ({active.length})</h4>
+                {active.length ? active.map(member => (
+                  <AccessRow key={member.id} action={removeGroupMemberAction} label={member.label}
+                    button="Remove from group" pendingLabel="Removing..."
+                    confirmation={{ name: "confirmGroupRemoval", value: "remove",
+                      text: `Block access to ${group.name} only. Other groups and app access are unchanged.` }}>
+                    <input type="hidden" name="membershipId" value={member.id} />
+                  </AccessRow>
+                )) : <p className="text-sm text-muted-foreground">No active testers in this group.</p>}
+                <RevokedMembers groupName={group.name} members={revoked} />
+              </article>
+            )) : <p className="text-sm text-muted-foreground">No groups yet. Choose the same group on a build and its invite link.</p>}
+          </section>
 
-      <Card id="project-access" className="mt-6 rounded-[1.75rem]">
-        <CardHeader>
-          <CardTitle>Project tester access</CardTitle>
-          <CardDescription>
-            Revoking project access blocks all releases, groups and invitations for this app. Reactivate the project first, then allow a new invitation in each revoked group separately.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {project.testerAccesses.length ? project.testerAccesses.map((access) => (
-            <div key={access.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[1.2rem] border border-border bg-card p-4">
-              <div className="min-w-0">
-                <div className="break-all font-medium text-foreground">{access.user.email}</div>
-                <div className="mt-1 text-xs text-muted-foreground">{access.revokedAt ? "Project access revoked" : "Project active. Group restrictions still apply."}</div>
-              </div>
-              <form action={access.revokedAt ? reactivateTesterAccessAction : revokeTesterAccessAction} className="flex min-w-0 flex-wrap items-center gap-3">
+          <section id="project-access" aria-labelledby="access-heading"
+            className="min-w-0 scroll-mt-24 border-t border-border pt-6 @4xl:border-l @4xl:border-t-0 @4xl:pl-8 @4xl:pt-0">
+            <h2 id="access-heading" className="flex items-center gap-3 text-2xl font-bold">
+              <LockKeyhole aria-hidden="true" className="text-brand" />App access
+            </h2>
+            <p className="mb-5 mt-2 text-sm leading-6 text-muted-foreground">
+              Blocking a tester here applies to every build, group and invite for this app. Unblocking does not restore group access or previous invitations.
+            </p>
+            {project.testerAccesses.length ? project.testerAccesses.map(access => (
+              <AccessRow key={access.id + Boolean(access.revokedAt)} label={getProjectTesterLabel(project.slug, access.user)}
+                status={access.revokedAt ? "Blocked for this app" : "Not blocked at app level"}
+                action={access.revokedAt ? reactivateTesterAccessAction : revokeTesterAccessAction}
+                danger={!access.revokedAt}
+                button={access.revokedAt ? "Unblock app access" : "Block entire app"}
+                pendingLabel={access.revokedAt ? "Unblocking..." : "Blocking..."}
+                confirmation={access.revokedAt ? {
+                  name: "confirmProjectReactivation", value: "reactivate",
+                  text: "Lift the app block only. Allow a new invite separately for each removed group.",
+                } : {
+                  name: "confirmProjectRevocation", value: "revoke",
+                  text: `Block all access to ${project.name}, including every group and invite link.`,
+                }}>
                 <input type="hidden" name="projectId" value={project.id} />
                 <input type="hidden" name="userId" value={access.userId} />
-                {access.revokedAt ? (
-                  <label className="flex max-w-xs cursor-pointer items-start gap-2 text-sm text-foreground">
-                    <input type="checkbox" className="mt-1 shrink-0" name="confirmProjectReactivation" value="reactivate" required />
-                    Lift the project block only. Revoked groups and previous invitations stay blocked.
-                  </label>
-                ) : (
-                  <label className="flex max-w-xs cursor-pointer items-start gap-2 text-sm text-foreground">
-                    <input type="checkbox" className="mt-1 shrink-0" name="confirmProjectRevocation" value="revoke" required />
-                    Block this tester across the entire app, not just one group.
-                  </label>
-                )}
-                <PendingSubmitButton
-                  variant={access.revokedAt ? "secondary" : "danger"}
-                  size="sm"
-                  idleLabel={access.revokedAt ? "Reactivate project access" : "Revoke project access"}
-                  pendingLabel={access.revokedAt ? "Reactivating..." : "Revoking..."}
-                />
-              </form>
-            </div>
-          )) : (
-            <div className="rounded-[1.3rem] border border-dashed border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
-              No tester has claimed access to this project yet.
-            </div>
-          )}
-        </CardContent>
-      </Card>
-    </DashboardFrame>
+              </AccessRow>
+            )) : <p className="border-t border-border pt-4 text-sm text-muted-foreground">No tester has claimed access yet.</p>}
+          </section>
+        </div>
+      </div>
   );
 }

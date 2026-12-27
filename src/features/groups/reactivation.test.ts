@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { claimInvite } from "@/src/lib/invite-access";
+import { getProjectTesterLabel } from "@/src/lib/tester-identity.server";
 import { allowGroupInviteAction, reactivateTesterAccessAction } from "./actions";
 
 const mocks = vi.hoisted(() => ({ transaction: vi.fn(), revalidate: vi.fn() }));
@@ -21,7 +22,8 @@ const revokedAt = new Date("2025-01-01");
 const scope = { projectId: "app", testerGroupId: "qa", userId: "tester" };
 const membership = {
   ...scope, revokedAt, inviteLinkId: "old", project: { slug: "my-app" },
-  testerGroup: { projectId: "app" }, user: { email: "tester@example.test" },
+  testerGroup: { projectId: "app" },
+  user: { id: "tester", name: "Anonymous", isAnonymous: false, email: "temp-user@seekerhub.local" },
 };
 let form: FormData;
 
@@ -83,7 +85,7 @@ it("only removes the owned denial, closing stale claims without clearing granted
   form.set("projectId", "other");
   form.set("userId", "other");
   form.set("testerGroupId", "other");
-  expect(await allowGroupInviteAction(null, form)).toEqual({ email: membership.user.email });
+  expect(await allowGroupInviteAction(null, form)).toEqual({ testerLabel: getProjectTesterLabel("my-app", membership.user) });
   expect(tx.testerMembership.findFirst).toHaveBeenCalledWith(expect.objectContaining({
     where: { id: "removed", revokedAt: { not: null }, project: { ownerId: "owner", deletedAt: null } },
   }));

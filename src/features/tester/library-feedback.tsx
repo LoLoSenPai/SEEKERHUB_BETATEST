@@ -21,8 +21,8 @@ function ThreadLink({ thread, showTitle }: { thread: Thread; showTitle: boolean 
   const Icon = retest ? RotateCw : MessageSquare;
   return (
     <Link href={"/tester/feedback#" + thread.id} className={cn(
-      "flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold hover:bg-muted",
-      retest || unread ? "bg-brand-soft" : "text-muted-foreground",
+      "flex min-h-11 items-center gap-3 rounded-md py-2 pr-2 text-sm font-semibold hover:bg-muted",
+      retest || unread ? "border-l-4 border-brand bg-brand-soft pl-3" : "text-muted-foreground",
     )}>
       <Icon aria-hidden="true" className="size-4 shrink-0" />
       <span className="min-w-0">
@@ -39,7 +39,7 @@ export function LibraryFeedback({ threads }: { threads: Thread[] }) {
   const pending = threads.filter(thread => threadPriority(thread) > 0);
   const visible = pending.length ? pending.slice(0, 2) : [threads[0]];
   return (
-    <div className="mx-5 grid gap-1 border-t border-border py-3">
+    <div className="mx-4 grid grid-cols-1 gap-1 border-t border-border py-2 sm:mx-5">
       {visible.map(thread => <ThreadLink key={thread.id} thread={thread} showTitle={pending.length > 1} />)}
       {pending.length > visible.length && (
         <details>

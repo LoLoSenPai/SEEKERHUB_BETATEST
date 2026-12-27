@@ -11,6 +11,6 @@ export default async function SignUpPage({ searchParams }: { searchParams: Promi
   if (session && !session.user.isAnonymous) redirect(returnTo);
 
   return <AccountEntry title={authHeading(returnTo, true)}>
-    <EmailAuthForm mode="sign-up" returnTo={returnTo} />
+    <EmailAuthForm publicEntry mode="sign-up" returnTo={returnTo} />
   </AccountEntry>;
 }

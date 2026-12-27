@@ -68,17 +68,16 @@ function ReleaseTestPlan({ notes, focus, progressKey, releaseId, completedTasks 
   }, [progressKey, releaseId, saving]);
 
   return (
-    <section className="border-t border-foreground/20 py-6 xl:border-0 xl:pt-0">
+    <section className="border-t border-border py-5 xl:border-0 xl:pt-0">
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className={`${styles.display} flex items-center gap-2 text-[clamp(1.375rem,6.5vw,1.875rem)]`}>
-          <span className="brand-sun" aria-hidden="true" />
+        <h2 className={`${styles.display} text-[clamp(1.375rem,6.5vw,1.875rem)]`}>
           What to test
         </h2>
         {tasks.length > 0 && (
           <div className="min-w-16 shrink-0 text-right text-sm font-bold text-muted-foreground tabular-nums">
             <span aria-live="polite" aria-atomic="true">{completed} of {tasks.length}<span className="sr-only"> tasks complete</span></span>
-            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-foreground/15" aria-hidden="true">
-              <div className="h-full rounded-full bg-[var(--sunset)] motion-safe:transition-[width]" style={{ width: `${completed / tasks.length * 100}%` }} />
+            <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+              <div className="h-full rounded-full bg-brand motion-safe:transition-[width]" style={{ width: `${completed / tasks.length * 100}%` }} />
             </div>
           </div>
         )}
@@ -87,14 +86,14 @@ function ReleaseTestPlan({ notes, focus, progressKey, releaseId, completedTasks 
       <div className="text-base leading-6 [overflow-wrap:anywhere]">
         {parts.map((part, index) => !part.trim() ? null : index % 2 ? (
           <label key={index} className="flex min-h-11 cursor-pointer items-start gap-3 py-2.5">
-            <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-primary"
+            <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-brand"
               checked={checked(index)} onChange={event => {
                 const checked = event.currentTarget.checked;
                 // Reload can interrupt the request. Replay only changes not yet acknowledged.
                 try { localStorage.setItem(`${progressKey}:${index}`, checked ? "1" : "0"); } catch { /* Optional storage */ }
                 dispatch({ type: "toggle", task: index, checked });
               }} />
-            <span>{part.trim()}</span>
+            <span className={checked(index) ? "text-muted-foreground" : undefined}>{part.trim()}</span>
           </label>
         ) : <p key={index} className="py-1 whitespace-pre-wrap">{part.trim()}</p>)}
       </div>

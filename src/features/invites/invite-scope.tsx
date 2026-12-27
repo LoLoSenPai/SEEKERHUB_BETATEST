@@ -14,10 +14,18 @@ export function InviteScope({ releases, initialId, groups }: {
   const [releaseId, setReleaseId] = useState(initialId);
   const release = releases.find(item => item.id === releaseId);
   const requiredGroup = release?.groupId;
+  function chooseRelease(id: string) {
+    setReleaseId(id);
+    // Let the project tabs follow an explicit choice without resetting the rest of the form.
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("releaseId", id);
+    else url.searchParams.delete("releaseId");
+    window.history.replaceState(null, "", url);
+  }
   return <>
     <div className="grid min-w-0 gap-2">
       <FieldLabel htmlFor="releaseId" helpTitle="Release scope" help="Choose one version, or let eligible testers receive future releases with this link.">Release scope</FieldLabel>
-      <Select id="releaseId" name="releaseId" value={releaseId} onChange={event => setReleaseId(event.target.value)} aria-describedby="scope-description">
+      <Select id="releaseId" name="releaseId" value={releaseId} onChange={event => chooseRelease(event.target.value)} aria-describedby="scope-description">
         <option value="">All eligible versions</option>
         {releases.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
       </Select>

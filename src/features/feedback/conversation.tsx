@@ -13,8 +13,9 @@ export type ReportConversation = {
 
 const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 
-export function Conversation({ report, unread, children }: {
+export function Conversation({ report, testerLabel, unread, children }: {
   report: ReportConversation;
+  testerLabel?: string;
   unread?: boolean;
   children?: ReactNode;
 }) {
@@ -40,7 +41,7 @@ export function Conversation({ report, unread, children }: {
         {messages.map(message => (
           <li key={message.id} data-author={message.author}>
             <div className={styles.messageMeta}>
-              <strong>{message.author === "BUILDER" ? "Publisher" : "Tester"}</strong>
+              <strong dir="auto">{message.author === "BUILDER" ? "Publisher" : testerLabel ?? "Tester"}</strong>
               {message.createdAt && <time dateTime={message.createdAt.toISOString()}>
                 {date.format(message.createdAt)} UTC
               </time>}

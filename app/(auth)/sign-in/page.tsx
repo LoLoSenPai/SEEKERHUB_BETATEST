@@ -8,7 +8,7 @@ import { getSession } from "@/src/lib/session";
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ intent?: string; returnTo?: string; method?: string }>;
+  searchParams: Promise<{ intent?: string; returnTo?: string; method?: string; email?: string }>;
 }) {
   const params = await searchParams;
   const returnTo = getAuthReturnTo(params);
@@ -16,7 +16,9 @@ export default async function SignInPage({
   if (session && !session.user.isAnonymous) redirect(returnTo);
 
   return <AccountEntry title={authHeading(returnTo)}>
-    <EmailAuthForm mode="sign-in" returnTo={returnTo} defaultMethod={getEmailAuthMethod("sign-in", params.method)} />
+    <EmailAuthForm publicEntry mode="sign-in" returnTo={returnTo}
+      initialEmail={typeof params.email === "string" ? params.email : undefined}
+      defaultMethod={getEmailAuthMethod("sign-in", params.method)} />
     <SignInWallet returnTo={returnTo} />
   </AccountEntry>;
 }

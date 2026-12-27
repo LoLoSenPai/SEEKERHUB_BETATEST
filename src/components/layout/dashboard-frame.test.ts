@@ -42,14 +42,22 @@ it("keeps three actions and both workspace switchers with Explore disabled", () 
   expect(html.match(/testing/g)).toHaveLength(2);
 });
 
-it("keeps publisher navigation independent of Explore", () => {
+it("makes public betas discoverable without leaving Publishing", () => {
   vi.stubEnv("PUBLIC_BETAS_ENABLED", "true");
   const html = frame("/builder/apps/app", true, "builder");
-  expect(html).not.toMatch(/Explore|My betas/);
-  expect(html).toContain("grid-cols-3");
-  expect(html).toContain("New app");
+  expect(html).not.toContain("My betas");
+  expect(html.match(/href="\/explore"/g)).toHaveLength(2);
+  expect(html).toContain("grid-cols-4");
+  expect(html).not.toContain("New app");
   expect(html.match(/publishing/g)).toHaveLength(2);
   expect(html.match(/<a [^>]*aria-current="page"[^>]*>/g)).toEqual([
     expect.stringContaining('href="/builder"'), expect.stringContaining('href="/builder"'),
   ]);
+});
+
+it("keeps public discovery out of Publishing when disabled", () => {
+  vi.stubEnv("PUBLIC_BETAS_ENABLED", "false");
+  const html = frame("/builder", false, "builder");
+  expect(html).not.toContain("/explore");
+  expect(html).toContain("grid-cols-3");
 });

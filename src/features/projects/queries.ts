@@ -38,23 +38,35 @@ export async function getBuilderDashboard(userId: string) {
   };
 }
 
-export async function getProjectForOwner(slug: string, userId: string, options: { includeRevokedMemberships?: boolean } = {}) {
-  const project = await prisma.appProject.findFirst({
-    where: {
-      slug,
-      ownerId: userId,
-      deletedAt: null,
-    },
-    include: {
+const testerIdentity = { select: { id: true, name: true, isAnonymous: true } } as const;
+
+export function getProjectTesters(slug: string, userId: string) {
+  return prisma.appProject.findFirst({
+    where: { slug, ownerId: userId, deletedAt: null },
+    select: {
+      id: true, name: true, slug: true,
       testerGroups: {
-        include: {
-          memberships: {
-            where: options.includeRevokedMemberships ? undefined : { revokedAt: null },
-            include: { user: { select: { email: true } } },
-          },
+        select: {
+          id: true, name: true, description: true,
+          // Only the access management screen needs both active and removed members.
+          memberships: { select: { id: true, projectId: true, userId: true, revokedAt: true, user: testerIdentity } },
         },
         orderBy: { name: "asc" },
       },
+      testerAccesses: {
+        select: { id: true, userId: true, revokedAt: true, user: testerIdentity },
+        orderBy: { updatedAt: "desc" },
+      },
+    },
+  });
+}
+
+export async function getProjectInvitations(slug: string, userId: string) {
+  const project = await prisma.appProject.findFirst({
+    where: { slug, ownerId: userId, deletedAt: null },
+    select: {
+      id: true, slug: true,
+      testerGroups: { select: { id: true, name: true }, orderBy: { name: "asc" } },
       inviteLinks: {
         select: {
           ...shareInviteSelect,
@@ -64,25 +76,14 @@ export async function getProjectForOwner(slug: string, userId: string, options: 
         },
         orderBy: { createdAt: "desc" },
       },
-      testerAccesses: {
-        include: { user: { select: { email: true } } },
-        orderBy: { updatedAt: "desc" },
-      },
       releases: {
         where: { deletedAt: null },
         select: {
-          id: true, versionName: true, versionCode: true, createdAt: true, status: true, deletedAt: true, projectId: true, changelog: true,
-          buildAsset: { select: { fileSizeBytes: true } },
-          betaListing: { select: betaAccessSelect },
+          id: true, versionName: true, versionCode: true, status: true, deletedAt: true, projectId: true,
+          betaListing: { select: { id: true, withdrawnAt: true } },
           accessPolicy: { select: { requireInviteAcceptance: true, testerGroupId: true, allowPreviousReleases: true } },
-          feedbackReports: {
-            select: { id: true, title: true, description: true, status: true, createdAt: true },
-            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-            take: 3,
-          },
-          _count: { select: { feedbackReports: true, downloadEvents: true, enrollments: true } },
         },
-        orderBy: { publishedAt: "desc" },
+        orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
       },
     },
   });
@@ -104,13 +105,12 @@ export async function getReleaseForOwner(slug: string, releaseId: string, userId
       project: {
         include: {
           testerGroups: { orderBy: { name: "asc" } },
-          releases: { where: { deletedAt: null }, select: { id: true } },
           inviteLinks: { select: shareInviteSelect, orderBy: { createdAt: "desc" } },
         },
       },
       buildAsset: true,
       betaListing: true,
-      _count: { select: { enrollments: true } },
+      _count: { select: { enrollments: true, feedbackReports: true } },
       accessPolicy: {
         include: {
           walletEntries: true,
@@ -118,18 +118,13 @@ export async function getReleaseForOwner(slug: string, releaseId: string, userId
         },
       },
       feedbackReports: {
-        orderBy: { createdAt: "desc" },
-        include: {
-          user: true,
-        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 3,
+        select: { id: true, title: true, status: true },
       },
-      downloadEvents: { include: { user: { select: { isAnonymous: true } } } },
-      releaseViewEvents: { include: { user: { select: { isAnonymous: true } } } },
-      inviteLinks: {
-        include: {
-          inviteClaims: true,
-        },
-      },
+      downloadEvents: { select: { userId: true, user: { select: { isAnonymous: true } } } },
+      releaseViewEvents: { select: { userId: true, user: { select: { isAnonymous: true } } } },
+      inviteLinks: { select: { id: true } },
     },
   });
   if (!release) return null;

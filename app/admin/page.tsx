@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { format } from "date-fns";
 import { ThemeToggle } from "@/src/components/theme/theme-toggle";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src/components/ui/card";
+import { Button, buttonVariants } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { PendingSubmitButton } from "@/src/components/ui/pending-submit-button";
 import {
@@ -14,140 +14,216 @@ import { openBetasEnabled } from "@/src/features/betas/policy";
 import { prisma } from "@/src/lib/db";
 import { requireAdminSession } from "@/src/lib/session";
 import { formatBytes } from "@/src/lib/utils";
+import { AdminDetails } from "./admin-details";
 
-export default async function AdminPage() {
-  await requireAdminSession();
+type Props = { searchParams?: Promise<Record<string, string | string[] | undefined>> };
+const views = { builders: "Builders", queue: "Deletion queue", audit: "Audit trail" };
+const pageSize = 12;
+const searchLimit = 120;
+
+export default async function AdminPage({ searchParams }: Props = {}) {
+  const admin = await requireAdminSession();
+  const params = (await searchParams) ?? {};
+  const view = params.view === "queue" || params.view === "audit" ? params.view : "builders";
+  const page = typeof params.page === "string" && /^[1-9]\d{0,5}$/.test(params.page) ? Number(params.page) : 1;
+  const query = view === "builders" && typeof params.q === "string" ? params.q.trim().slice(0, searchLimit) : "";
+  // PostgreSQL ILIKE treats these characters as pattern syntax, even in email addresses.
+  const match = { contains: query.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" as const };
+  const pagination = { skip: (page - 1) * pageSize, take: pageSize + 1 };
   const [builders, tasks, audit, pending] = await Promise.all([
-    prisma.builderProfile.findMany({
-      include: { user: { include: { _count: { select: { ownedProjects: true } } } } },
-      orderBy: { createdAt: "asc" },
-    }),
-    prisma.storageDeletionTask.findMany({
+    view === "builders" ? prisma.builderProfile.findMany({
+      ...pagination,
+      where: query ? { user: { OR: [{ name: match }, { email: match }] } } : {},
+      include: { user: { select: { name: true, email: true, _count: { select: { ownedProjects: true } } } } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }) : [],
+    view === "queue" ? prisma.storageDeletionTask.findMany({
+      ...pagination,
       where: { status: { not: "COMPLETED" } },
-      orderBy: { scheduledFor: "asc" },
-      take: 50,
-    }),
-    prisma.auditLog.findMany({
-      include: { actor: true },
-      orderBy: { createdAt: "desc" },
-      take: 50,
-    }),
+      select: { id: true, resourceType: true, storageKey: true, status: true, scheduledFor: true },
+      orderBy: [{ scheduledFor: "asc" }, { id: "asc" }],
+    }) : [],
+    view === "audit" ? prisma.auditLog.findMany({
+      ...pagination,
+      select: { id: true, createdAt: true, action: true, actor: { select: { email: true } }, targetType: true, targetId: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    }) : [],
     openBetasEnabled() ? countPendingBetas() : null,
   ]);
 
+  const length = builders.length + tasks.length + audit.length;
+  const href = (target: number) => {
+    const search = new URLSearchParams({ view, page: String(target) });
+    if (query) search.set("q", query);
+    return `/admin?${search}`;
+  };
+
   return (
-    <main className="page-shell">
-      <header className="flex flex-wrap items-center justify-between gap-4 rounded-[1.75rem] border border-border bg-surface p-5">
+    <main className="page-shell max-w-5xl [overflow-wrap:anywhere]">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="section-eyebrow">Internal administration</div>
-          <h1 className="mt-2 text-3xl font-semibold">Public beta controls</h1>
+          <Link href="/builder" className="text-sm font-bold text-brand hover:underline">Builder workspace</Link>
+          <h1 className="mt-1 text-3xl font-bold">Administration</h1>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {pending !== null && <Link href="/admin/betas" prefetch={false}
-            className="rounded-xl bg-brand-soft px-4 py-3 text-sm font-bold text-brand hover:underline">
-            Beta review ({pending} pending)
-          </Link>}
+        <div className="flex flex-wrap items-center gap-2">
+          {pending !== null && (
+            <Link href="/admin/betas" prefetch={false} className="rounded-xl bg-brand-soft px-3 py-3 text-sm font-bold text-brand hover:underline">
+              Beta review ({pending} pending)
+            </Link>
+          )}
           <ThemeToggle />
-          <Link href="/builder" className="text-sm font-semibold">Builder workspace</Link>
         </div>
       </header>
 
-      <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-        <Card>
-          <CardHeader>
-            <CardTitle>Builders and quotas</CardTitle>
-            <CardDescription>Suspension blocks builder operations but does not mutate tester history.</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-4">
-            {builders.map((profile) => (
-              <div key={profile.id} className="rounded-2xl border border-border bg-card p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="font-semibold">{profile.user.name}</div>
-                    <div className="text-sm text-muted-foreground">
-                      {profile.user.email} / {profile.status} / {profile.user._count.ownedProjects} projects
-                    </div>
-                  </div>
-                  <form action={setBuilderStatusAction}>
-                    <input type="hidden" name="profileId" value={profile.id} />
-                    <input type="hidden" name="status" value={profile.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE"} />
-                    <PendingSubmitButton
-                      variant={profile.status === "ACTIVE" ? "danger" : "secondary"}
-                      size="sm"
-                      idleLabel={profile.status === "ACTIVE" ? "Suspend" : "Reactivate"}
-                      pendingLabel="Updating..."
-                    />
-                  </form>
-                </div>
-                <div className="mt-3 text-sm text-muted-foreground">
-                  Used {formatBytes(profile.usedStorageBytes)} / reserved {formatBytes(profile.reservedStorageBytes)} / total limit {formatBytes(profile.maxStorageBytes)} / per APK {formatBytes(profile.maxApkBytes)}
-                </div>
-                <form action={updateBuilderQuotaAction} className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <nav aria-label="Administration" className="flex flex-wrap gap-1 border-b border-border text-sm font-semibold">
+        {Object.entries(views).map(([key, label]) => (
+          <Link key={key} href={key === "builders" ? "/admin" : `/admin?view=${key}`} prefetch={false}
+            aria-current={key === view ? "page" : undefined}
+            className="border-b-2 border-transparent px-2 py-3 text-muted-foreground hover:text-foreground aria-[current=page]:border-brand aria-[current=page]:text-brand sm:px-4">
+            {label}
+          </Link>
+        ))}
+      </nav>
+
+      <section aria-label={views[view]} className="flex min-w-0 flex-col gap-3">
+        {view === "builders" && (
+          <form action="/admin" method="get" role="search" className="flex flex-wrap items-center gap-2">
+            <Input key={query} type="search" name="q" maxLength={searchLimit} defaultValue={query}
+              placeholder="Name or email" aria-label="Find a builder by name or email" className="min-w-0 flex-[1_1_10rem]" />
+            <Button type="submit">Search</Button>
+            {query && <Link href="/admin" prefetch={false} className="p-2 text-sm font-semibold text-brand hover:underline">Clear</Link>}
+          </form>
+        )}
+
+        {!length && (
+          <p className="rounded-2xl border border-border bg-surface p-5 text-sm text-muted-foreground">
+            {page > 1 ? <Link href={href(1)} prefetch={false} className="font-bold text-brand hover:underline">No more entries. Return to page 1</Link>
+              : view === "queue" ? "Deletion queue is empty." : view === "audit" ? "No audit events yet."
+              : query ? "No matching builders. Try a different name or email." : "No builders yet."}
+          </p>
+        )}
+
+        {builders.slice(0, pageSize).map((profile) => {
+          const active = profile.status === "ACTIVE";
+          const user = profile.user;
+          return (
+            <AdminDetails
+              key={profile.id}
+              summary={
+                <span className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:gap-5">
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-bold">{user.name}</span>
+                    <span className="block text-sm text-muted-foreground">{user.email}</span>
+                  </span>
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-muted-foreground sm:text-sm">
+                    <span className={active ? "font-bold text-success" : "font-bold text-danger"}>{active ? "Active" : "Suspended"}</span>
+                    <span>{user._count.ownedProjects} / {profile.maxProjects} projects</span>
+                    <span>{formatBytes(profile.usedStorageBytes)} / {formatBytes(profile.maxStorageBytes)}</span>
+                  </span>
+                </span>
+              }
+            >
+              <div className="border-t border-border p-4 sm:p-5">
+                <h2 className="text-lg font-bold">Builder quotas</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {formatBytes(profile.usedStorageBytes)} used, {formatBytes(profile.reservedStorageBytes)} reserved.
+                  Current limit: {formatBytes(profile.maxStorageBytes)} total, {formatBytes(profile.maxApkBytes)} per APK.
+                </p>
+                <form action={updateBuilderQuotaAction} className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <input type="hidden" name="profileId" value={profile.id} />
-                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                    Projects
-                    <Input name="maxProjects" type="number" min="0" max="100" defaultValue={profile.maxProjects} aria-label="Project quota" />
-                  </label>
-                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                    Stored releases
-                    <Input name="maxStoredReleases" type="number" min="0" max="1000" defaultValue={profile.maxStoredReleases} aria-label="Release quota" />
-                  </label>
-                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                    Max APK (MiB)
-                    <Input name="maxApkMiB" type="number" min="0" max="5120" defaultValue={Number(profile.maxApkBytes / 1024n / 1024n)} aria-label="Maximum APK size MiB" />
-                  </label>
-                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
-                    Total storage (MiB)
-                    <Input name="maxStorageMiB" type="number" min="0" max="102400" defaultValue={Number(profile.maxStorageBytes / 1024n / 1024n)} aria-label="Storage quota MiB" />
-                  </label>
-                  <PendingSubmitButton className="self-end" variant="secondary" idleLabel="Save quotas" pendingLabel="Saving..." />
+                  {[
+                    { name: "maxProjects", label: "Projects", max: 100, value: profile.maxProjects },
+                    { name: "maxStoredReleases", label: "Stored releases", max: 1000, value: profile.maxStoredReleases },
+                    { name: "maxApkMiB", label: "Max APK (MiB)", max: 5120, value: Number(profile.maxApkBytes / 1024n / 1024n) },
+                    { name: "maxStorageMiB", label: "Total storage (MiB)", max: 102400, value: Number(profile.maxStorageBytes / 1024n / 1024n) },
+                  ].map(field => (
+                    <label key={field.name} className="flex min-w-0 flex-col gap-1 text-sm font-medium">
+                      {field.label}
+                      <Input name={field.name} type="number" min={0} max={field.max} defaultValue={field.value} required className="min-w-0" />
+                    </label>
+                  ))}
+                  <div className="col-span-full flex flex-wrap items-center justify-between gap-3">
+                    <label className="flex items-start gap-2 text-sm">
+                      <input type="checkbox" data-admin-confirmation required autoComplete="off" className="size-5 shrink-0 accent-brand" />
+                      <span>Confirm new quotas for <strong>{user.email}</strong></span>
+                    </label>
+                    <PendingSubmitButton variant="secondary" idleLabel="Save quotas" pendingLabel="Saving..." />
+                  </div>
                 </form>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Deletion queue</CardTitle>
-            <CardDescription>Immediate purge is irreversible and requires explicit confirmation.</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-3">
-            {tasks.length ? tasks.map((task) => (
-              <div key={task.id} className="rounded-2xl border border-border bg-card p-4">
-                <div className="font-semibold">{task.resourceType}</div>
-                <div className="mt-1 break-all text-xs text-muted-foreground">{task.storageKey}</div>
-                <div className="mt-2 text-xs text-muted-foreground">
-                  {task.status} / scheduled {format(task.scheduledFor, "PPP p")}
+                <div className="mt-5 border-t border-border pt-4">
+                  <h2 className="text-lg font-bold">Builder access</h2>
+                  {active && profile.userId === admin.user.id ? (
+                    <p className="mt-1 text-sm text-muted-foreground">You cannot suspend your own account.</p>
+                  ) : (
+                    <form key={profile.status} action={setBuilderStatusAction} className="mt-2 flex flex-wrap items-center justify-between gap-3">
+                      <input type="hidden" name="profileId" value={profile.id} />
+                      <input type="hidden" name="status" value={active ? "SUSPENDED" : "ACTIVE"} />
+                      <p className="w-full text-sm text-muted-foreground">
+                        {active ? "Suspension blocks builder operations without changing tester history." : "Reactivation restores builder access."}
+                      </p>
+                      <label className="flex items-start gap-2 text-sm">
+                        <input type="checkbox" data-admin-confirmation required autoComplete="off" className="size-5 shrink-0 accent-brand" />
+                        <span>Confirm {active ? "suspension" : "reactivation"} for <strong>{user.email}</strong></span>
+                      </label>
+                      <PendingSubmitButton variant={active ? "danger" : "secondary"} idleLabel={active ? "Suspend" : "Reactivate"} pendingLabel="Updating..." />
+                    </form>
+                  )}
                 </div>
-                <form action={purgeStorageTaskAction} className="mt-3 flex gap-2">
-                  <input type="hidden" name="taskId" value={task.id} />
-                  <Input name="confirmation" placeholder="Type PURGE" required />
-                  <PendingSubmitButton variant="danger" size="sm" idleLabel="Purge now" pendingLabel="Purging..." />
-                </form>
               </div>
-            )) : <div className="text-sm text-muted-foreground">Deletion queue is empty.</div>}
-          </CardContent>
-        </Card>
-      </div>
+            </AdminDetails>
+          );
+        })}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Audit trail</CardTitle>
-          <CardDescription>Recent privileged and lifecycle events.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-2">
-          {audit.map((entry) => (
-            <div key={entry.id} className="grid gap-1 rounded-xl border border-border bg-card px-4 py-3 text-sm sm:grid-cols-[180px_1fr_1fr]">
-              <span>{format(entry.createdAt, "PPP p")}</span>
-              <span className="font-mono text-xs">{entry.action}</span>
-              <span className="text-muted-foreground">
-                {entry.actor?.email ?? "system"} / {entry.targetType} {entry.targetId ?? ""}
+        {tasks.slice(0, pageSize).map(task => (
+          <AdminDetails
+            key={task.id}
+            summary={
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-2 font-bold">
+                  {task.resourceType}
+                  <span className={task.status === "FAILED" ? "text-xs text-danger" : "text-xs text-brand"}>{task.status}</span>
+                </span>
+                <span className="mt-1 block font-mono text-xs">{task.storageKey}</span>
+                <span className="mt-2 block text-sm text-muted-foreground">Scheduled for {format(task.scheduledFor, "PPP p")}</span>
               </span>
+            }
+          >
+            {task.status === "PROCESSING" ? (
+              <p className="p-4 text-sm">Deletion in progress.</p>
+            ) : (
+              <form action={purgeStorageTaskAction} className="flex flex-wrap items-end gap-3 border-t border-border p-4">
+                <input type="hidden" name="taskId" value={task.id} />
+                <p className="w-full text-sm font-bold text-danger">Immediate purge permanently deletes this object. This cannot be undone.</p>
+                <label className="flex min-w-0 flex-[1_1_14rem] flex-col gap-2 text-sm">
+                  <span>Type <strong>PURGE</strong> to confirm</span>
+                  <Input name="confirmation" pattern="PURGE" data-admin-confirmation required autoComplete="off" className="min-w-0" />
+                </label>
+                <PendingSubmitButton variant="danger" idleLabel="Purge now" pendingLabel="Purging..." />
+              </form>
+            )}
+          </AdminDetails>
+        ))}
+
+        {audit.slice(0, pageSize).map(entry => (
+          <article key={entry.id} className="grid grid-cols-1 gap-1 rounded-xl border border-border bg-card p-4 text-sm sm:grid-cols-3 sm:gap-4">
+            <time className="text-muted-foreground" dateTime={entry.createdAt.toISOString()}>{format(entry.createdAt, "PPP p")}</time>
+            <div>
+              <h2 className="font-mono font-semibold">{entry.action}</h2>
+              <p>{entry.actor?.email ?? "System"}</p>
             </div>
-          ))}
-        </CardContent>
-      </Card>
+            <p className="text-muted-foreground">{entry.targetType} {entry.targetId}</p>
+          </article>
+        ))}
+
+        {(page > 1 || length > pageSize) && (
+          <nav aria-label="Pagination" className="flex flex-wrap items-center justify-center gap-3 text-sm">
+            {page > 1 && <Link prefetch={false} href={href(page - 1)} className={buttonVariants({ variant: "outline", size: "sm" })}>Previous</Link>}
+            <span aria-current="page">Page {page}</span>
+            {length > pageSize && page < 999999 && <Link prefetch={false} href={href(page + 1)} className={buttonVariants({ variant: "outline", size: "sm" })}>Next</Link>}
+          </nav>
+        )}
+      </section>
     </main>
   );
 }

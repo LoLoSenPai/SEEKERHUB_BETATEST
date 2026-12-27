@@ -10,6 +10,7 @@ import { PendingSubmitButton } from "@/src/components/ui/pending-submit-button";
 import { AccountMenu } from "@/src/components/layout/account-menu";
 import { getTesterIdentityLabel } from "@/src/lib/tester-identity";
 import { BrandIcon } from "@/src/components/brand/brand-icon";
+import { openBetasEnabled } from "@/src/features/betas/policy";
 
 export default async function DashboardPage() {
   const session = await getSession();
@@ -25,6 +26,7 @@ export default async function DashboardPage() {
   });
   if (destination) redirect(destination);
   const wallet = user?.wallets.find(entry => entry.isPrimary) ?? user?.wallets[0];
+  const explore = openBetasEnabled();
   return <main className="mx-auto min-h-screen max-w-5xl px-5 py-6 sm:px-8">
     <header className="flex items-center justify-between gap-4"><Link href="/" className="brand-lockup"><BrandIcon size={48} />SeekerHub</Link><AccountMenu kind="tester" isGuest={false} identityLabel={getTesterIdentityLabel({ ...session.user, wallets: user?.wallets })} walletAddress={wallet?.address} /></header>
     <section className="py-12 sm:py-20">
@@ -38,8 +40,10 @@ export default async function DashboardPage() {
           <form action={switchWorkspaceAction} className="mt-auto"><input type="hidden" name="workspace" value="publishing" /><PendingSubmitButton className="w-full" idleLabel="Publish your first app" pendingLabel="Opening publishing..." /></form>
         </section>
         <section className="flex flex-col rounded-3xl border border-border bg-brand-soft p-6 sm:p-8">
-          <Smartphone className="size-7 text-brand" aria-hidden="true" /><h2 className="mt-5 text-xl font-bold">Have a beta invitation?</h2>
-          <p className="mb-6 mt-3 text-sm leading-6 text-muted-foreground">Open the link sent by the developer. Apps you join will appear in Testing, ready to download and review. There is no public app catalogue.</p>
+          <Smartphone className="size-7 text-brand" aria-hidden="true" /><h2 className="mt-5 text-xl font-bold">Test Android apps</h2>
+          <p className="mb-6 mt-3 text-sm leading-6 text-muted-foreground">{explore
+            ? <><Link href="/explore" className="font-bold text-brand underline underline-offset-4">Explore public betas</Link> or open a private invitation.</>
+            : "Open an invitation from a developer."} Return to Testing to find your apps and send feedback.</p>
           <form action={switchWorkspaceAction} className="mt-auto"><input type="hidden" name="workspace" value="testing" /><PendingSubmitButton variant="secondary" className="w-full" idleLabel="Open my testing library" pendingLabel="Opening testing..." /></form>
         </section>
       </div>

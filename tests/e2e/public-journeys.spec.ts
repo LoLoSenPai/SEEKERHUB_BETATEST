@@ -27,7 +27,8 @@ test("email, password and registration keep the invitation destination", async (
   await expect(page).toHaveURL(/\/sign-up\?returnTo=%2Ftester%2Freleases%2Fexample/);
   await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute("href", /returnTo=%2Ftester%2Freleases%2Fexample/);
   await page.goto(`/magic-link-sent?email=test%40example.test&returnTo=${encodeURIComponent(target)}`);
-  await expect(page.getByRole("link", { name: "Resend or change email" })).toHaveAttribute("href", /returnTo=%2Ftester%2Freleases%2Fexample/);
+  await expect(page.getByRole("link", { name: "Request another link" })).toHaveAttribute("href", /returnTo=%2Ftester%2Freleases%2Fexample&email=test%40example.test/);
+  await expect(page.getByRole("link", { name: "Use a different email" })).toHaveAttribute("href", /returnTo=%2Ftester%2Freleases%2Fexample$/);
   await expect(page.getByRole("link", { name: "Continue to SeekerHub" })).toHaveAttribute("href", target);
 });
 

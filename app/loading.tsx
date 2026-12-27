@@ -1,3 +1,10 @@
+import { LoaderCircle } from "lucide-react";
+
 export default function Loading() {
-  return <main className="page-shell" aria-live="polite"><div className="h-32 animate-pulse rounded-[1.75rem] bg-muted" /><div className="grid gap-6 lg:grid-cols-[250px_1fr]"><div className="h-56 animate-pulse rounded-[1.75rem] bg-muted" /><div className="h-80 animate-pulse rounded-[1.75rem] bg-muted" /></div><span className="sr-only">Loading SeekerHub</span></main>;
+  return <main className="grid min-h-[65svh] place-items-center">
+    <div role="status" className="flex items-center gap-3 text-sm font-semibold text-muted-foreground">
+      <LoaderCircle aria-hidden="true" className="size-5 text-brand motion-safe:animate-spin" />
+      Loading SeekerHub
+    </div>
+  </main>;
 }

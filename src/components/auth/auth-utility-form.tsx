@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { authClient } from "@/src/lib/auth-client";
@@ -31,8 +32,13 @@ export function VerificationResendForm({ initialEmail, returnTo }: { initialEmai
         setPending(false);
       }
     }}>
-      <Label htmlFor="verify-email">Email</Label>
-      <Input id="verify-email" name="email" type="email" defaultValue={initialEmail} required />
+      <div className="grid gap-2">
+        <Label htmlFor="verify-email">Email</Label>
+        <Input id="verify-email" name="email" type="email" autoComplete="email" defaultValue={initialEmail} disabled={pending} required />
+        {initialEmail && <p className="text-xs leading-5 text-muted-foreground">
+          Signed up with a typo? <Link href={`/sign-up?returnTo=${encodeURIComponent(returnTo)}`} className="font-semibold text-brand underline">Sign up with the correct email</Link>.
+        </p>}
+      </div>
       <Button disabled={pending}>{pending ? "Sending..." : "Resend verification email"}</Button>
     </form>
   );
@@ -42,7 +48,7 @@ export function ForgotPasswordForm({ returnTo = "/dashboard" }: { returnTo?: str
   const inFlight = useRef(false);
   const [sent, setSent] = useState(false);
   const [pending, setPending] = useState(false);
-  return sent ? <p className="text-sm leading-6 text-muted-foreground">If that account exists, a reset link has been sent.</p> : (
+  return sent ? <p role="status" className="text-sm leading-6 text-muted-foreground">If that account exists, a reset link has been sent. Check your inbox and spam folder.</p> : (
     <form className="grid gap-4" onSubmit={async (event) => {
       event.preventDefault();
       if (inFlight.current) return;
@@ -59,15 +65,19 @@ export function ForgotPasswordForm({ returnTo = "/dashboard" }: { returnTo?: str
         setPending(false);
       }
     }}>
-      <Label htmlFor="reset-email">Email</Label>
-      <Input id="reset-email" name="email" type="email" required />
+      <p className="text-sm text-muted-foreground">Enter your account email to request a reset link.</p>
+      <div className="grid gap-2">
+        <Label htmlFor="reset-email">Email</Label>
+        <Input id="reset-email" name="email" type="email" autoComplete="email" placeholder="you@example.com" disabled={pending} required />
+      </div>
       <Button disabled={pending}>{pending ? "Sending..." : "Send reset link"}</Button>
     </form>
   );
 }
 
-export function ResetPasswordForm({ token, returnTo = "/dashboard" }: { token?: string; returnTo?: string }) {
+export function ResetPasswordForm({ token, returnTo = "/dashboard" }: { token: string; returnTo?: string }) {
   const router = useRouter();
+  const [failed, setFailed] = useState(false);
   const inFlight = useRef(false);
   const [pending, setPending] = useState(false);
   return (
@@ -83,15 +93,17 @@ export function ResetPasswordForm({ token, returnTo = "/dashboard" }: { token?: 
         toast.success("Password updated.");
         router.push(`/sign-in?method=password&returnTo=${encodeURIComponent(getAuthReturnTo({ returnTo }))}`);
       } catch {
-        toast.error("Unable to reset password. Please try again.");
+        setFailed(true);
         inFlight.current = false;
         setPending(false);
       }
     }}>
       <Label htmlFor="new-password">New password</Label>
       <PasswordInput id="new-password" name="password" autoComplete="new-password" minLength={8} required disabled={pending} />
-      <Button disabled={pending || !token}>{pending ? "Updating..." : "Update password"}</Button>
-      {!token ? <p className="text-sm text-danger">This reset link is incomplete or expired.</p> : null}
+      <Button disabled={pending}>{pending ? "Updating..." : "Update password"}</Button>
+      {failed && !pending && <p role="alert" className="text-sm text-muted-foreground">
+        Password not updated. Try again or <Link className="font-semibold text-brand underline" href={`/forgot-password?returnTo=${encodeURIComponent(getAuthReturnTo({ returnTo }))}`}>request a new link</Link>.
+      </p>}
     </form>
   );
 }

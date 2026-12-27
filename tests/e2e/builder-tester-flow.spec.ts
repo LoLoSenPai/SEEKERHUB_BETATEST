@@ -71,7 +71,7 @@ test("uploads a synthetic APK through the UI and serves the exact bytes to a gue
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/builder/apps/${slug}`), { timeout: 30_000 });
-    await page.getByRole("link", { name: "Upload release" }).click();
+    await page.getByRole("link", { name: "Upload build", exact: true }).click();
     await page.getByLabel("Choose a signed Android APK").setInputFiles({ name: "synthetic-fixture.apk", mimeType: "application/vnd.android.package-archive", buffer: apk });
     await page.getByRole("button", { name: "Continue" }).click();
     const notes = "Try the new offline map. Reopen it after saving your route.";
@@ -107,6 +107,15 @@ test("uploads a synthetic APK through the UI and serves the exact bytes to a gue
     await expect(page.getByRole("button", { name: "Invite link copied" })).toBeVisible();
     const inviteUrl = await page.evaluate(() => navigator.clipboard.readText());
     expect(new URL(inviteUrl).origin).toBe(baseUrl);
+    await test.step("a newly published version survives the first tab change without reloading", async () => {
+      const tabs = page.getByRole("navigation", { name: "Project navigation" });
+      await tabs.getByRole("link", { name: "Invite links" }).click();
+      await expect(page.locator("select[name=releaseId]")).toHaveValue(release.id);
+      const builds = tabs.getByRole("link", { name: "Builds" });
+      await expect(builds).toHaveAttribute("href", projectUrl + "/releases/" + release.id);
+      await builds.click();
+      await expect(page.getByRole("button", { name: "Change visibility" })).toHaveAttribute("aria-description", "Build 1.2.3");
+    });
     const guestPage = await guestContext.newPage();
     await guestPage.goto(inviteUrl);
     await claimGuestInvite(guestPage);

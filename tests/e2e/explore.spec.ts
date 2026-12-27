@@ -276,6 +276,28 @@ test("moderators control Explore, visitors browse before joining and reports sto
       await expect(guest.getByRole("link", { name: "My betas" })).toHaveAttribute("href", "/tester");
       expect(await guest.content()).not.toContain(main.name);
     });
+
+    await test.step("builder search works on mobile and consent is reset after editing or closing", async () => {
+      await moderator.setViewportSize({ width: 320, height: 640 });
+      await moderator.goto(baseUrl + "/admin");
+      await moderator.getByRole("searchbox", { name: "Find a builder by name or email" }).fill(admin.email);
+      await moderator.getByRole("button", { name: "Search", exact: true }).click();
+      await expect(moderator).toHaveURL(url => url.searchParams.get("q") === admin.email);
+      const summary = moderator.locator("summary").filter({ hasText: admin.email });
+      await summary.click();
+      const consent = moderator.getByRole("checkbox", { name: /Confirm new quotas/ });
+      await consent.check();
+      await moderator.getByRole("spinbutton", { name: "Projects", exact: true }).fill("4");
+      await expect(consent).not.toBeChecked();
+      await consent.check();
+      await summary.click();
+      await expect(consent).toBeHidden();
+      await summary.click();
+      await expect(consent).not.toBeChecked();
+      expect(await moderator.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect((await new AxeBuilder({ page: moderator }).analyze()).violations).toEqual([]);
+      await moderator.screenshot({ path: testInfo.outputPath("admin-mobile.png"), fullPage: true });
+    });
   } finally {
     try {
       await Promise.all(contexts.map(context => context.close()));

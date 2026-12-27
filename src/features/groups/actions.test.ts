@@ -26,11 +26,19 @@ beforeEach(() => {
   tx.testerAccess.findFirst.mockResolvedValue({ id: "access", project: membership.project });
   form = new FormData();
   form.set("membershipId", "membership");
+  form.set("confirmGroupRemoval", "remove");
   form.set("projectId", "app");
   form.set("userId", "member");
 });
 
 describe("group removal", () => {
+  it("does not accept an app-level confirmation instead of group removal", async () => {
+    form.delete("confirmGroupRemoval");
+    form.set("confirmProjectRevocation", "revoke");
+    await expect(removeGroupMemberAction(form)).rejects.toThrow("Confirm");
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
   it("only revokes the owned membership and its group claims, retaining seats and other access", async () => {
     form.set("userId", "someone-else");
     form.set("projectId", "another-app");

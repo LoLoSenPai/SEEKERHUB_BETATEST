@@ -1,5 +1,31 @@
 import { describe, expect, it } from "vitest";
 import { getTesterIdentityLabel } from "@/src/lib/tester-identity";
+import { getProjectTesterLabel } from "@/src/lib/tester-identity.server";
+
+describe("builder-facing tester labels", () => {
+  const user = { id: "private-id", name: "Anonymous", isAnonymous: false,
+    email: "private@example.test", wallets: [{ address: "private-wallet", isPrimary: true }] };
+  const guest = getProjectTesterLabel("notes", user);
+
+  it("uses only the app and tester for the guest code", () => {
+    expect(guest).toMatch(/^Guest · [0-9A-Z]{6}$/);
+    expect(getProjectTesterLabel("notes", { ...user, isAnonymous: true, name: "Hidden name" })).toBe(guest);
+    expect(getProjectTesterLabel("another", user)).not.toBe(guest);
+    expect(getProjectTesterLabel("notes", { ...user, id: "another" })).not.toBe(guest);
+  });
+
+  it.each(["", "  ", "Guest tester", "WALLET tester", "Tester account", "temp-abc", "Wallet-a123",
+    "temp-a@SeekerHub.local", "Private <private@example.test>", "Guest · ABC123", "private-id"])(
+    "does not use a generated or identifying name: %s", name => {
+      expect(getProjectTesterLabel("notes", { ...user, name })).toBe(guest);
+    });
+
+  it("uses an existing display name, never a private linked wallet", () => {
+    expect(getProjectTesterLabel("notes", { ...user, name: "  Ana   Li " })).toBe("Ana Li");
+    expect(getProjectTesterLabel("notes", { ...user, name: "ana.skr" })).toBe("ana.skr");
+    expect(getProjectTesterLabel("notes", { ...user, name: "123456789ABCDEFGHJKLMNPQRSTUVWXYZ" })).toBe("Wallet 1234...WXYZ");
+  });
+});
 
 describe("tester identity labels", () => {
   const secondary = { address: "1111222233334444", isPrimary: false };

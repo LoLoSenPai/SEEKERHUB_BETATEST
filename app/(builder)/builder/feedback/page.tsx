@@ -1,6 +1,7 @@
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
+import { ProjectFrame } from "@/src/components/layout/project-frame";
 import { buttonVariants } from "@/src/components/ui/button";
 import { EmptyState } from "@/src/components/ui/empty-state";
 import { FeedbackInbox } from "@/src/features/feedback/feedback-inbox";
@@ -8,7 +9,7 @@ import { getInboxBuilds, InboxHeader, InboxVersions } from "@/src/features/feedb
 import { reportFollowUpSelect } from "@/src/features/feedback/feedback";
 import styles from "@/src/features/feedback/feedback-inbox.module.css";
 import { prisma } from "@/src/lib/db";
-import { requireBuilderSession } from "@/src/lib/session";
+import { getWorkspaceSession } from "@/src/features/projects/workspace";
 
 type Query = Partial<Record<"app" | "cursor" | "before" | "release", string | string[]>>;
 
@@ -17,7 +18,7 @@ function first(value: string | string[] | undefined) {
 }
 
 export default async function BuilderFeedbackPage({ searchParams }: { searchParams: Promise<Query> }) {
-  const session = await requireBuilderSession();
+  const session = await getWorkspaceSession();
   const query = await searchParams;
   const app = first(query.app);
   const cursor = first(query.cursor);
@@ -54,10 +55,10 @@ export default async function BuilderFeedbackPage({ searchParams }: { searchPara
     params.set("before", visible[visible.length - 1].updatedAt.toISOString());
   }
 
-  return (
-    <DashboardFrame kind="builder" currentPath="/builder/feedback" title="Tester feedback"
-      customHeader={<InboxHeader app={app} scope={scope} />}
-      subtitle="Review reports, reply to testers and let them know when to try again." identityLabel={session.user.email}>
+  const header = <InboxHeader app={app} scope={scope} />;
+  const content = (
+    <>
+      {!visible.length && release && <div className="my-4"><InboxVersions builds={builds} project={project} release={release} /></div>}
       {visible.length ? (
         <FeedbackInbox key={JSON.stringify([app, release, cursor])} reports={visible} targets={targets} showApp={!app}
           latestHref={cursor ? latest : undefined} olderHref={reports.length > 50 ? `/builder/feedback?${params}` : undefined}>
@@ -77,6 +78,9 @@ export default async function BuilderFeedbackPage({ searchParams }: { searchPara
           Reach more Android users with Dapport <ArrowUpRight aria-hidden="true" className="inline size-4" />
         </a>
       </footer>
-    </DashboardFrame>
+    </>
   );
+  if (app) return <ProjectFrame slug={app}>{header}{content}</ProjectFrame>;
+  return <DashboardFrame kind="builder" currentPath="/builder/feedback" title="Tester feedback"
+    customHeader={header} subtitle="" identityLabel={session.user.email} identityName={session.user.name}>{content}</DashboardFrame>;
 }

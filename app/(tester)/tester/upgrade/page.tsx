@@ -14,7 +14,7 @@ export default async function UpgradeTesterAccountPage({ searchParams }: { searc
       kind="tester"
       currentPath="/tester"
       title="Protect tester access"
-      subtitle="Convert this guest session into a durable tester account without losing accepted invites or activity."
+      subtitle="Open the email link in this browser to keep your betas and feedback. Next time, sign in with the same email."
       isGuest
       identityLabel="Guest tester"
     >

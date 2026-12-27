@@ -127,7 +127,7 @@ export function BetaDemo() {
       <CirclePlay size={19} aria-hidden="true" />Try the demo
     </button>
     <dialog ref={dialog} onClose={() => dispatch({ kind: "reset" })} aria-labelledby="demo-title" aria-describedby="demo-notice"
-      className={`m-auto max-h-[92dvh] w-[94%] overflow-y-auto overscroll-contain rounded-3xl bg-card text-sm text-foreground shadow-2xl backdrop:bg-[#000d29]/65 ${state.step === "Test" ? "max-w-4xl" : "max-w-md"}`}>
+      className={`m-auto max-h-[92dvh] w-[94%] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-card text-sm text-foreground shadow-2xl backdrop:bg-black/65 ${state.step === "Test" ? "max-w-4xl" : "max-w-md"}`}>
       <div className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-card px-4 pt-3 sm:px-7">
         <h2 id="demo-title" className="font-bold">SeekerHub · Interactive demo</h2>
         <Button variant="ghost" className="size-11 p-0" aria-label="Close demo" onClick={() => dialog.current?.close()}>

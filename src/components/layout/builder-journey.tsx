@@ -1,21 +1,53 @@
+"use client";
+
 import Link from "next/link";
-import { cn } from "@/src/lib/utils";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect } from "react";
+import { Plus } from "lucide-react";
+import { LinkProgress } from "./link-progress";
+import { projectNavigation } from "./project-navigation";
+import styles from "./project-header.module.css";
 
-type BuilderJourneyStep = "project" | "release" | "invite" | "test" | "review";
-
-export function BuilderJourney({ projectSlug, current }: {
-  projectSlug: string; current: BuilderJourneyStep; releaseCount: number; inviteCount: number; downloadCount?: number;
+export function BuilderJourney({ projectSlug, latestId, children }: {
+  projectSlug: string;
+  latestId?: string;
+  children: React.ReactNode;
 }) {
-  const base = `/builder/apps/${projectSlug}`;
-  const items = [
-    { label: "Builds", href: `${base}#releases`, active: current === "release" || current === "review" },
-    { label: "Invite links", href: `${base}/invites`, active: current === "invite" },
-    { label: "Testers", href: `${base}/groups`, active: current === "test" },
-    { label: "Feedback", href: `/builder/feedback?app=${encodeURIComponent(projectSlug)}`, active: false },
-    { label: "App profile", href: `${base}#settings`, active: current === "project" },
-  ];
-  return <nav aria-label="Project navigation" className="mb-6 flex flex-wrap gap-1 border-b border-border pb-3">
-    {items.map(item => <Link key={item.label} href={item.href} aria-current={item.active ? "page" : undefined}
-      className={cn("rounded-full px-4 py-2.5 text-xs font-semibold transition sm:text-sm", item.active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>{item.label}</Link>)}
-  </nav>;
+  const pathname = usePathname();
+  const router = useRouter();
+  const params = useParams<{ releaseId?: string }>();
+  const query = useSearchParams();
+  const base = `/builder/apps/${encodeURIComponent(projectSlug)}`;
+  const requested = query.get(pathname === "/builder/feedback" ? "release" : "releaseId");
+  // The shared layout can predate an upload. Follow the open build, not a cached set of IDs.
+  const selected = pathname === base ? latestId : params.releaseId || requested || undefined;
+  const { current, tabs } = projectNavigation(projectSlug, pathname, selected);
+
+  // The old project screen linked directly to these two sections.
+  useEffect(() => {
+    if (pathname !== base) return;
+    const hash = window.location.hash;
+    if (hash === "#images" || hash === "#settings") router.replace(`${base}/profile${hash}`);
+  }, [base, pathname, router]);
+
+  return <>
+    <header className={styles.hero}>
+      <div className={styles.content}>
+        {children}
+        {pathname !== `${base}/releases/new` &&
+          <Link className={styles.upload} href={`${base}/releases/new${selected ? `?releaseId=${encodeURIComponent(selected)}` : ""}`}>
+            <Plus aria-hidden="true" size={18} />Upload build<LinkProgress label="upload" />
+          </Link>}
+      </div>
+    </header>
+    <nav aria-label="Project navigation" className={styles.tabs}>
+      {tabs.map(({ id, label, href }) => <Link key={id} href={href} aria-label={label} aria-current={current === id ? "page" : undefined}>
+        {id === "invites" || id === "profile" ? <>
+          <span className="min-[360px]:hidden">{id === "invites" ? "Invite" : "Profile"}</span>
+          <span className="hidden min-[360px]:inline">{label}</span>
+        </> : label}
+        <LinkProgress label={label} />
+      </Link>)}
+    </nav>
+  </>;
 }

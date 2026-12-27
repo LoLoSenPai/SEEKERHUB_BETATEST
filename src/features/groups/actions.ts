@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { withAccessTransaction } from "@/src/lib/access-transaction";
 import { prisma } from "@/src/lib/db";
 import { requireBuilderSession } from "@/src/lib/session";
+import { testerDisplaySelect } from "@/src/lib/tester-identity";
+import { getProjectTesterLabel } from "@/src/lib/tester-identity.server";
 
 export async function createTesterGroupAction(formData: FormData) {
   const session = await requireBuilderSession();
@@ -69,6 +71,9 @@ export async function deleteTesterGroupAction(formData: FormData) {
 
 export async function removeGroupMemberAction(formData: FormData) {
   const session = await requireBuilderSession();
+  if (formData.get("confirmGroupRemoval") !== "remove") {
+    throw new Error("Confirm removal from this group first.");
+  }
   const membershipId = String(formData.get("membershipId") ?? "");
   const slug = await withAccessTransaction(async (tx) => {
     const membership = await tx.testerMembership.findFirst({
@@ -98,7 +103,7 @@ export async function removeGroupMemberAction(formData: FormData) {
   revalidatePath(`/builder/apps/${slug}/groups`);
 }
 
-export type GroupInviteState = { error: string } | { email: string } | null;
+export type GroupInviteState = { error: string } | { testerLabel: string } | null;
 
 export async function allowGroupInviteAction(
   _previous: GroupInviteState,
@@ -115,7 +120,7 @@ export async function allowGroupInviteAction(
       select: {
         projectId: true, testerGroupId: true, userId: true, revokedAt: true, inviteLinkId: true,
         project: { select: { slug: true } }, testerGroup: { select: { projectId: true } },
-        user: { select: { email: true } },
+        user: { select: testerDisplaySelect },
       },
     });
     if (!membership?.testerGroupId || !membership.revokedAt || membership.testerGroup?.projectId !== membership.projectId) {
@@ -142,11 +147,12 @@ export async function allowGroupInviteAction(
         metadataJson: { projectId, testerGroupId, userId, revokedAt: revokedAt.toISOString(), inviteLinkId: membership.inviteLinkId },
       },
     });
-    return { slug: membership.project.slug, email: membership.user.email };
+    const { slug } = membership.project;
+    return { slug, testerLabel: getProjectTesterLabel(slug, membership.user) };
   });
   if (result.error !== undefined) return { error: result.error };
   revalidatePath(`/builder/apps/${result.slug}/groups`);
-  return { email: result.email };
+  return { testerLabel: result.testerLabel };
 }
 
 export async function revokeTesterAccessAction(formData: FormData) {

@@ -13,7 +13,7 @@ export function InformationPage({ title, summary, children, contact }: {
       <ThemeToggle />
     </header>
     <main className="py-9 sm:py-14">
-      <div className="mb-3 flex items-center gap-2 text-sm font-bold text-brand"><span className="brand-sun" aria-hidden="true" />Private Android betas</div>
+      <div className="mb-3 text-sm font-bold text-brand">Android beta testing</div>
       <h1 className="break-words text-4xl font-extrabold tracking-tight sm:text-6xl">{title}</h1>
       <p className="mt-4 text-lg leading-7">{summary}</p>
       <div className="mt-7 space-y-3 leading-7 text-muted-foreground [&_h2]:pt-3 [&_h2]:text-xl [&_h2]:font-bold [&_h2]:text-foreground">

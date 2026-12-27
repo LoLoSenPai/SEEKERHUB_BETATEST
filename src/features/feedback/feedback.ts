@@ -1,4 +1,5 @@
 import type { FeedbackReport, FeedbackSeverity, FeedbackStatus, FeedbackType, FeedbackSentiment } from "@prisma/client";
+import { testerDisplaySelect } from "@/src/lib/tester-identity";
 
 export const typeLabels = {
   GENERAL: "General",
@@ -61,6 +62,7 @@ export function buildLabel(build: Pick<TargetBuild, "versionName" | "versionCode
 export type ReportEvidence = Pick<FeedbackReport, "deviceContextJson"> & { screenshot: { reportId: string } | null };
 
 export const reportFollowUpSelect = {
+  user: { select: testerDisplaySelect },
   testerRepliedAt: true, builderReadAt: true,
   messages: {
     select: { id: true, author: true, body: true, createdAt: true },

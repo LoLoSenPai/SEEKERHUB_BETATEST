@@ -1,3 +1,35 @@
+# SeekerHub Classic redesign QA - 2026-12-27
+
+## Reference and scope
+
+- Chosen design: Classic, dark publisher workspace, two private builds, 0.7.1 selected, no wallet required. Local reference: `exec-d7b9fac2-4b54-475c-a832-a0db477a36bc.png` (1487 x 1058 px).
+- Final capture: `output/classic-local5/classic-Classic-private-bu-b2252-ames-and-viewport-integrity/builds-1487.png`. Matched 1487 x 1058 CSS viewport at DPR 1, 1487 x 1058 image. No browser chrome, stretching or independent scaling. Compared full frames at equal scale, then the same x=819, y=273, w=635, h=403 crop in both.
+- Local comparison gallery: `output/classic-review/index.html` (18 views, 66 captures). Evidence is local, not committed or bundled in the website. Next production build at 127.0.0.1:3100 with isolated PostgreSQL and MinIO. Aster Trails replaces the reference app with test content and its own icon and banner.
+
+## Findings and iterations
+
+| Priority | Observed | Correction and verification |
+| --- | --- | --- |
+| P1 | The Builds tab and release URL showed different pages. Leaving a build lost its visibility controls. | Both render the same workspace. Select 0.4.1, follow Invite links, then Builds: same version and action in Brave and E2E. Switching versions in the invitation form also updates the return link. |
+| P1 | First publish could keep the pre-upload list; an invalid invitation scope could select a different build. | Explicit published release URL, no silent fallback to a different audience. Covered first publish, invalid selection, public and private flows in the final run. |
+| P1 | The wallet entry added a step and the email confirmation lost the return path. | Restored the direct wallet action and continuation link; exercised sign-in, recovery and return navigation. |
+| P2 | Internal guest emails, brown active states, mismatched radii and equally prominent details made the previous layout hard to scan. | Project-scoped guest labels, consistent tabs, cool active indicators, version and visibility first, details collapsed. Checked Testers, Feedback, account controls and both themes. |
+| P2 | First capture used the default light theme. The dark pass still had a header seam and undersized controls and counts. | Forced matching theme for comparison, blended the horizon and increased type contrast and scale. Kept DM Sans for text; Manrope replaces Outfit for headings. |
+| P1 | Narrow screens wrapped the picker and a 320 x 568 viewport left the bottom of the visibility button under navigation. | Native mobile picker and compact short-screen header. At 320 x 568 the button now ends at y=444, above navigation at y=495. Verified 390 x 844 and desktop too. |
+
+Earlier passes: `output/classic-cycle2/submission-transitions-the-2d062-luding-after-switching-tabs/builds-desktop.png`, `output/classic-local3/classic-Classic-private-bu-b2252-ames-and-viewport-integrity/builds-1487.png`, `output/classic-local4/classic-Classic-private-bu-b2252-ames-and-viewport-integrity/builds-320.png`. Post-fix: `output/classic-local5/classic-Classic-private-bu-b2252-ames-and-viewport-integrity/` (builds-320.png, builds-390.png, builds-1487.png, builds-2560.png, modal, preview and adjacent tabs).
+
+## Final comparison
+
+- Full frame: left rail about 312 px vs 314 in the concept; the cyan horizon ends at y=214 vs 213. App identity, five tabs, two-column picker and details align. The project-specific illustration and additional collapsed access, analytics and management controls are intentional.
+- Focus area: version, 204 MB, privacy, invitation and wallet conditions, primary visibility action, invitation link and the 1 request / 0 reports row are visible together. Below, two tasks render without Markdown markers. Technical details remain accessible.
+- Checked widths from 320 to 2560, keyboard and Escape handling, scoped axe scans and Brave at 2560 x 1277. The only Brave console errors observed were Ethereum provider conflicts from browser extensions, not app errors.
+- Lint, typecheck, production build, 879 unit tests, 110 integration tests, 31 E2E and two APK worker packaging tests passed. Production dependency audit: no moderate, high or critical findings. Test wallet and APK fixtures do not validate a real device or wallet. No production data, deployment or publication used.
+
+final result: passed
+
+---
+
 # SeekerHub flight redesign QA - 2026-12-18
 
 ## Evidence

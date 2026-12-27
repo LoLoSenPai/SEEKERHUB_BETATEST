@@ -20,14 +20,14 @@ export function ReleaseSharing({ sharing, href, title, compact = false }: {
       <Link className="text-sm font-semibold text-brand hover:underline" href={href}>Manage links</Link>
     </div>
     <p className="mt-2 break-words text-sm leading-6 text-muted-foreground">
-      {sharing.kind === "direct" ? "Share this release link directly. Testers must sign in and meet the access requirements."
+      {sharing.kind === "direct" ? "No invitation required."
         : <><strong className="text-foreground">{sharing.label}</strong> · {sharing.scope}
           {sharing.remaining === null ? " · Unlimited places" : ` · ${sharing.remaining} places left`}
           {sharing.expiresAt ? ` · Closes ${sharing.expiresAt.toISOString().slice(0, 16).replace("T", " ")} UTC` : null}</>}
     </p>
     <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3">
-      {!compact && <code className="min-w-0 flex-[1_1_16rem] select-all break-all rounded-xl border border-border bg-card p-3 text-xs">{sharing.url}</code>}
-      <ShareControls key={sharing.url} url={sharing.url} direct={sharing.kind === "direct"} />
+      {!compact && sharing.kind === "direct" && <code className="min-w-0 flex-[1_1_16rem] select-all break-all rounded-xl border border-border bg-card p-3 text-xs">{sharing.url}</code>}
+      <ShareControls url={sharing.url} direct={sharing.kind === "direct"} />
     </div>
   </section>;
 }

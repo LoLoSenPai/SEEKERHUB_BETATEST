@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const apkWorkerFiles = [
   "./src/lib/apk-manifest-worker.cjs",
+  "./src/lib/apk-signer.mjs",
   "./node_modules/@devicefarmer/adbkit-apkreader/**/*",
   "./node_modules/yauzl/**/*",
   "./node_modules/buffer-crc32/**/*",

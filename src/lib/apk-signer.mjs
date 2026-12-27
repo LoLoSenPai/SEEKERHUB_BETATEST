@@ -219,7 +219,13 @@ async function verifyContents(file, layout) {
   }
   addChunk(eocd);
   for (const { root, digest } of signers) assert(root.digest().equals(digest));
-  return createHash("sha256").update(certificate).digest("hex");
+  // The subject is only a warning signal for the default Android debug
+  // certificate, never evidence of ownership or of a production build.
+  const subject = new X509Certificate(certificate).subject;
+  return {
+    signerSha256: createHash("sha256").update(certificate).digest("hex"),
+    androidDebugCertificate: /^CN=Android Debug$/im.test(subject),
+  };
 }
 
 /**
@@ -228,23 +234,28 @@ async function verifyContents(file, layout) {
  * One certificate and one RSA/ECDSA signature per scheme, no rotation or fallback.
  * null means invalid, unsupported or unreadable; never treat it as a continuity match.
  * @param {string} filePath
- * @returns {Promise<string | null>}
+ * @returns {Promise<{ signerSha256: string; androidDebugCertificate: boolean } | null>}
  */
-export async function readApkSigner(filePath) {
+export async function readApkSignerDetails(filePath) {
   try {
     const file = await open(filePath, "r");
     try {
       const before = await file.stat({ bigint: true });
       assert(before.isFile() && before.size >= 130n && before.size < 0xffffffffn);
       const layout = await readLayout(file, Number(before.size));
-      const fingerprint = await verifyContents(file, layout);
+      const details = await verifyContents(file, layout);
       const after = await file.stat({ bigint: true });
       assert(before.size === after.size && before.mtimeNs === after.mtimeNs && before.ctimeNs === after.ctimeNs);
-      return fingerprint;
+      return details;
     } finally {
       await file.close();
     }
   } catch {
     return null;
   }
+}
+
+/** @param {string} filePath */
+export async function readApkSigner(filePath) {
+  return (await readApkSignerDetails(filePath))?.signerSha256 ?? null;
 }

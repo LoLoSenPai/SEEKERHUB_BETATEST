@@ -1,8 +1,9 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { prisma } from "@/src/lib/db";
-import { requireSession } from "@/src/lib/session";
+import { requireBuilderSession, requireSession } from "@/src/lib/session";
 import { safeReturnTo } from "@/src/lib/redirect";
 import { needsAccountEmail } from "@/src/lib/workspace";
 
@@ -13,12 +14,12 @@ export async function enrollBuilderAction(formData: FormData) {
   const session = await requireSession();
   if (session.user.isAnonymous) redirect(`/sign-in?returnTo=${encodeURIComponent(onboardingUrl)}`);
   if (needsAccountEmail(session.user.email)) redirect(onboardingUrl);
-  if (!session.user.emailVerified) redirect(`/verify-email?email=${encodeURIComponent(session.user.email)}&returnTo=${encodeURIComponent(onboardingUrl)}`);
+  if (!session.user.emailVerified) redirect(`/verify-email?returnTo=${encodeURIComponent(onboardingUrl)}`);
 
   await prisma.$transaction(async (tx) => {
     await tx.builderProfile.upsert({
       where: { userId: session.user.id },
-      create: { userId: session.user.id },
+      create: { userId: session.user.id, feedbackEmails: formData.get("feedbackEmails") === "on" },
       update: {},
     });
     await tx.auditLog.create({
@@ -31,4 +32,21 @@ export async function enrollBuilderAction(formData: FormData) {
     });
   });
   redirect(returnTo);
+}
+
+export async function setFeedbackEmailsAction(enabled: boolean) {
+  const { user } = await requireBuilderSession("/builder/feedback");
+  if (typeof enabled !== "boolean" || user.isAnonymous || !user.emailVerified || needsAccountEmail(user.email)) {
+    return false;
+  }
+  try {
+    await prisma.builderProfile.update({
+      where: { userId: user.id, status: "ACTIVE" },
+      data: { feedbackEmails: enabled },
+    });
+  } catch {
+    return false;
+  }
+  revalidatePath("/builder/feedback");
+  return true;
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { queueNotification, scheduleNotifications } from "@/src/features/notifications/queue";
 import { activeBetaRelease } from "@/src/features/betas/policy";
 import { requireOpenBetas } from "@/src/features/betas/publication";
 import { betaReportInput } from "@/src/features/betas/report";
@@ -23,7 +24,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       where: { id: listingId, review: "APPROVED", release: activeBetaRelease }, select: { id: true },
     });
     if (!listing) throw new AppError("Beta not found.", 404, "NOT_FOUND");
-    await prisma.betaReport.createMany({ data: [{ ...data, listingId, userId }], skipDuplicates: true });
+    const inserted = await prisma.$transaction(async tx => {
+      const { count } = await tx.betaReport.createMany({ data: [{ ...data, listingId, userId }], skipDuplicates: true });
+      if (count) await queueNotification(tx, { kind: "BETA_REPORT", subjectId: listingId });
+      return count;
+    });
+    if (inserted) scheduleNotifications();
     return Response.json({ received: true });
   } catch (error) {
     return apiError(error, "Unable to submit your report.");

@@ -51,6 +51,7 @@ integration("open beta lifecycle", () => {
       buildAsset: { create: {
         storageKey: run + "/" + version, bucket: "test", originalFileName: "beta.apk", fileSizeBytes: 1200, contentType: "application/vnd.android.package-archive",
         validatedAt: new Date(), sha256Checksum: "f".repeat(64), hasApkSignature: true, signerSha256,
+        androidDebugCertificate: signerSha256 ? false : null,
       } },
     } });
   }
@@ -149,6 +150,25 @@ integration("open beta lifecycle", () => {
       ...(mode === "PRIVATE" ? {} : { details: listingDetails, maxSeats, closesAt: null }),
     });
   }
+
+  it("never pins Android Debug keys through publish, visibility changes or review", async () => {
+    const app = await project();
+    const { id: releaseId } = await draft(app);
+    await prisma.buildAsset.update({ where: { releaseId }, data: { androidDebugCertificate: true } });
+    const blocked = { code: "APK_DEBUG_CERTIFICATE" };
+    await expect(publishRelease(owner, releaseId, input("PUBLIC"))).rejects.toMatchObject(blocked);
+    await publishRelease(owner, releaseId, input("UNLISTED"));
+    await expect(changeVisibility(owner, releaseId, await changeInput(releaseId, "PUBLIC"))).rejects.toMatchObject(blocked);
+    expect(await prisma.betaListing.findUnique({ where: { releaseId } })).toMatchObject({ mode: "UNLISTED" });
+    const pending = await publish(input("PUBLIC"), app);
+    await prisma.buildAsset.update({ where: { releaseId: pending.releaseId }, data: { androidDebugCertificate: null } });
+    await expect(review(pending.id, "approve")).rejects.toMatchObject({ code: "SIGNER_REQUIRED" });
+    await prisma.buildAsset.update({ where: { releaseId: pending.releaseId }, data: { androidDebugCertificate: true } });
+    await expect(review(pending.id, "approve")).rejects.toMatchObject(blocked);
+    const stored = await prisma.appProject.findUniqueOrThrow({ where: { id: app } });
+    expect(stored.approvedSignerSha256).toBeNull();
+    expect(await prisma.betaPackage.findUnique({ where: { packageName: stored.androidPackageName! } })).toBeNull();
+  });
 
   it("opens a private APK for review while preserving earlier grants, history and tester identities", async () => {
     const app = await project();

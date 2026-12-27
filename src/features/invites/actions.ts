@@ -57,11 +57,14 @@ export async function createInviteLinkAction(formData: FormData) {
 
   const project = await prisma.appProject.findFirst({
     where: { id: parsed.data.projectId, deletedAt: null },
-    select: { ownerId: true },
+    select: { ownerId: true, betaSuspendedAt: true },
   });
 
   if (!project || project.ownerId !== session.user.id) {
     throw new Error("Project not found.");
+  }
+  if (project.betaSuspendedAt) {
+    redirect(buildInvitesPath(projectSlug, { ...context, error: "Distribution for this app is paused." }));
   }
 
   const [release, testerGroup] = await Promise.all([

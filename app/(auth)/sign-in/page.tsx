@@ -1,4 +1,5 @@
 import { AccountEntry } from "@/src/components/auth/account-entry";
+import { PublishingLimits } from "@/src/components/brand/publishing-limits";
 import { redirect } from "next/navigation";
 import { EmailAuthForm } from "@/src/components/auth/email-auth-form";
 import { SignInWallet } from "@/src/components/auth/sign-in-wallet";
@@ -16,6 +17,7 @@ export default async function SignInPage({
   if (session && !session.user.isAnonymous) redirect(returnTo);
 
   return <AccountEntry title={authHeading(returnTo)}>
+    {/^\/builder(?:[/?#]|$)/.test(returnTo) && <PublishingLimits />}
     <EmailAuthForm publicEntry mode="sign-in" returnTo={returnTo}
       initialEmail={typeof params.email === "string" ? params.email : undefined}
       defaultMethod={getEmailAuthMethod("sign-in", params.method)} />

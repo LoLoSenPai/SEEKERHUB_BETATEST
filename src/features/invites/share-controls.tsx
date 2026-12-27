@@ -1,58 +1,107 @@
 "use client";
 
-import { useId, useRef, useState, useSyncExternalStore } from "react";
-import { QrCode, Share2, X } from "lucide-react";
-import { Button } from "@/src/components/ui/button";
-import { InviteLinkCopyButton } from "./invite-link-copy-button";
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { Check, Copy, Download, QrCode, Share2, X } from "lucide-react";
+import { Button, buttonVariants } from "@/src/components/ui/button";
+import { copyLink, renderQr, shareLink } from "./share-controls-browser";
 
 const subscribe = () => () => {};
+const guidance = {
+  invite: "Private invite. Send the link or QR code only to your intended testers.",
+  direct: "Direct release. Only eligible signed-in testers can access this build.",
+  public: "Public beta. Anyone can view the page. Eligibility and place limits apply.",
+  unlisted: "Unlisted beta. Anyone with the link or QR code can view and forward it.",
+};
+type Audience = keyof typeof guidance;
+type Props = { url: string; direct?: boolean; beta?: "public" | "unlisted" };
 
-export function ShareControls({ url, direct = false, beta = false }: { url: string; direct?: boolean; beta?: boolean }) {
+export function ShareControls({ url, direct, beta }: Props) {
+  const audience = beta ?? (direct ? "direct" : "invite");
+  return <LinkActions key={audience + url} url={url} audience={audience} />;
+}
+
+function LinkActions({ url, audience }: { url: string; audience: Audience }) {
   const canShare = useSyncExternalStore(subscribe, () => typeof navigator.share === "function", () => false);
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [qrStatus, setQrStatus] = useState<"loading" | "ready" | "error">("loading");
-  const [shareError, setShareError] = useState(false);
+  const manual = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState<"idle" | "copying" | "copied" | "manual" | "sharing" | "failed">("idle");
+  const kind = audience === "invite" ? "Invite" : audience === "direct" ? "Release" : "Beta";
+  const busy = status === "copying" || status === "sharing";
 
-  async function showCode() {
-    dialog.current?.showModal();
-    setQrStatus("loading");
-    try {
-      // Keep the bearer URL on this device. Never send it to a QR service.
-      const qr = await import("qrcode");
-      if (!canvas.current) return;
-      await qr.toCanvas(canvas.current, url, { width: 360, margin: 4 });
-      setQrStatus("ready");
-    } catch {
-      setQrStatus("error");
-    }
+  useEffect(() => {
+    if (status === "manual" && !dialog.current?.open) manual.current?.focus();
+    if (status !== "copied") return;
+    const timer = window.setTimeout(() => setStatus("idle"), 2000);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+
+  async function copy() {
+    setStatus("copying");
+    setStatus(await copyLink(url));
   }
 
   async function share() {
-    setShareError(false);
-    try {
-      await navigator.share({ title: "Android beta on SeekerHub", url });
-    } catch (error) {
-      if (!(error instanceof Error && error.name === "AbortError")) setShareError(true);
-    }
+    setStatus("sharing");
+    setStatus(await shareLink(url));
   }
 
-  return <div className="flex min-w-0 flex-wrap items-center gap-2">
-    <InviteLinkCopyButton url={url} label={beta ? "Copy beta link" : direct ? "Copy release link" : "Copy invite link"}
-      copiedLabel={beta ? "Beta link copied" : direct ? "Release link copied" : "Invite link copied"} />
-    <Button size="sm" variant="outline" aria-haspopup="dialog" onClick={showCode}><QrCode className="size-4" />QR code</Button>
-    {canShare ? <Button size="sm" variant="outline" onClick={share}><Share2 className="size-4" />Share</Button> : null}
-    {shareError ? <p role="status" className="text-sm">Sharing unavailable. Copy the link instead.</p> : null}
-    <dialog ref={dialog} aria-labelledby={titleId} className="m-auto w-[min(90%,24rem)] rounded-3xl border border-border bg-card p-5 text-foreground shadow-2xl backdrop:bg-black/60">
+  return <div className="min-w-0 space-y-2">
+    <p className="text-xs leading-5 text-muted-foreground">{guidance[audience]} Scan the QR code with your Android phone.</p>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button type="button" size="sm" variant="outline" aria-disabled={busy} onClick={busy ? undefined : copy}
+        aria-label={status === "copied" ? `${kind} link copied` : `Copy ${kind.toLowerCase()} link`}>
+        {status === "copied" ? <Check className="size-4" /> : <Copy className="size-4" />}
+        <span role="status">{status === "copying" ? "Copying..." : status === "copied" ? "Copied" : "Copy link"}</span>
+      </Button>
+      <Button type="button" size="sm" variant="outline" aria-haspopup="dialog" onClick={() => {
+        dialog.current?.showModal();
+        setOpen(true);
+      }}><QrCode className="size-4" />QR code</Button>
+      {canShare && <Button type="button" size="sm" variant="outline" aria-disabled={busy} onClick={busy ? undefined : share}>
+        <Share2 className="size-4" />Share
+      </Button>}
+    </div>
+    {status === "failed" && <p role="status" className="text-sm">Sharing unavailable. Copy the link instead.</p>}
+    {status === "manual" && <label className="block text-sm">
+      Copy manually with Ctrl+C, Cmd+C or touch and hold.
+      <input ref={manual} readOnly value={url} autoComplete="off" spellCheck={false}
+        onFocus={event => event.currentTarget.select()} onClick={event => event.currentTarget.select()}
+        className="mt-1 block w-full rounded-xl border border-border bg-card p-2 text-base" />
+    </label>}
+    <dialog ref={dialog} aria-labelledby={titleId} onClose={() => {
+      if (!dialog.current?.open) setOpen(false);
+    }} className="m-auto w-[min(90%,24rem)] rounded-3xl border border-border bg-card p-5 text-foreground shadow-2xl backdrop:bg-black/60">
       <div className="flex items-center justify-between gap-3">
         <h3 id={titleId} className="font-bold">Scan to open on Android</h3>
-        <Button size="sm" variant="ghost" aria-label="Close QR code" onClick={() => dialog.current?.close()}><X className="size-5" /></Button>
+        <Button type="button" size="sm" variant="ghost" aria-label="Close QR code" onClick={() => dialog.current?.close()}><X className="size-5" /></Button>
       </div>
-      <canvas ref={canvas} role="img" aria-label={beta ? "QR code for the beta link" : "QR code for the private beta link"} hidden={qrStatus !== "ready"} className="my-4 aspect-square w-full rounded-xl" />
-      {qrStatus !== "ready" ? <p role="status" className="my-4">{qrStatus === "loading" ? "Creating QR code..." : "Could not create a QR code. Copy the link instead."}</p> : null}
-      <p className="text-sm leading-6 text-muted-foreground">{beta ? "Anyone with this code can open the beta page. Eligibility and place limits apply." : "Only share this code with your intended testers. The same access rules apply."}</p>
-      <p className="mt-3 select-all break-all font-mono text-xs">{url}</p>
+      {open && <QrPanel url={url} audience={audience} />}
     </dialog>
+  </div>;
+}
+
+function QrPanel({ url, audience }: { url: string; audience: Audience }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [png, setPng] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!canvas.current) return;
+    const controller = new AbortController();
+    void renderQr(canvas.current, url, controller.signal).then(result => {
+      if (result && !controller.signal.aborted) setPng(result);
+    }).catch(() => {
+      if (!controller.signal.aborted) setPng("");
+    });
+    return () => controller.abort();
+  }, [url]);
+
+  return <div className="mt-3 space-y-3">
+    <p className="text-sm leading-6 text-muted-foreground">{guidance[audience]}</p>
+    <canvas ref={canvas} role="img" aria-label={`QR code for ${audience} access`} hidden={!png} className="aspect-square w-full" />
+    {png ? <a download={`seekerhub-${audience}-qr.png`} href={png} className={buttonVariants({ className: "w-full" })}>
+      <Download className="size-4" />Download QR code (PNG)
+    </a> : <p role="status">{png === null ? "Creating QR code..." : "Could not create a QR code. Close this window and copy the link instead."}</p>}
   </div>;
 }

@@ -75,6 +75,7 @@ Required service variables:
 - `INVITE_ENCRYPTION_KEY`: independent key used for reusable invite URLs. Do not derive it from the auth secret.
 - `RATE_LIMIT_SALT`: secret salt used before IP-derived rate-limit keys are stored.
 - `ADMIN_EMAILS`: comma-separated emergency/admin allowlist. The migrated original owner is also bootstrapped as admin.
+- `MODERATION_EMAIL`: one server-only mailbox for review, abuse-report and website-feedback alerts. Set this before opening Explore; it grants no permissions and need not be an admin sign-in address.
 - `CRON_SECRET`: Vercel Cron bearer secret.
 - `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_REPLY_TO`: verified Resend sender configuration.
 - `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE`.
@@ -122,7 +123,9 @@ Upload flow:
 
 Draft APKs survive navigation; unsubmitted notes/audience edits do not. Resume a draft from the app's release list. Invite links default to that release and its required group; app-wide access is an explicit choice. An app-wide link can unlock future eligible releases, whereas "older versions" applies only to earlier builds whose own requirements are also met.
 
-The signature-marker check is not a replacement for Android `apksigner verify`. Full cryptographic verification needs a dedicated Android/Java validation service.
+The signature marker alone is not a replacement for Android `apksigner verify`. Public submissions require a supported, verified, single-signer v2/v3 certificate. The first public approval pins the certificate to the Android package, including for future private builds. A recognized Android Debug certificate cannot be submitted to Explore. Use a release key you will keep, not a local debug key. The certificate subject is a warning signal, not proof of production quality or publisher identity.
+
+**Change visibility** rechecks older builds without a verified signer or debug-certificate assessment when needed. It verifies the immutable file against the original size, hash, package and version outside the transaction and rechecks the release inside the transaction. An unsuccessful check does not change the listing or grant access.
 
 ## Database Migrations
 
@@ -172,6 +175,11 @@ Checklist progress follows the tester account. Feedback is tied to a specific re
 ## Operations
 
 - `/admin`: builders, suspension, quotas, storage deletion queue, immediate confirmed purge, and audit log.
+- `/admin/betas`: review submissions and reports. The owner receives transactional updates on approval, rejection, suspension and restoration. Independent of this, publishers may opt into tester activity alerts during onboarding or in **Publishing > Feedback**. This defaults to off and groups activity across apps at most once per hour.
+- `/contact` sends website feedback to `/admin/site-feedback`. This is independent of APK feedback and abuse reports. A reply is only offered for a verified email with explicit consent. Resolved messages expire after 90 days.
+- `/admin/impact` and its private CSV cover 7, 30 or 90 UTC days. Community testing excludes guest, unknown and app-owner IDs. All activity also includes self-tests. Counts describe retained records, requests and accounts, **not installs, humans or physical Seeker devices**. Guest linking and cleanup can change historical totals.
+- Use `/?utm_source=x` or `/explore?utm_source=discord` for public outreach. Sources are limited to `x`, `discord`, `telegram`, `solana-mobile` and `dapport`, plus direct/other. These are aggregate on-page views and clicks only. No cross-page attribution or invitation URLs. GPC and DNT disable collection. QR images are generated on the publisher's device; a QR grants exactly the same access as the corresponding link.
+- Notification jobs are committed with their source event. They are dispatched after the response, retried by hourly cleanup and deduplicated with stable Resend idempotency keys. Moderation alerts are grouped per inbox (reviews 15 min, reports 10 min, site messages 30 min). A provider failure never reverses the action. Watch `notifications.delivery_failed`, `notifications.dispatch_failed` and `notifications.maintenance_failed` in server logs. Completed jobs are pruned after seven days.
 - `/api/health`: database, R2, email, cron, and invite-key readiness.
 - `/api/cron/cleanup`: releases expired reservations, removes R2 objects, purges database records, and prunes transient records.
 - `vercel.json`: hourly cleanup at minute 0, with bounded batches, retries, and backlog logs. See `SECURITY.md` for operational limits.

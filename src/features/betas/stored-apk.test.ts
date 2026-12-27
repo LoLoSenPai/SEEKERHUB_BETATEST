@@ -46,9 +46,9 @@ describe("verifyStoredApk", () => {
     }
   });
 
-  it("returns only the worker fingerprint for the exact stored file and release", async () => {
+  it("returns only the verified fingerprint and debug hint for the exact stored file and release", async () => {
     const readManifest = mockSigner(signer);
-    await expect(verifyStoredApk(input)).resolves.toBe(signer);
+    await expect(verifyStoredApk(input)).resolves.toEqual({ signerSha256: signer, androidDebugCertificate: null });
     expect(download).toHaveBeenCalledTimes(1);
     expect(download).toHaveBeenCalledWith(asset.storageKey, expect.any(String), asset.fileSizeBytes);
     expect(readManifest).toHaveBeenCalledWith(download.mock.calls[0][1]);

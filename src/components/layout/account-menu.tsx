@@ -36,6 +36,7 @@ export function AccountMenu({ isGuest, identityLabel, identityName, walletAddres
       <p className="break-words text-sm font-semibold">{isGuest ? "Guest tester" : identityLabel}</p>
       {isGuest ? <p className="text-xs leading-5 text-muted-foreground">Your access is saved in this browser. Add an email or wallet to find your apps on another device.</p> : null}
       <Link className="block text-sm font-semibold underline underline-offset-4" href={isGuest ? "/tester/upgrade" : "/tester/account"}>{isGuest ? "Save your access" : "Manage account"}</Link>
+      <Link className="block text-sm font-semibold underline underline-offset-4" href="/contact" prefetch={false} onClick={() => setOpen(false)}>Give SeekerHub feedback</Link>
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3"><ThemeToggle />{!isGuest ? <SignOutButton /> : null}</div>
     </div> : null}
   </div>;

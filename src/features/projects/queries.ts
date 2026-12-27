@@ -65,7 +65,7 @@ export async function getProjectInvitations(slug: string, userId: string) {
   const project = await prisma.appProject.findFirst({
     where: { slug, ownerId: userId, deletedAt: null },
     select: {
-      id: true, slug: true,
+      id: true, slug: true, betaSuspendedAt: true,
       testerGroups: { select: { id: true, name: true }, orderBy: { name: "asc" } },
       inviteLinks: {
         select: {

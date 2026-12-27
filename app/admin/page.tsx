@@ -12,6 +12,7 @@ import {
 import { countPendingBetas } from "@/src/features/betas/admin-queries";
 import { openBetasEnabled } from "@/src/features/betas/policy";
 import { prisma } from "@/src/lib/db";
+import { getServerEnv } from "@/src/lib/env";
 import { requireAdminSession } from "@/src/lib/session";
 import { formatBytes } from "@/src/lib/utils";
 import { AdminDetails } from "./admin-details";
@@ -66,6 +67,8 @@ export default async function AdminPage({ searchParams }: Props = {}) {
           <h1 className="mt-1 text-3xl font-bold">Administration</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link href="/admin/impact" prefetch={false} className="rounded-xl px-3 py-3 text-sm font-bold text-brand hover:underline">Community impact</Link>
+          <Link href="/admin/site-feedback" prefetch={false} className="rounded-xl px-3 py-3 text-sm font-bold text-brand hover:underline">Site feedback</Link>
           {pending !== null && (
             <Link href="/admin/betas" prefetch={false} className="rounded-xl bg-brand-soft px-3 py-3 text-sm font-bold text-brand hover:underline">
               Beta review ({pending} pending)
@@ -74,6 +77,11 @@ export default async function AdminPage({ searchParams }: Props = {}) {
           <ThemeToggle />
         </div>
       </header>
+      {!getServerEnv().MODERATION_EMAIL && (
+        <p role="status" className="rounded-xl border border-border p-3 text-sm">
+          Moderator email alerts are not configured. Set MODERATION_EMAIL and check the moderation queues here.
+        </p>
+      )}
 
       <nav aria-label="Administration" className="flex flex-wrap gap-1 border-b border-border text-sm font-semibold">
         {Object.entries(views).map(([key, label]) => (

@@ -34,7 +34,7 @@ describe("APK native worker deployment includes", () => {
     expect(trace.reasons.get(signer)?.parents.has(entry)).toBe(true);
     for (const dependency of trace.fileList as Set<string>) {
       // NFT adds the project package.json for the TS entry's module type.
-      if (dependency === entry || dependency === signer || dependency === "package.json") continue;
+      if (dependency === entry || dependency === "package.json") continue;
       expect(includes.some((pattern) => picomatch(pattern)(dependency.replaceAll("\\", "/"))), dependency).toBe(true);
     }
   });

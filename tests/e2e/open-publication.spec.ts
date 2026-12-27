@@ -182,6 +182,18 @@ test("builder publishes a one-seat unlisted Android beta and a new guest joins w
       await expect(page.getByText("Link only, not in Explore", { exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Copy invite link" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Copy beta link" })).toBeVisible();
+      const qr = page.getByRole("button", { name: "QR code", exact: true });
+      await qr.click();
+      const dialog = page.getByRole("dialog", { name: "Scan to open on Android" });
+      await expect(dialog.getByRole("img", { name: "QR code for unlisted access" })).toBeVisible();
+      const png = dialog.getByRole("link", { name: "Download QR code (PNG)" });
+      await expect(png).toHaveAttribute("href", /^data:image\/png;base64,iVBORw0KGgo/);
+      const download = page.waitForEvent("download");
+      await png.click();
+      expect((await download).suggestedFilename()).toBe("seekerhub-unlisted-qr.png");
+      await page.keyboard.press("Escape");
+      await expect(dialog).not.toBeVisible();
+      await expect(qr).toBeFocused();
       return saved;
     });
 

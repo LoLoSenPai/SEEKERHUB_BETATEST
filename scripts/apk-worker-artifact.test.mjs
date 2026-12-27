@@ -66,7 +66,8 @@ async function verifyWorkerArtifact(route) {
     ];
     assert(entries.length >= 2, "The real build trace must include its compiled worker entry");
     for (const entry of entries) {
-      const { stdout } = await execute(process.execPath, ["--no-global-search-paths", runner, entry, fixture], {
+      // Reproduce Lambda's disabled synchronous require(ESM), including for worker threads.
+      const { stdout } = await execute(process.execPath, ["--no-experimental-require-module", "--no-global-search-paths", runner, entry, fixture], {
         cwd: artifactProject, env: { ...process.env, NODE_PATH: "" }, timeout: 15_000,
       });
       const message = JSON.parse(stdout.trim());

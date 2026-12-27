@@ -4,6 +4,7 @@ import { createWalletDomainResolver, WALLET_DOMAIN_NEGATIVE_TTL_MS, WALLET_DOMAI
 import { randomWalletAddress, skrRpcFixture } from "@/tests/fixtures/skr-domain";
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -107,13 +108,20 @@ describe("primary-only wallet name resolver", () => {
   });
 
   it("bounds in-flight work, aborts stalled RPCs and releases capacity after a timeout", async () => {
-    const fixture = await setup({ maxPending: 1, timeoutMs: 40 });
+    const fixture = await setup({ maxPending: 1 });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     fixture.setMode("hang");
     const wallet = randomWalletAddress();
     const stalled = fixture.resolve(wallet);
     const rejected = expect(stalled).rejects.toMatchObject({ status: 503, code: "WALLET_DOMAIN_UNAVAILABLE" });
     await expect(fixture.resolve(randomWalletAddress())).rejects.toMatchObject({ status: 503 });
+    await vi.waitFor(() => expect(fixture.requests).toHaveLength(1));
+    const signal = fixture.fetch.mock.calls[0][1]?.signal;
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(4000);
     await rejected;
+    expect(signal?.aborted).toBe(true);
+    vi.useRealTimers();
     fixture.setMode("healthy");
     expect(await fixture.resolve(wallet)).toBeNull();
     expect(fixture.requests).toHaveLength(2);

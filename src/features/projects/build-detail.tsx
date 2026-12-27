@@ -66,12 +66,15 @@ function BuildAccess({ release, invite, published }: { release: OwnerBuild; invi
         </div>
       </div>
       {openBetasEnabled() && release.status === "PUBLISHED" && !project.betaSuspendedAt && !betaListing?.reapprovalRequired && accessPolicy &&
-        <ChangeVisibility versionName={release.versionName} key={release.id} releaseId={release.id} revision={revision} current={betaListing?.mode ?? "PRIVATE"}
+        <ChangeVisibility versionName={release.versionName} key={release.id} releaseId={release.id} projectSlug={project.slug}
+            revision={revision} current={betaListing?.mode ?? "PRIVATE"}
             publisherName={previousListing?.publisherName ?? project.publisherName ?? ""}
             category={previousListing?.category ?? "OTHER"} testingFocus={previousListing?.testingFocus ?? ""}
             maxSeats={previousListing?.maxSeats ?? null} closesAt={previousListing?.closesAt?.toISOString() ?? null}
             enrolled={release._count.enrollments} requiresWallet={accessPolicy.requireLinkedWallet}
-            requiresSgt={accessPolicy.requireVerifiedSeeker} needsSigner={!release.buildAsset?.signerSha256}
+            requiresSgt={accessPolicy.requireVerifiedSeeker}
+            needsSigner={!release.buildAsset?.signerSha256 || release.buildAsset.androidDebugCertificate == null}
+            androidDebugCertificate={release.buildAsset?.androidDebugCertificate === true}
             restricted={Boolean(accessPolicy.testerGroupId || accessPolicy.walletEntries.length)} />}
     </div>
     {betaListing && !project.betaSuspendedAt && <div className="mt-4"><PublisherListing release={release} /></div>}

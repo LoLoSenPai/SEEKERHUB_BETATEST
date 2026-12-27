@@ -2,12 +2,24 @@ import type { AppProject, BuildAsset, Prisma } from "@prisma/client";
 import { z } from "zod";
 import type { PublishReleaseInput } from "@/src/features/releases/publish-input";
 import { AppError } from "@/src/lib/errors";
+import { queueNotification } from "@/src/features/notifications/enqueue";
 import { withAccessTransaction } from "@/src/lib/access-transaction";
 import { betaDetailsSchema } from "@/src/lib/validation";
 import { openBetasEnabled } from "./policy";
 
 export function requireOpenBetas() {
   if (!openBetasEnabled()) throw new AppError("Open betas are not available.", 404, "BETAS_DISABLED");
+}
+
+export function assertPublicCertificate(debug: boolean | null | undefined) {
+  if (debug == null) throw new AppError(
+    "This signing certificate still needs verification. Upload a release-signed APK or publish privately and use Change visibility to recheck it.",
+    409, "SIGNER_REQUIRED",
+  );
+  if (debug) throw new AppError(
+    "This APK is signed with an Android Debug certificate. Keep it private or unlisted, or upload a new build signed with your release key for Explore.",
+    409, "APK_DEBUG_CERTIFICATE",
+  );
 }
 
 export function assertSigner(project: Pick<AppProject, "androidPackageName" | "approvedSignerSha256">, signer: string | null) {
@@ -42,6 +54,7 @@ export async function publishBeta(
   }
   if (release.project.betaSuspendedAt) throw new AppError("Distribution for this app is suspended.", 403, "APP_SUSPENDED");
   const needsReview = beta.mode === "PUBLIC";
+  if (needsReview) assertPublicCertificate(release.buildAsset?.androidDebugCertificate);
   const { project } = release;
   const pin = project.androidPackageName ? await tx.betaPackage.findUnique({ where: { packageName: project.androidPackageName } }) : null;
   if (needsReview || pin || project.approvedSignerSha256) {
@@ -55,6 +68,7 @@ export async function publishBeta(
     },
     select: { id: true },
   });
+  if (needsReview) await queueNotification(tx, { kind: "BETA_REVIEW", subjectId: listing.id });
   return listing.id;
 }
 
@@ -73,7 +87,7 @@ export async function manageBeta(id: string, userId: string, input: z.infer<type
       where: { id, withdrawnAt: null, release: {
         status: "PUBLISHED", deletedAt: null, project: { ownerId: userId, deletedAt: null, betaSuspendedAt: null },
       } },
-      include: { release: { include: { project: true, buildAsset: { select: { signerSha256: true } } } } },
+      include: { release: { include: { project: true, buildAsset: { select: { signerSha256: true, androidDebugCertificate: true } } } } },
     });
     if (!listing) throw new AppError("Beta not found.", 404, "NOT_FOUND");
     const { action } = input;
@@ -82,6 +96,7 @@ export async function manageBeta(id: string, userId: string, input: z.infer<type
     const resubmit = action === "resubmit";
     if (resubmit) {
       if (listing.mode !== "PUBLIC" || listing.review !== "REJECTED") throw stale;
+      assertPublicCertificate(listing.release.buildAsset?.androidDebugCertificate);
       assertSigner(listing.release.project, listing.release.buildAsset?.signerSha256 ?? null);
     } else if (listing.review !== "APPROVED" || Boolean(listing.closedAt) !== (action === "reopen")) throw stale;
     if (action !== "close" && listing.closesAt && listing.closesAt <= new Date()) {
@@ -95,6 +110,7 @@ export async function manageBeta(id: string, userId: string, input: z.infer<type
       } : { closedAt: action === "close" ? new Date() : null, featured: false },
     });
     if (saved.count !== 1) throw stale;
+    if (resubmit) await queueNotification(tx, { kind: "BETA_REVIEW", subjectId: id });
     await tx.auditLog.create({ data: {
       actorUserId: userId, action: "beta." + action, targetType: "BetaListing", targetId: id,
     } });

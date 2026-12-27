@@ -78,6 +78,7 @@ export async function inspectApkFile(filePath: string) {
     fileSizeBytes: BigInt(statSync(filePath).size),
     sha256Checksum: hashResult.sha256Checksum,
     signerSha256: zip.signerSha256 ?? null,
+    androidDebugCertificate: zip.androidDebugCertificate ?? null,
     packageName,
     versionName,
     versionCode,

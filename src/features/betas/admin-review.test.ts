@@ -40,7 +40,7 @@ function listing() {
         owner: { emailVerified: true, email: "publisher@example.test" },
       },
       accessPolicy: { requireVerifiedSeeker: true, _count: { walletEntries: 0 } },
-      buildAsset: { signerSha256: "a".repeat(64), sha256Checksum: "b".repeat(64), fileSizeBytes: 500n, validatedAt: date },
+      buildAsset: { signerSha256: "a".repeat(64), androidDebugCertificate: false, sha256Checksum: "b".repeat(64), fileSizeBytes: 500n, validatedAt: date },
       _count: { enrollments: 1 },
     },
   };

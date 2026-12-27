@@ -1,0 +1,49 @@
+import { readFileSync } from "node:fs";
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, it, vi } from "vitest";
+import Home from "@/app/page";
+import ExplorePage from "@/app/explore/page";
+import SignInPage from "@/app/(auth)/sign-in/page";
+
+vi.mock("@/src/lib/session", () => ({ getSession: async () => null }));
+vi.mock("@/src/components/theme/theme-toggle", () => ({ ThemeToggle: () => null }));
+vi.mock("@/src/components/auth/email-auth-form", () => ({ EmailAuthForm: () => "Email entry" }));
+vi.mock("@/src/components/auth/sign-in-wallet", () => ({ SignInWallet: () => null }));
+vi.mock("@/src/features/betas/policy", () => ({ openBetasEnabled: () => true }));
+vi.mock("@/src/features/betas/beta-frame", () => ({ BetaFrame: ({ children }: { children: unknown }) => children }));
+vi.mock("@/src/features/betas/explore-tools", () => ({ ExploreTools: () => null }));
+vi.mock("@/src/features/betas/queries", () => ({
+  getExplore: async () => ({ cards: [], count: 0, page: 1, pages: 1 }),
+}));
+
+it("shows publishing defaults and expandable storage rules before registration", async () => {
+  const html = renderToStaticMarkup(await Home());
+  const schema = readFileSync("prisma/schema.prisma", "utf8").split("model BuilderProfile {")[1].split("}")[0];
+  function value(field: string) {
+    return Number(schema.match(new RegExp(field + String.raw`\s+\w+\s+@default\((\d+)\)`))?.[1]);
+  }
+  expect(html).toContain(`${value("maxProjects")} app</li>`);
+  expect(html).toContain(`${value("maxStoredReleases")} stored builds`);
+  expect(html).toContain(`${value("maxApkBytes") / 2 ** 20} MiB max per APK`);
+  expect(html).toContain(`${value("maxStorageBytes") / 2 ** 30} GiB total storage`);
+  expect(html).toMatch(/<details class="mt-1">.*twice the APK size.*Trash still count.*<\/details>/s);
+  expect(html).toMatch(/<footer[^>]*>.*href="\/contact"/s);
+  expect(html).toMatch(/data-traffic="publish"[^>]*>Start a beta/);
+  expect(html).toMatch(/<button[^>]*data-traffic="demo"/);
+  expect(html.match(/data-traffic="explore"/g)).toHaveLength(3);
+});
+
+it.each(["/builder", "/builder/apps/new", "/tester", "/dashboard", "/builder-tools"])(
+  "limits the pre-form reminder to publishing destinations: %s", async returnTo => {
+    const html = renderToStaticMarkup(await SignInPage({ searchParams: Promise.resolve({ returnTo }) }));
+    if (returnTo.split("/")[1] === "builder") expect(html).toMatch(/Default publishing limits.*Email entry/s);
+    else expect(html).not.toContain("Default publishing limits");
+  });
+
+it("keeps feedback available on empty Explore and distinguishes publishing from filtering", async () => {
+  for (const q of ["", "example"]) {
+    const html = renderToStaticMarkup(await ExplorePage({ searchParams: Promise.resolve({ q }) }));
+    expect(html).toContain('href="/contact"');
+    expect(html.includes('data-traffic="publish"')).toBe(!q);
+  }
+});

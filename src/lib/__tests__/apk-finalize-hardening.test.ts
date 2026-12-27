@@ -87,13 +87,13 @@ beforeEach(() => {
 describe("APK finalize security contract", () => {
   it("persists only the inspected signer and returns it on replay without inspecting again", async () => {
     const signerSha256 = "cd".repeat(32);
-    upload.draftJson = { ...(upload.draftJson as object), signerSha256: "ff".repeat(32) };
-    mocks.inspect.mockResolvedValueOnce({ ...metadata, signerSha256 });
+    upload.draftJson = { ...(upload.draftJson as object), signerSha256: "ff".repeat(32), androidDebugCertificate: false };
+    mocks.inspect.mockResolvedValueOnce({ ...metadata, signerSha256, androidDebugCertificate: true });
     const response = await invoke();
     expect(response.status).toBe(200);
     const original = await response.json();
-    expect(original.metadata).toMatchObject({ signerSha256, signatureMarkerDetected: true });
-    expect(mocks.asset.create).toHaveBeenCalledWith({ data: expect.objectContaining({ signerSha256 }) });
+    expect(original.metadata).toMatchObject({ signerSha256, androidDebugCertificate: true, signatureMarkerDetected: true });
+    expect(mocks.asset.create).toHaveBeenCalledWith({ data: expect.objectContaining({ signerSha256, androidDebugCertificate: true }) });
     mocks.asset.findUnique.mockResolvedValue({
       ...mocks.asset.create.mock.calls[0][0].data,
       release: { ...metadata, createdById: "builder", deletedAt: null,

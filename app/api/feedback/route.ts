@@ -3,6 +3,8 @@ import { auth } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/db";
 import { getTesterRelease } from "@/src/features/projects/queries";
 import { parseFeedback } from "@/src/features/feedback/screenshot";
+import { queueTesterActivity } from "@/src/features/notifications/enqueue";
+import { scheduleNotifications } from "@/src/features/notifications/queue";
 import { normalizeProjectMedia } from "@/src/features/project-media/normalize";
 import { detectDeviceContextFromUserAgent } from "@/src/lib/device/detect";
 import { needsAccountEmail } from "@/src/lib/workspace";
@@ -59,23 +61,23 @@ export async function POST(request: Request) {
           ? { platform: device.osName ?? "Unknown", browser: device.browserName ?? "Unknown" }
           : undefined,
     };
-    const select = { id: true } as const;
-    if (!file) return NextResponse.json(await prisma.feedbackReport.create({ data, select }));
-
-    await consumeRateLimit({ request, action: "feedback.attachment", limit: 20, windowMs: 3600_000 });
-    const image = await normalizeProjectMedia(Buffer.from(await file.arrayBuffer()), "FEEDBACK");
-    const projectId = testerRelease.release.projectId;
-    // At most 50 compressed, expiring images (under 8 MiB) per app. Keep the
-    // bytes in a separate row so no list query or email ever loads them.
-    const feedback = await prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM "AppProject" WHERE id = ${projectId} FOR UPDATE`;
-      const count = await tx.feedbackScreenshot.count({ where: { report: { release: { projectId } } } });
-      if (count >= 50) throw new AppError("This app has reached its screenshot limit. Remove the image to send feedback.", 409, "ATTACHMENT_LIMIT");
-      return tx.feedbackReport.create({
-        data: { ...data, screenshot: { create: { webp: new Uint8Array(image.data) } } },
-        select,
+    if (file) await consumeRateLimit({ request, action: "feedback.attachment", limit: 20, windowMs: 3600_000 });
+    const image = file && await normalizeProjectMedia(Buffer.from(await file.arrayBuffer()), "FEEDBACK");
+    const { projectId, project } = testerRelease.release;
+    const { feedback, notify } = await prisma.$transaction(async tx => {
+      if (image) {
+        // Keep compressed, expiring screenshots separate from messages and mail.
+        await tx.$queryRaw`SELECT id FROM "AppProject" WHERE id = ${projectId} FOR UPDATE`;
+        const count = await tx.feedbackScreenshot.count({ where: { report: { release: { projectId } } } });
+        if (count >= 50) throw new AppError("This app has reached its screenshot limit. Remove the image to send feedback.", 409, "ATTACHMENT_LIMIT");
+      }
+      const feedback = await tx.feedbackReport.create({
+        data: image ? { ...data, screenshot: { create: { webp: new Uint8Array(image.data) } } } : data,
+        select: { id: true },
       });
+      return { feedback, notify: await queueTesterActivity(tx, project.ownerId, session.user.id) };
     });
+    if (notify) scheduleNotifications();
     return NextResponse.json(feedback);
   } catch (error) {
     return apiError(error, "Unable to submit feedback.");

@@ -4,6 +4,7 @@ import { requireBuilderApiSession } from "@/src/lib/session";
 import { apiError } from "@/src/lib/errors";
 import { publishReleaseInputSchema } from "@/src/features/releases/publish-input";
 import { publishRelease } from "@/src/features/releases/publish";
+import { scheduleNotifications } from "@/src/features/notifications/queue";
 import { reconcilePendingInviteGrants } from "@/src/lib/invite-access";
 import { prisma } from "@/src/lib/db";
 import { logger } from "@/src/lib/logger";
@@ -17,6 +18,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ rel
     const input = publishReleaseInputSchema.parse(await request.json());
     const result = await publishRelease(session.user.id, releaseId, input);
     const { release, alreadyPublished } = result;
+    if (!alreadyPublished && input.invitation.beta?.mode === "PUBLIC") scheduleNotifications();
     const path = `/builder/apps/${release.project.slug}`;
     // Reusing existing places must not allocate pending claims or enroll testers in groups.
     if (!alreadyPublished && !input.invitation.beta && input.invitation.scope !== "existing") {

@@ -3,7 +3,8 @@ import { z } from "zod";
 import { AppError } from "@/src/lib/errors";
 import { withAccessTransaction } from "@/src/lib/access-transaction";
 import { activeBetaRelease, availability } from "./policy";
-import { assertSigner, requireOpenBetas } from "./publication";
+import { assertPublicCertificate, assertSigner, requireOpenBetas } from "./publication";
+import { queueNotification } from "@/src/features/notifications/enqueue";
 
 export const reviewInput = z.strictObject({
   action: z.enum(["approve", "reject", "feature", "unfeature", "suspend", "restore", "resolve"]),
@@ -38,6 +39,8 @@ export async function restoreAfterPurge(userId: string, fields: unknown) {
       data: { betaSuspendedAt: null },
     });
     if (restored.count !== 1) throw new AppError("Suspension changed. Refresh and retry.", 409, "BETA_CHANGED");
+    await queueNotification(tx, { kind: "RESTORED", subjectId: projectId, eventId: suspendedAt });
+    await queueNotification(tx, { kind: "BETA_REVIEW", subjectId: projectId });
     await tx.auditLog.create({ data: {
       actorUserId: userId, action: "beta.restoreAfterPurge", targetType: "AppProject", targetId: projectId,
       metadataJson: { note, suspendedAt },
@@ -51,7 +54,7 @@ export async function reviewBeta(id: string, userId: string, input: z.infer<type
     await assertModerator(tx, userId);
     const listing = await tx.betaListing.findUnique({
       where: { id }, include: { release: { include: {
-        project: true, buildAsset: { select: { signerSha256: true } }, _count: { select: { enrollments: true } },
+        project: true, buildAsset: { select: { signerSha256: true, androidDebugCertificate: true } }, _count: { select: { enrollments: true } },
       } } },
     });
     if (!listing) throw new AppError("Beta not found.", 404, "NOT_FOUND");
@@ -105,6 +108,7 @@ export async function reviewBeta(id: string, userId: string, input: z.infer<type
       } else {
         if (listing.review !== "PENDING" || (action !== "reject" && action !== "approve")) throw stale;
         if (action === "approve") {
+          assertPublicCertificate(release.buildAsset?.androidDebugCertificate);
           update.reapprovalRequired = false;
           const identity = assertSigner(project, release.buildAsset?.signerSha256 ?? null);
           const pin = await tx.betaPackage.upsert({
@@ -120,6 +124,16 @@ export async function reviewBeta(id: string, userId: string, input: z.infer<type
     }
     const saved = await tx.betaListing.updateMany({ where: { id, updatedAt: listing.updatedAt }, data: update });
     if (saved.count !== 1) throw stale;
+    if (action === "approve" || action === "reject") {
+      await queueNotification(tx, {
+        kind: action === "approve" ? "APPROVED" : "REJECTED", subjectId: release.id, eventId: input.updatedAt,
+      });
+    } else if (action === "suspend" || action === "restore") {
+      await queueNotification(tx, {
+        kind: action === "suspend" ? "SUSPENDED" : "RESTORED", subjectId: project.id, eventId: input.updatedAt,
+      });
+      if (action === "restore") await queueNotification(tx, { kind: "BETA_REVIEW", subjectId: project.id });
+    }
     await tx.auditLog.create({ data: {
       actorUserId: userId, action: "beta." + action, targetType: "BetaListing", targetId: id,
       metadataJson: { projectId: release.projectId, previousReview: listing.review, note, reportId },

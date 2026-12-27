@@ -14,6 +14,12 @@ export default function PrivacyPage() {
     <h2>What you share</h2>
     <p>Reports, replies and retest results are shared with the publisher. You can turn off browser and operating system names before sending feedback. Optional screenshots are re-encoded without metadata. They are accessible for up to 30 days and queued for automatic removal after that.</p>
     <p>Only opt in to email on a report if you want reply and retest alerts. Turn them off in Feedback. Account verification, login and password recovery emails are separate.</p>
+    <p>Publishers can opt in to grouped tester updates in Feedback. Listing decisions and distribution holds are separate service emails. Moderators receive alerts about submissions, reports and site feedback. Alerts link to your workspace rather than including messages, screenshots or APK links.</p>
+    <h2>Feedback about SeekerHub</h2>
+    <p>Messages sent through our contact form go to SeekerHub administrators, not app publishers. A message may be linked to your account when signed in. We only offer a reply to your verified account email if you ask for one. Resolved messages are queued for deletion after 90 days.</p>
+    <h2>Community activity</h2>
+    <p>We count visits to the home, Explore and sign-in or sign-up pages, plus selected button clicks. These counters use the UTC day, page or action and a short list of campaign sources. We do not store full URLs, referrers, account IDs or IP addresses in these counters, and do not use tracking cookies. We skip counting when Do Not Track or Global Privacy Control is enabled. Counters are cleaned up after 90 days.</p>
+    <p>Administrators can export aggregate counts of testing activity, including feedback, retests and token checks, to measure community impact. The export contains no account details, wallet addresses or individual app data.</p>
     <h2>Wallets and devices</h2>
     <p>We store linked public addresses and verification results. Public blockchain data may be queried through a Solana RPC provider to check token ownership or display a name. An SGT check is valid for 24 hours and does not identify a physical phone. We never need a seed phrase or private key.</p>
     <h2>Storage and access</h2>

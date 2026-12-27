@@ -3,7 +3,7 @@ import { mkdtemp, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { readApkSigner } from "../apk-signer.mjs";
+import { readApkSigner, readApkSignerDetails } from "../apk-signer.mjs";
 import { apkFixture } from "@/tests/fixtures/apk";
 
 const V2 = 0x7109871a;
@@ -29,13 +29,13 @@ function der(tag: number, ...parts: Buffer[]) {
   return concat(Buffer.from([tag, ...size]), body);
 }
 
-function identity(rsa: boolean) {
+function identity(rsa: boolean, commonName = "Test") {
   const { privateKey, publicKey } = rsa
     ? generateKeyPairSync("rsa", { modulusLength: 2048 })
     : generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   const spki = publicKey.export({ format: "der", type: "spki" });
   const algorithm = Buffer.from(rsa ? "300d06092a864886f70d01010b0500" : "300a06082a8648ce3d040302", "hex");
-  const name = Buffer.from("300f310d300b06035504030c0454657374", "hex");
+  const name = der(0x30, der(0x31, der(0x30, Buffer.from("0603550403", "hex"), der(0x0c, Buffer.from(commonName)))));
   const validity = der(0x30, der(0x17, Buffer.from("240101000000Z")), der(0x17, Buffer.from("490101000000Z")));
   const tbs = der(0x30, Buffer.from([2, 1, 1]), algorithm, name, validity, name, spki);
   const cert = der(0x30, tbs, algorithm, der(3, Buffer.from([0]), sign("sha256", tbs, privateKey)));
@@ -73,7 +73,7 @@ function pair(id: number, value: Buffer) {
 }
 
 function schemeBlock(options: Scheme, sections: Buffer[]) {
-  const { id, key = rsa, cert = key.cert, algorithm = key === rsa ? 0x0103 : 0x0201 } = options;
+  const { id, key = rsa, cert = key.cert, algorithm = key.privateKey.asymmetricKeyType === "rsa" ? 0x0103 : 0x0201 } = options;
   const digestName = [0x0102, 0x0104, 0x0202].includes(algorithm) ? "sha512" : "sha256";
   const chunks: Buffer[] = [];
   for (const section of sections) {
@@ -129,6 +129,23 @@ async function inspect(bytes: Buffer) {
 }
 
 describe("readApkSigner", () => {
+  it("recognizes the Android Debug subject only on a verified signing certificate", async () => {
+    const key = identity(true, "Android Debug");
+    const dir = await mkdtemp(join(tmpdir(), "seekerhub-signing-hint-"));
+    const path = join(dir, "snapshot.apk");
+    try {
+      await writeFile(path, apk([{ id: V2, key }]));
+      expect(await readApkSignerDetails(path)).toEqual({ signerSha256: key.fingerprint, androidDebugCertificate: true });
+      await writeFile(path, apk([{ id: V2, key, corruptSignature: true }]));
+      expect(await readApkSignerDetails(path)).toBeNull();
+      await writeFile(path, apk([{ id: V2 }]));
+      expect(await readApkSignerDetails(path)).toEqual({ signerSha256: rsa.fingerprint, androidDebugCertificate: false });
+    } finally {
+      await unlink(path);
+      await rmdir(dir);
+    }
+  });
+
   it.each([0x0101, 0x0102, 0x0103, 0x0104])("verifies v2 RSA algorithm %i", async (algorithm) => {
     await expect(inspect(apk([{ id: V2, algorithm }]))).resolves.toBe(rsa.fingerprint);
   });

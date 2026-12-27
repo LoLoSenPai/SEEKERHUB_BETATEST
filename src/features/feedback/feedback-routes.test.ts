@@ -11,9 +11,11 @@ import { hasUnreadReply, statusLabels } from "./feedback";
 
 const mocks = vi.hoisted(() => ({
   session: vi.fn(), builder: vi.fn(), release: vi.fn(), rate: vi.fn(), device: vi.fn(),
+  preferences: vi.fn(), jobs: vi.fn(), schedule: vi.fn(),
   create: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn(), target: vi.fn(), result: vi.fn(), send: vi.fn(), append: vi.fn(),
 }));
 vi.mock("@/src/lib/email", () => ({ sendTransactionalEmail: mocks.send }));
+vi.mock("@/src/features/notifications/queue", () => ({ scheduleNotifications: mocks.schedule }));
 vi.mock("@/src/lib/env", () => ({ getServerEnv: () => ({ BETTER_AUTH_URL: "https://hub.example.test" }) }));
 vi.mock("@/src/lib/auth", () => ({ auth: { api: { getSession: mocks.session } } }));
 vi.mock("@/src/lib/session", () => ({ requireBuilderApiSession: mocks.builder }));
@@ -25,7 +27,8 @@ vi.mock("@/src/lib/db", () => ({
     deviceProfile: { findFirst: mocks.device },
     release: { findFirst: mocks.target },
     $transaction: (work: (tx: object) => Promise<void>) => work({
-      feedbackReport: { updateMany: mocks.updateMany }, feedbackRetest: { create: mocks.result }, feedbackMessage: { create: mocks.append },
+      feedbackReport: { create: mocks.create, updateMany: mocks.updateMany }, feedbackRetest: { create: mocks.result }, feedbackMessage: { create: mocks.append },
+      builderProfile: { findUnique: mocks.preferences }, notificationJob: { createMany: mocks.jobs },
     }),
   },
 }));
@@ -43,7 +46,7 @@ const stored = {
   release: { projectId: "app" }, status: "NEW", notifyByEmail: false, targetReleaseId: null,
 };
 const access = {
-  decision: { canViewMetadata: true, canSubmitFeedback: true }, release: { projectId: "app" },
+  decision: { canViewMetadata: true, canSubmitFeedback: true }, release: { projectId: "app", project: { ownerId: "owner" } },
   user: { emailVerified: true, email: "tester@example.test", isAnonymous: false },
 };
 function request(body: unknown, method = "POST") {
@@ -59,11 +62,25 @@ beforeEach(() => {
   mocks.release.mockResolvedValue(access);
   mocks.target.mockResolvedValue({ id: targetReleaseId, versionName: "2.0" });
   mocks.create.mockResolvedValue({ id });
+  mocks.preferences.mockResolvedValue({ status: "ACTIVE", feedbackEmails: false });
   mocks.findFirst.mockResolvedValue(stored);
   mocks.updateMany.mockResolvedValue({ count: 1 });
 });
 
 describe("feedback submission", () => {
+  it("only queues the actual publisher's opted-in alert, separately from tester consent", async () => {
+    expect((await submit(request(report))).status).toBe(200);
+    expect(mocks.jobs).not.toHaveBeenCalled();
+    expect(mocks.schedule).not.toHaveBeenCalled();
+    mocks.preferences.mockResolvedValue({ status: "ACTIVE", feedbackEmails: true });
+    expect((await submit(request({ ...report, ownerId: "other", notifyByEmail: false }))).status).toBe(200);
+    expect(mocks.jobs).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ kind: "FEEDBACK", subjectId: "owner" })], skipDuplicates: true,
+    });
+    expect(mocks.schedule).toHaveBeenCalledOnce();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
   it("preserves old payloads and binds device and author to the session", async () => {
     const deviceProfileId = "cd12345678901234567890123";
     mocks.device.mockResolvedValue({ id: deviceProfileId });
@@ -286,6 +303,7 @@ describe("retest results", () => {
   it.each([[true, "FIXED"], [false, "IN_PROGRESS"]] as const)("claims the pending request for fixed=%s", async (fixed, status) => {
     const response = await retest(request({ ...answer, fixed }), context);
     expect(await response.json()).toEqual({ id, status });
+    expect(mocks.preferences).toHaveBeenCalledOnce();
     expect(mocks.findFirst.mock.calls[0][0].where).toEqual({ id, userId: "guest" });
     expect(mocks.release.mock.calls).toEqual([[releaseId, "guest"], [targetReleaseId, "guest"]]);
     expect(mocks.updateMany.mock.calls[0][0]).toMatchObject({
@@ -343,6 +361,7 @@ describe("private conversations", () => {
   it("appends both roles, scoped to the report revision and the session", async () => {
     mocks.findFirst.mockResolvedValueOnce({ ...stored, repliedAt: stored.updatedAt });
     expect((await message(request(body), context)).status).toBe(200);
+    expect(mocks.preferences).toHaveBeenCalledOnce();
     expect(mocks.findFirst.mock.calls[0][0].where).toEqual({ id, userId: "guest" });
     expect(mocks.updateMany.mock.calls[0][0]).toMatchObject({
       where: { userId: "guest", updatedAt: stored.updatedAt, status: { not: "CLOSED" } },

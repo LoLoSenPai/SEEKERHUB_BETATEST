@@ -4,6 +4,7 @@ import "./globals.css";
 import "@solana/wallet-adapter-react-ui/styles.css";
 import { Providers } from "./providers";
 import { BRAND_ICONS, BRAND_NAME } from "@/src/lib/brand";
+import { Traffic } from "@/src/features/impact/traffic";
 
 const body = DM_Sans({
   variable: "--font-body",
@@ -41,6 +42,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-full bg-background text-foreground">
         <Providers>{children}</Providers>
+        <Traffic />
       </body>
     </html>
   );

@@ -17,6 +17,7 @@ const env = {
   RATE_LIMIT_SALT: "review-rate-limit-salt-000000000000",
   CRON_SECRET: "review-cron-secret-0000000000000000",
   ADMIN_EMAILS: "admin@example.com",
+  MODERATION_EMAIL: "moderation@example.test",
   PUBLIC_BETAS_ENABLED: "true",
   S3_ENDPOINT: "http://127.0.0.1:9007",
   S3_REGION: "us-east-1",

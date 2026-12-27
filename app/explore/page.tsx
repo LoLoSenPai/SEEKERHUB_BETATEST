@@ -9,20 +9,20 @@ import { BetaFrame } from "@/src/features/betas/beta-frame";
 import { audiences, categories, exploreFilters, exploreUrl, type BetaCard } from "@/src/features/betas/catalog";
 import { ExploreTools } from "@/src/features/betas/explore-tools";
 import { getExplore } from "@/src/features/betas/queries";
+import { publicShareMetadata } from "@/src/lib/public-share";
 import { getSession } from "@/src/lib/session";
 import styles from "@/src/features/betas/explore.module.css";
 
-export const metadata: Metadata = {
-  title: "Explore Android betas | SeekerHub",
-  description: "Try new Android apps and games before launch. Find a beta, test the APK and send feedback straight to the developer.",
-};
+export function generateMetadata(): Metadata {
+  return publicShareMetadata("explore");
+}
 
 function Listing({ beta, wide = false, feature = false }: { beta: BetaCard; wide?: boolean; feature?: boolean }) {
   const banner = beta.media.find(m => m.kind === "BANNER");
   const Gate = beta.audience === "SGT" ? BadgeCheck : beta.audience === "WALLET" ? Wallet : Smartphone;
   const fallback = <div className={styles.coverType} aria-hidden="true">{beta.name.slice(0, 1)}</div>;
   return <article className={styles.listing} data-wide={wide}>
-    <Link href={"/beta/" + beta.id} prefetch={false} aria-label={"View " + beta.name + " beta"} className={styles.card}>
+    <Link href={"/beta/" + beta.id} prefetch={false} data-traffic="listing" aria-label={"View " + beta.name + " beta"} className={styles.card}>
       <div className={styles.cover} data-category={beta.category}>
         {banner ? <PrivateMediaImage id={banner.id} src={banner.url} alt="" width={banner.width} height={banner.height} fallback={fallback} /> : fallback}
         {feature && <span className={styles.featured}>Featured beta</span>}
@@ -66,7 +66,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
     <section className={styles.intro}>
       <div>
         <h1>Explore <em>betas.</em></h1>
-        <p>Browse Android apps and games without an account. Some betas require a wallet or a Seeker Genesis Token to join.</p>
+        <p>Browse Android betas from the Solana Mobile community without an account. Only some require a wallet or a Seeker Genesis Token to join.</p>
       </div>
       <Image src="/images/explore.webp" width={1280} height={358} alt="" unoptimized priority />
     </section>
@@ -83,7 +83,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
         {filtered && <SearchX size={32} aria-hidden="true" />}
         <h3>{filtered ? "No matching betas" : "No open betas right now"}</h3>
         <p>{filtered ? "Try a different search or remove the filters." : "Check back when the next build is ready, or open a private invitation from a developer."}</p>
-        <Link href={filtered ? "/explore" : "/builder/apps/new"}>{filtered ? "Clear filters" : "Publish your own beta"}<ArrowRight size={18} aria-hidden="true" /></Link>
+        <Link href={filtered ? "/explore" : "/builder/apps/new"} prefetch={false} data-traffic={filtered ? undefined : "publish"}>{filtered ? "Clear filters" : "Publish your own beta"}<ArrowRight size={18} aria-hidden="true" /></Link>
       </div>}
       {pages > 1 && <nav aria-label="Results pages" className={styles.pagination}>
         {page > 1 && <Link href={exploreUrl({ ...filters, page: page - 1 })}><ArrowLeft size={16} aria-hidden="true" />Previous</Link>}
@@ -91,5 +91,8 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
         {page < pages && <Link href={exploreUrl({ ...filters, page: page + 1 })}>Next<ArrowRight size={16} aria-hidden="true" /></Link>}
       </nav>}
     </section>
+    <div className="mt-6 text-center text-sm">
+      <Link href="/contact" prefetch={false} className="font-semibold text-brand underline underline-offset-4">Give SeekerHub feedback</Link>
+    </div>
   </BetaFrame>;
 }

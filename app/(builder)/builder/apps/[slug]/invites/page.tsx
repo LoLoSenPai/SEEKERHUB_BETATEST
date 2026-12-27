@@ -41,7 +41,8 @@ export default async function InvitesPage({
 
   const now = new Date();
   const inviteLinks = project.inviteLinks.map((invite) => {
-    const status = inviteStatus(invite, publishedReleases, now);
+    const state = inviteStatus(invite, publishedReleases, now);
+    const status = project.betaSuspendedAt && state === "active" ? "paused" : state;
     return {
       ...invite,
       acceptedClaims: invite.inviteClaims.length,
@@ -51,7 +52,7 @@ export default async function InvitesPage({
       shareUrl: status === "active" ? inviteUrl(invite) : null,
     };
   });
-  const generatedLink = created ? inviteLinks.find((invite) => invite.id === created)?.shareUrl ?? null : null;
+  const generated = created ? inviteLinks.find((invite) => invite.id === created && invite.shareUrl) : null;
 
   return (
     <>
@@ -63,10 +64,10 @@ export default async function InvitesPage({
             <CardDescription>Only eligible testers use a place. Closing the link stops new claims, not existing access.</CardDescription>
           </CardHeader>
           <CardContent className="mt-4 space-y-5">
-            {generatedLink ? (
-              <div className="rounded-xl bg-accent p-4 text-sm text-accent-foreground">
-                <div className="font-semibold">New invite ready</div>
-                <div className="mt-2 break-all font-mono text-xs">{generatedLink}</div>
+            {generated?.shareUrl ? (
+              <div id="new-invite" className="scroll-mt-24 space-y-3 rounded-xl bg-brand-soft p-4 text-sm">
+                <div className="break-words font-semibold">New invite ready: {generated.label}</div>
+                <ShareControls url={generated.shareUrl} />
               </div>
             ) : null}
             {error ? (
@@ -75,7 +76,8 @@ export default async function InvitesPage({
                 <div className="mt-1">{error}</div>
               </div>
             ) : null}
-            {unavailable ? <div className="grid gap-3">
+            {project.betaSuspendedAt ? <p role="status">Distribution is paused. You can still revoke old links, but you cannot create or share invitations.</p> :
+              unavailable ? <div className="grid gap-3">
               <p role="status">{requested ? <>Build <strong>{requested.versionName}</strong> {requested.betaListing
                 ? "uses a beta listing. Manage its link from Builds." : "is not published."}</>
                 : "This build is unavailable."} Only published private builds accept invitations.</p>
@@ -151,14 +153,10 @@ export default async function InvitesPage({
                     </Badge>
                   </div>
                   <div className="mt-4 rounded-[1rem] border border-border/70 bg-muted/40 p-3">
-                    {invite.shareUrl ? (
-                      <div className="flex min-w-0 flex-col gap-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Share URL</div>
-                          <div className="mt-1 break-all font-mono text-xs text-foreground">{invite.shareUrl}</div>
-                        </div>
-                        <ShareControls url={invite.shareUrl} />
-                      </div>
+                    {generated?.id === invite.id ? (
+                      <a href="#new-invite" className="text-sm font-semibold text-brand underline">Go to new invite sharing options</a>
+                    ) : invite.shareUrl ? (
+                      <ShareControls url={invite.shareUrl} />
                     ) : (
                       <div className="text-sm text-muted-foreground">
                         {invite.status === "active" ? "The original link cannot be recovered. Create a new invitation." :

@@ -30,7 +30,7 @@ const select = {
       androidPackageName: true, approvedSignerSha256: true, betaSuspendedAt: true, deletedAt: true,
       owner: { select: { email: true, emailVerified: true } },
     } },
-    buildAsset: { select: { signerSha256: true, sha256Checksum: true, validatedAt: true, fileSizeBytes: true } },
+    buildAsset: { select: { signerSha256: true, androidDebugCertificate: true, sha256Checksum: true, validatedAt: true, fileSizeBytes: true } },
     accessPolicy: { select: {
       requireLinkedWallet: true, requireVerifiedSeeker: true, requireSolanaMobile: true,
       requireInviteAcceptance: true, testerGroupId: true, _count: { select: { walletEntries: true } },

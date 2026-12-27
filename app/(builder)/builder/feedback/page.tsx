@@ -5,6 +5,7 @@ import { ProjectFrame } from "@/src/components/layout/project-frame";
 import { buttonVariants } from "@/src/components/ui/button";
 import { EmptyState } from "@/src/components/ui/empty-state";
 import { FeedbackInbox } from "@/src/features/feedback/feedback-inbox";
+import { FeedbackEmailToggle } from "@/src/features/builders/feedback-emails";
 import { getInboxBuilds, InboxHeader, InboxVersions } from "@/src/features/feedback/feedback-inbox-header";
 import { reportFollowUpSelect } from "@/src/features/feedback/feedback";
 import styles from "@/src/features/feedback/feedback-inbox.module.css";
@@ -58,6 +59,7 @@ export default async function BuilderFeedbackPage({ searchParams }: { searchPara
   const header = <InboxHeader app={app} scope={scope} />;
   const content = (
     <>
+      <FeedbackEmailToggle enabled={session.builderProfile?.feedbackEmails ?? false} />
       {!visible.length && release && <div className="my-4"><InboxVersions builds={builds} project={project} release={release} /></div>}
       {visible.length ? (
         <FeedbackInbox key={JSON.stringify([app, release, cursor])} reports={visible} targets={targets} showApp={!app}
@@ -82,5 +84,5 @@ export default async function BuilderFeedbackPage({ searchParams }: { searchPara
   );
   if (app) return <ProjectFrame slug={app}>{header}{content}</ProjectFrame>;
   return <DashboardFrame kind="builder" currentPath="/builder/feedback" title="Tester feedback"
-    customHeader={header} subtitle="" identityLabel={session.user.email} identityName={session.user.name}>{content}</DashboardFrame>;
+    customHeader={header} subtitle="" identityLabel="Publisher">{content}</DashboardFrame>;
 }

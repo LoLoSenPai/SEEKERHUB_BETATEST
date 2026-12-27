@@ -41,7 +41,7 @@ export function AdminReviewCard({ listing, report, media, active }: ReviewItem) 
   const actions: ReviewAction[] = [];
   if (report) actions.push("resolve");
   if (publicBuild && review === "PENDING") {
-    if (active && (open || taken > 0 || listing.reapprovalRequired) && apk?.signerSha256 && project.androidPackageName && !signerMismatch) actions.push("approve");
+    if (active && (open || taken > 0 || listing.reapprovalRequired) && apk?.signerSha256 && apk.androidDebugCertificate === false && project.androidPackageName && !signerMismatch) actions.push("approve");
     actions.push("reject");
   }
   if (publicBuild && review === "APPROVED") {
@@ -91,6 +91,9 @@ export function AdminReviewCard({ listing, report, media, active }: ReviewItem) 
           <dt>Package</dt><dd><code>{project.androidPackageName ?? "Unavailable"}</code></dd>
           <dt>Signing certificate (SHA-256)</dt>
           <dd><code>{apk?.signerSha256 ?? "Unavailable"}</code>
+            {apk?.androidDebugCertificate ? <p className="text-danger">Android Debug certificate. Request a release-signed build.</p> :
+              apk?.androidDebugCertificate == null && publicBuild && review === "PENDING" ? <p>Ask the builder to recheck this APK via Change visibility before approval.</p> :
+              !approvedSignerSha256 && publicBuild && review === "PENDING" && <p>First approval locks this package to this signing key, even for private updates. Check the release certificate first.</p>}
             {signerMismatch && <p className="text-danger">Does not match the approved certificate.</p>}</dd>
           <dt>APK checksum (SHA-256)</dt><dd><code>{apk?.sha256Checksum ?? "Unavailable"}</code></dd>
           <dt>Access requirements</dt><dd>{gates(listing)}{release.minSdk && ` · Android SDK ${release.minSdk}+`}</dd>

@@ -1,5 +1,12 @@
 # Beta readiness checkpoint
 
+## Community launch and APK verification (2026-12-27)
+
+- After the first eleven migrations, deploy `20261227190000_community_launch` and `20261227193000_apk_signing_hint` in order. Both are additive; no historical consent, certificate assessment or public listing is inferred. Rehearse on an isolated branch from a Neon backup. Rebuild the app and Prisma client from the same commit, rather than deploying local QA output.
+- Set the server-only moderation mailbox separately from admin access. Check pending submissions, reports and website messages in Admin even if email delivery is down. The new builder activity preference is optional. No extra cron or email campaign is needed.
+- Both APK functions must include the worker and its dynamically imported signer module. The artifact tests exercise the packaged worker with synchronous ESM loading disabled. A private admin build with no listing can be checked without modifying it via authenticated `HEAD /api/releases/{releaseId}/visibility`, using the cron bearer and the expected SHA-256 in `x-apk-sha256` over the canonical HTTPS origin only. Never log the credentials, object keys or private URLs. A 204 with `X-APK-Check: verified-android-debug` means verification succeeded but Explore is not allowed. Never use a visibility POST for a production smoke check.
+- Check the home and Explore share cards on the canonical deployment. For external promotion use genuine release-signed APKs, confirm publication separately, then check Explore from a signed-out device. Test a real wallet and SGT gate before claiming device compatibility. The impact CSV is admin-only and labels the distinction between public attention, account activity and external testing.
+
 ## Change visibility (2026-12-27)
 
 - Apply `20261227040000_release_visibility` and `20261227050000_beta_reapproval` after the nine migrations below. No release is submitted to Explore by these additive migrations. A project suspension overrides prior access: affected public versions need new admin approval before participants can return or publishers can change visibility. Keep this schema and a visibility-aware build if pausing distribution.

@@ -110,6 +110,7 @@ model User {
   inviteClaims      InviteClaim[]
   betaEnrollments   BetaEnrollment[]
   betaReports       BetaReport[]
+  siteFeedback      SiteFeedback[]
   feedbackReports   FeedbackReport[]
   testChecks        TestCheck[]
   downloadEvents    DownloadEvent[]
@@ -123,6 +124,7 @@ model User {
 
   @@index([isAnonymous])
   @@index([emailVerified])
+  @@index([createdAt])
 }
 
 model Session {
@@ -185,6 +187,7 @@ model BuilderProfile {
   userId               String        @unique
   status               BuilderStatus @default(ACTIVE)
   isAdmin              Boolean       @default(false)
+  feedbackEmails       Boolean       @default(false)
   maxProjects          Int           @default(1)
   maxStoredReleases    Int           @default(5)
   maxApkBytes          BigInt        @default(262144000)
@@ -281,6 +284,7 @@ model Release {
   @@unique([projectId, versionCode])
   @@index([projectId, status])
   @@index([deletedAt, purgeAfter])
+  @@index([publishedAt])
 }
 
 enum EnrollmentSource {
@@ -390,6 +394,7 @@ model BuildAsset {
   validatedAt      DateTime?
   hasApkSignature  Boolean           @default(false)
   signerSha256     String?
+  androidDebugCertificate Boolean?
   release          Release           @relation(fields: [releaseId], references: [id], onDelete: Cascade)
 
   @@index([uploadedAt])
@@ -533,6 +538,7 @@ model Wallet {
 
   @@index([userId])
   @@index([seekerGenesisVerificationExpiresAt])
+  @@index([seekerGenesisVerifiedAt])
 }
 
 model DeviceProfile {
@@ -569,6 +575,7 @@ model DownloadEvent {
 
   @@index([releaseId, createdAt])
   @@index([userId, createdAt])
+  @@index([createdAt])
 }
 
 model ReleaseViewEvent {
@@ -620,6 +627,7 @@ model FeedbackReport {
   @@index([userId])
   @@index([targetReleaseId])
   @@index([updatedAt, id])
+  @@index([createdAt])
 }
 
 enum FeedbackAuthor {
@@ -649,6 +657,7 @@ model FeedbackRetest {
 
   @@index([reportId, createdAt])
   @@index([releaseId])
+  @@index([createdAt])
 }
 
 model FeedbackScreenshot {
@@ -754,4 +763,43 @@ model AuditLog {
   @@index([actorUserId, createdAt])
   @@index([targetType, targetId, createdAt])
   @@index([action, createdAt])
+}
+
+model SiteFeedback {
+  id         String    @id @default(cuid())
+  category   String
+  message    String
+  userId     String?
+  user       User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  mayContact Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+
+  @@index([resolvedAt, createdAt])
+  @@index([userId])
+}
+
+model TrafficDaily {
+  day     DateTime @db.Date
+  surface String
+  source  String
+  count   Int      @default(0)
+
+  @@id([day, surface, source])
+}
+
+// Only routing metadata is persisted. Recheck permissions and resolve addresses at delivery.
+model NotificationJob {
+  id          String    @id @default(cuid())
+  dedupeKey   String    @unique
+  kind        String
+  subjectId   String?
+  createdAt   DateTime  @default(now())
+  availableAt DateTime  @default(now())
+  attempts    Int       @default(0)
+  completedAt DateTime?
+  outcome     String?
+
+  @@index([completedAt, availableAt])
+  @@index([kind, subjectId, completedAt, createdAt])
 }

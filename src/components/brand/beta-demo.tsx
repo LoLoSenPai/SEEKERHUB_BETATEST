@@ -123,7 +123,7 @@ export function BetaDemo() {
   }, [state.step]);
 
   return <>
-    <button className="home-secondary" type="button" onClick={() => dialog.current?.showModal()} aria-haspopup="dialog">
+    <button className="home-secondary" type="button" data-traffic="demo" onClick={() => dialog.current?.showModal()} aria-haspopup="dialog">
       <CirclePlay size={19} aria-hidden="true" />Try the demo
     </button>
     <dialog ref={dialog} onClose={() => dispatch({ kind: "reset" })} aria-labelledby="demo-title" aria-describedby="demo-notice"

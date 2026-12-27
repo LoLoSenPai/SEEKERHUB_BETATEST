@@ -66,7 +66,7 @@ export function PublisherListing({ release }: { release: PublisherRelease }) {
       <p className="break-words whitespace-pre-wrap">{listing.reviewNote}</p></div>}
     {sharing.url && <div className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl bg-brand-soft p-3">
       <a href={sharing.url} className="min-w-0 flex-[1_1_16rem] break-all font-mono text-xs text-brand underline">{sharing.url}</a>
-      <ShareControls key={sharing.url} url={sharing.url} beta />
+      <ShareControls url={sharing.url} beta={isPublic ? "public" : "unlisted"} />
     </div>}
     {sharing.action === "resubmit" && <Link href={`/builder/apps/${release.project.slug}/profile?releaseId=${encodeURIComponent(release.id)}`}
       className="inline-block font-semibold text-brand underline">Edit app details and images</Link>}

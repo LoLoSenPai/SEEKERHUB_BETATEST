@@ -5,8 +5,9 @@ import { withAccessTransaction } from "@/src/lib/access-transaction";
 import { prisma } from "@/src/lib/db";
 import { AppError } from "@/src/lib/errors";
 import { betaDetailsSchema, releaseInvitationSchema } from "@/src/lib/validation";
-import { assertSigner, requireOpenBetas, snapshot } from "./publication";
+import { assertPublicCertificate, assertSigner, requireOpenBetas, snapshot } from "./publication";
 import { verifyStoredApk } from "./stored-apk";
+import { queueNotification } from "@/src/features/notifications/enqueue";
 import { visibilityRevision } from "./policy";
 
 const confirm = { revision: z.string().min(1).max(200), consent: z.literal(true) };
@@ -75,9 +76,15 @@ async function inspectIfNeeded(userId: string, releaseId: string, input: Input) 
   if (input.mode === "PRIVATE") return null;
   const release = await loadRelease(prisma, userId, releaseId, input);
   const { buildAsset: asset, project: { androidPackageName: packageName }, versionCode, versionName } = release;
-  if (!asset || asset.signerSha256 || !packageName || !await signerRequirement(prisma, release, input.mode)) return null;
-  const signer = await verifyStoredApk({ asset, packageName, versionName, versionCode });
-  return { signer, asset, packageName, versionName, versionCode };
+  const needsCertificateCheck = input.mode === "PUBLIC" && asset?.androidDebugCertificate == null;
+  if (!asset || !packageName || (asset.signerSha256 && !needsCertificateCheck) ||
+      !await signerRequirement(prisma, release, input.mode)) return null;
+  const certificate = await verifyStoredApk({ asset, packageName, versionName, versionCode });
+  if (asset.signerSha256 && asset.signerSha256 !== certificate.signerSha256) {
+    throw new AppError("The stored APK certificate does not match this release.", 409, "APK_MISMATCH");
+  }
+  if (input.mode === "PUBLIC") assertPublicCertificate(certificate.androidDebugCertificate);
+  return { certificate, asset, packageName, versionName, versionCode };
 }
 
 export async function changeVisibility(userId: string, releaseId: string, input: Input) {
@@ -110,14 +117,16 @@ export async function changeVisibility(userId: string, releaseId: string, input:
     } else {
       const expected = await signerRequirement(tx, release, input.mode);
       if (inspected) {
-        const { asset, signer, packageName, versionCode, versionName } = inspected;
+        const { asset, certificate, packageName, versionCode, versionName } = inspected;
         if (!buildAsset || asset.id !== buildAsset.id || asset.sha256Checksum !== buildAsset.sha256Checksum ||
+            asset.signerSha256 !== buildAsset.signerSha256 || asset.androidDebugCertificate !== buildAsset.androidDebugCertificate ||
             asset.fileSizeBytes !== buildAsset.fileSizeBytes || asset.bucket !== buildAsset.bucket ||
             asset.storageKey !== buildAsset.storageKey || packageName !== project.androidPackageName ||
             versionCode !== release.versionCode || versionName !== release.versionName) throw stale();
-        await tx.buildAsset.update({ where: { id: asset.id }, data: { signerSha256: signer } });
+        await tx.buildAsset.update({ where: { id: asset.id }, data: certificate });
       }
-      if (expected) assertSigner(expected, inspected?.signer ?? buildAsset?.signerSha256 ?? null);
+      if (expected) assertSigner(expected, inspected?.certificate.signerSha256 ?? buildAsset?.signerSha256 ?? null);
+      if (input.mode === "PUBLIC") assertPublicCertificate(inspected?.certificate.androidDebugCertificate ?? buildAsset?.androidDebugCertificate);
 
       // Rotate the bearer URL, not the release. Reports follow the listing via
       // ON UPDATE CASCADE; feedback, grants and downloads stay on the release.
@@ -131,6 +140,7 @@ export async function changeVisibility(userId: string, releaseId: string, input:
       } satisfies Prisma.BetaListingUpdateInput;
       if (old) await tx.betaListing.update({ where: { id: old.id }, data });
       else await tx.betaListing.create({ data: { ...data, releaseId } });
+      if (input.mode === "PUBLIC") await queueNotification(tx, { kind: "BETA_REVIEW", subjectId: listingId });
     }
     await tx.auditLog.create({ data: {
       actorUserId: userId, action: "release.visibility_changed", targetType: "Release", targetId: releaseId,

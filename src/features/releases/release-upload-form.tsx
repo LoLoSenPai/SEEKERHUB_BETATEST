@@ -241,7 +241,7 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
           <BetaSummary beta={reviewedBeta} />
           <p>{draft ? "Use the saved APK." : "We will upload and check this APK first."}{" "}
             {submittingForReview
-              ? "A verified APK signer is required. This beta will appear in Explore only after admin approval."
+              ? "A verified APK signer is required. Use your release key, not Android Debug. First approval locks this package to that key for future builds, including private ones."
               : "You will get a shareable link. Anyone can forward it, but the beta will not appear in Explore."}</p>
           {!openBetasEnabled && <p role="alert">This distribution option is no longer available. Go back and choose a private audience.</p>}
         </> : <p>{draft ? "Publish the saved APK with these settings." : "We will upload and check this APK, then publish it automatically if it passes."} No invitations are sent for you.</p>}

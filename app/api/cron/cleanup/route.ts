@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getServerEnv } from "@/src/lib/env";
 import { apiError, AppError } from "@/src/lib/errors";
 import { runStorageCleanup } from "@/src/lib/storage/cleanup";
+import { maintainNotifications } from "@/src/features/notifications/queue";
+import { logger } from "@/src/lib/logger";
 
 export const maxDuration = 60;
 
@@ -17,7 +19,11 @@ export async function GET(request: Request) {
     if (request.headers.get("authorization") !== "Bearer " + secret) {
       throw new AppError("Unauthorized.", 401, "UNAUTHORIZED");
     }
-    return NextResponse.json(await runStorageCleanup());
+    const [cleanup] = await Promise.all([
+      runStorageCleanup(),
+      maintainNotifications().catch(() => logger.warn("notifications.maintenance_failed")),
+    ]);
+    return NextResponse.json(cleanup);
   } catch (error) {
     return apiError(error, "Cleanup failed.");
   }

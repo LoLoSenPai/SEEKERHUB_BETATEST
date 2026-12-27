@@ -4,7 +4,6 @@
 const { parentPort, workerData } = require("node:worker_threads");
 const yauzl = require("yauzl");
 const ManifestParser = require("@devicefarmer/adbkit-apkreader/lib/apkreader/parser/manifest");
-const { readApkSigner } = require("./apk-signer.mjs");
 
 const MAX_MANIFEST_BYTES = 4 * 1024 * 1024;
 const MAX_ENTRIES = 100000;
@@ -178,8 +177,15 @@ async function inspect(filePath) {
 }
 
 async function inspectSnapshot(filePath) {
+  // Lambda can disable require(ESM) on Node 24. Load the native module in the worker.
+  const { readApkSignerDetails } = await import("./apk-signer.mjs");
   const manifest = await inspect(filePath);
-  return { ...manifest, signerSha256: await readApkSigner(filePath) };
+  const signer = await readApkSignerDetails(filePath);
+  return {
+    ...manifest,
+    signerSha256: signer?.signerSha256 ?? null,
+    androidDebugCertificate: signer?.androidDebugCertificate ?? null,
+  };
 }
 
 if (parentPort && workerData?.apkManifestWorker === true) {

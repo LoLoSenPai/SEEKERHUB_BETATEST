@@ -74,6 +74,7 @@ test("moderators control Explore, visitors browse before joining and reports sto
         storageKey: "projects/" + project.id + "/fixture.apk", bucket, originalFileName: "private-name.apk",
         contentType: "application/vnd.android.package-archive", fileSizeBytes: 127431200,
         validatedAt: new Date(), sha256Checksum: "f".repeat(64), hasApkSignature: true, signerSha256: "a".repeat(64),
+        androidDebugCertificate: false,
       } },
     } });
     return db.betaListing.create({ data: {
@@ -237,6 +238,7 @@ test("moderators control Explore, visitors browse before joining and reports sto
           storageKey: "projects/" + projectId + "/fixture-update.apk", bucket, originalFileName: "update.apk",
           contentType: "application/vnd.android.package-archive", fileSizeBytes: 123000000,
           validatedAt: new Date(), sha256Checksum: "e".repeat(64), hasApkSignature: true, signerSha256: "a".repeat(64),
+          androidDebugCertificate: false,
         } },
         betaListing: { create: {
           name: main.name, mode: "PUBLIC", review: "APPROVED", category: main.category,

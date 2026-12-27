@@ -42,6 +42,7 @@ function result(releaseId: string, metadata: Omit<Metadata, "detectedMimeType" |
       fileSizeBytes: metadata.fileSizeBytes.toString(),
       sha256Checksum: metadata.sha256Checksum,
       signerSha256: metadata.signerSha256 ?? null,
+      androidDebugCertificate: metadata.androidDebugCertificate ?? null,
       signatureMarkerDetected: metadata.hasApkSignature,
     },
   });
@@ -64,6 +65,7 @@ async function completedResult(storageKey: string, userId: string) {
     fileSizeBytes: asset.fileSizeBytes,
     sha256Checksum: asset.sha256Checksum,
     signerSha256: "signerSha256" in asset && typeof asset.signerSha256 === "string" ? asset.signerSha256 : null,
+    androidDebugCertificate: asset.androidDebugCertificate ?? null,
     hasApkSignature: asset.hasApkSignature,
   });
 }
@@ -220,6 +222,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ses
           fileSizeBytes: metadata.fileSizeBytes,
           sha256Checksum: metadata.sha256Checksum,
           ...signerFields,
+          androidDebugCertificate: metadata.androidDebugCertificate ?? null,
           hasApkSignature: metadata.hasApkSignature,
           validatedAt: new Date(),
         },

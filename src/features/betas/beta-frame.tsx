@@ -28,7 +28,7 @@ export async function BetaFrame({ session, path, children }: {
     <header className={styles.header}>
       <Link href="/" className="brand-lockup"><BrandIcon size={48} />SeekerHub</Link>
       <nav aria-label="Main">
-        <Link href="/sign-in?returnTo=%2Fbuilder" className={styles.publish}>Publish an app</Link>
+        <Link href="/sign-in?returnTo=%2Fbuilder" data-traffic="publish" className={styles.publish}>Publish an app</Link>
         <ThemeToggle className="w-10 justify-center px-0 [&_span]:hidden" />
         <Link className={styles.signIn} href={"/sign-in?intent=tester&returnTo=" + encodeURIComponent(path)}>Sign in <ArrowUpRight size={17} aria-hidden="true" /></Link>
       </nav>

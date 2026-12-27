@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { hasUnreadReply } from "@/src/features/feedback/feedback";
+import { queueTesterActivity } from "@/src/features/notifications/enqueue";
+import { scheduleNotifications } from "@/src/features/notifications/queue";
 import { getTesterRelease } from "@/src/features/projects/queries";
 import { auth } from "@/src/lib/auth";
 import { prisma } from "@/src/lib/db";
@@ -38,7 +40,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     const status = fixed ? "FIXED" : "IN_PROGRESS";
     const time = new Date(Math.max(Date.now(), report.updatedAt.getTime() + 1));
-    await prisma.$transaction(async tx => {
+    const notify = await prisma.$transaction(async tx => {
       // Claim this specific request before appending its result, including across simultaneous submissions.
       const live = {
         projectId, status: "PUBLISHED" as const, deletedAt: null,
@@ -56,7 +58,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       });
       if (!result.count) throw stale;
       await tx.feedbackRetest.create({ data: { reportId: id, releaseId, fixed, createdAt: time } });
+      return queueTesterActivity(tx, original.release.project.ownerId, userId);
     });
+    if (notify) scheduleNotifications();
     return Response.json({ id, status });
   } catch (error) {
     return apiError(error, "Unable to save the retest.");

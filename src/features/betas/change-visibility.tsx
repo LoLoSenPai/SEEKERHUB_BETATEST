@@ -2,6 +2,7 @@
 
 import type { BetaCategory } from "@prisma/client";
 import { Globe, Link2, LockKeyhole } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/src/components/ui/button";
@@ -15,6 +16,7 @@ import { ListingFields, type ListingDetails } from "./listing-fields";
 type Mode = Distribution["mode"];
 type Props = {
   releaseId: string;
+  projectSlug: string;
   versionName: string;
   current: Mode;
   revision: string;
@@ -28,6 +30,7 @@ type Props = {
   requiresSgt: boolean;
   restricted: boolean;
   needsSigner: boolean;
+  androidDebugCertificate?: boolean;
 };
 
 const modes = [
@@ -70,6 +73,7 @@ export function prepareVisibilityChange(
 export function ChangeVisibility(props: Props) {
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState<Mode | null>(null);
+  const [debugFound, setDebugFound] = useState(false);
   return <>
     <Button type="button" className="shrink-0 rounded-[10px] px-4 font-bold" aria-haspopup="dialog"
       aria-description={`Build ${props.versionName}`} onClick={() => { setOpen(true); setSaved(null); }}>
@@ -78,14 +82,15 @@ export function ChangeVisibility(props: Props) {
     <span role="status" className="sr-only">
       {saved === props.current && (saved === "PUBLIC" ? "Submitted for review." : "Visibility updated.")}
     </span>
-    {open && <VisibilityForm key={props.revision} {...props} onClose={mode => {
+    {open && <VisibilityForm key={props.revision} {...props} androidDebugCertificate={debugFound || props.androidDebugCertificate}
+      onDebug={() => setDebugFound(true)} onClose={mode => {
       setOpen(false);
       if (mode) setSaved(mode);
     }} />}
   </>;
 }
 
-function VisibilityForm(props: Props & { onClose: (mode?: Mode) => void }) {
+function VisibilityForm(props: Props & { onClose: (mode?: Mode) => void; onDebug: () => void }) {
   const { current, restricted, enrolled, requiresWallet, requiresSgt, needsSigner, onClose } = props;
   const router = useRouter();
   const submitting = useRef(false);
@@ -123,6 +128,11 @@ function VisibilityForm(props: Props & { onClose: (mode?: Mode) => void }) {
           method: "POST", headers: { "Content-Type": "application/json" }, body,
         });
         const result = await response.json();
+        if (response.status === 409 && result?.code === "APK_DEBUG_CERTIFICATE") {
+          props.onDebug();
+          edit({ mode: current });
+          return;
+        }
         if (!response.ok || result?.mode !== mode) {
           setError(typeof result?.error === "string" ? result.error : "Could not change visibility. Refresh and try again.");
           return;
@@ -149,7 +159,8 @@ function VisibilityForm(props: Props & { onClose: (mode?: Mode) => void }) {
           {modes.map(({ id: value, label, icon: Icon, hint }) => <label key={value}
             className={`${styles.option} has-disabled:cursor-not-allowed has-disabled:opacity-55`}>
             <input type="radio" name="mode" value={value} aria-label={label} aria-describedby={`${id}-${value}`}
-              checked={mode === value} disabled={restricted && value !== "PRIVATE"} onChange={() => edit({ mode: value })} />
+              checked={mode === value} disabled={(restricted && value !== "PRIVATE") || (value === "PUBLIC" && props.androidDebugCertificate)}
+              onChange={() => edit({ mode: value })} />
             <Icon className="size-5 text-brand" aria-hidden="true" />
             <strong>{label}</strong>
             <span id={`${id}-${value}`} className="text-xs leading-5 text-muted-foreground">
@@ -159,6 +170,12 @@ function VisibilityForm(props: Props & { onClose: (mode?: Mode) => void }) {
         </div>
       </fieldset>
       {restricted && <p className="rounded-xl bg-muted p-3 leading-5">{restriction}</p>}
+      {props.androidDebugCertificate && <div role="alert" className="space-y-2 rounded-xl bg-muted p-3 leading-5">
+        <p><strong>This APK uses an Android Debug certificate.</strong> Visibility is unchanged.
+          You can test privately or by unlisted link. Explore requires a new build signed with your release key.</p>
+        <Link prefetch={false} href={"/builder/apps/" + encodeURIComponent(props.projectSlug) + "/releases/new"}
+          className="inline-block py-1 font-bold text-brand underline underline-offset-4">Upload a release-signed build</Link>
+      </div>}
       <div className="space-y-1 text-sm leading-5 text-muted-foreground">
         <p>Your APK, statistics and existing tester access stay the same.</p>
         {current !== "PRIVATE" && <p><strong className="text-foreground">The old listing link will stop working.</strong>{" "}
@@ -169,7 +186,8 @@ function VisibilityForm(props: Props & { onClose: (mode?: Mode) => void }) {
           <div className="space-y-1 rounded-xl bg-brand-soft p-3 leading-5">
             <p><strong>Who can join: </strong>{requiresSgt ? "Testers with a linked wallet holding a verified Seeker Genesis Token."
               : requiresWallet ? "Testers with a linked Solana wallet." : "Android testers. No wallet needed."}</p>
-            {needsSigner && mode === "PUBLIC" && <p>When you save, we will automatically recheck the signing certificate of this older APK. This may take a moment.</p>}
+            {mode === "PUBLIC" && <p><strong>Use your release key.</strong> The first approval locks this package to that signing certificate for all future builds, including private ones.</p>}
+            {needsSigner && mode === "PUBLIC" && <p>We will recheck this APK before submitting it. Keep this window open.</p>}
             {current === "PRIVATE" && <p>Private invitations for this version will pause. Places already granted by invitation do not use the new enrollment limit.</p>}
           </div>
           <ListingFields details={details} onChange={value => edit({ details: value })} />
@@ -209,7 +227,7 @@ function VisibilityForm(props: Props & { onClose: (mode?: Mode) => void }) {
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => onClose()}>Cancel</Button>
         {changed && <Button type="submit" size="sm" disabled={pending || !consent}>
-          {pending ? "Saving..." : mode === "PUBLIC" ? "Submit for review" : mode === "UNLISTED" ? "Create unlisted link" : "Make private"}
+          {pending ? needsSigner && mode === "PUBLIC" ? "Checking APK..." : "Saving..." : mode === "PUBLIC" ? "Submit for review" : mode === "UNLISTED" ? "Create unlisted link" : "Make private"}
         </Button>}
       </div>
     </form>

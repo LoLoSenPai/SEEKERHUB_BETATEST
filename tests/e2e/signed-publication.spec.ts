@@ -115,7 +115,7 @@ test("a signed public upload shows the verified certificate to its owner but sta
           const result = await response.json();
           expect(result).toMatchObject({
             releaseId: expect.any(String),
-            metadata: { packageName, signatureMarkerDetected: true, signerSha256, sha256Checksum },
+            metadata: { packageName, signatureMarkerDetected: true, signerSha256, sha256Checksum, androidDebugCertificate: false },
           });
           return result.releaseId as string;
         }),
@@ -136,7 +136,7 @@ test("a signed public upload shows the verified certificate to its owner but sta
       expect(saved).toMatchObject({
         status: "PUBLISHED", versionName: "1", versionCode: 1, invitationDraft: null,
         project: { androidPackageName: packageName, approvedSignerSha256: null },
-        buildAsset: { hasApkSignature: true, signerSha256, sha256Checksum, validatedAt: expect.any(Date),
+        buildAsset: { hasApkSignature: true, signerSha256, sha256Checksum, validatedAt: expect.any(Date), androidDebugCertificate: false,
           fileSizeBytes: BigInt(apk.buffer.length) },
         betaListing: { name, publisherName, category: "TOOLS", testingFocus, mode: "PUBLIC", review: "PENDING",
           reviewedAt: null, closedAt: null },
@@ -223,7 +223,7 @@ test("a signed public upload shows the verified certificate to its owner but sta
         }
       });
       expect(page.viewportSize()?.width).toBe(390);
-      const changeVisibility = async (mode: "PRIVATE" | "PUBLIC") => {
+      const changeVisibility = async (mode: "PRIVATE" | "PUBLIC", simulateDebug = false) => {
         await page.getByRole("button", { name: "Change visibility", exact: true }).click();
         const form = page.getByRole("form", { name: "Change visibility" });
         await form.getByRole("radio", { name: mode === "PRIVATE" ? "Private" : "Public", exact: true }).check();
@@ -238,6 +238,17 @@ test("a signed public upload shows the verified certificate to its owner but sta
             r.request().method() === "POST", { timeout: 60_000 }),
           form.getByRole("button", { name: mode === "PRIVATE" ? "Make private" : "Submit for review", exact: true }).click(),
         ]);
+        if (simulateDebug) {
+          expect(response.status()).toBe(409);
+          await expect(form.getByRole("alert")).toContainText("Android Debug");
+          await expect(form.getByRole("radio", { name: "Public", exact: true })).toBeDisabled();
+          await expect(form.getByRole("radio", { name: "Private", exact: true })).toBeChecked();
+          await expect(form.getByRole("link", { name: "Upload a release-signed build" })).toHaveAttribute("href", projectPath + "/releases/new");
+          await form.getByRole("radio", { name: "Unlisted" }).check();
+          await expect(form.getByRole("checkbox", { name: "I confirm this change" })).not.toBeChecked();
+          await form.getByRole("button", { name: "Cancel" }).click();
+          return;
+        }
         expect(response.status(), await response.text()).toBe(200);
         expect(response.request().postDataJSON()).toMatchObject({ mode, consent: true });
         expect(await response.json()).toMatchObject({ mode });
@@ -251,8 +262,12 @@ test("a signed public upload shows the verified certificate to its owner but sta
 
       // Simulate an APK stored before certificate fingerprints were persisted.
       await db.buildAsset.update({
-        where: { id: asset.id, releaseId: release.id, signerSha256 }, data: { signerSha256: null },
+        where: { id: asset.id, releaseId: release.id, signerSha256 }, data: { signerSha256: null, androidDebugCertificate: null },
       });
+      await page.reload();
+      await page.route(baseUrl + "/api/releases/" + release.id + "/visibility", route =>
+        route.fulfill({ status: 409, json: { code: "APK_DEBUG_CERTIFICATE" } }), { times: 1 });
+      await changeVisibility("PUBLIC", true);
       await page.reload();
       await changeVisibility("PUBLIC");
       await expect(page.getByText("Pending admin review", { exact: true })).toBeVisible();
@@ -266,7 +281,7 @@ test("a signed public upload shows the verified certificate to its owner but sta
       })).toMatchObject([{
         id: release.id, status: "PUBLISHED", versionName: release.versionName, versionCode: release.versionCode,
         buildAsset: { id: asset.id, bucket: asset.bucket, storageKey: asset.storageKey, uploadedAt: asset.uploadedAt,
-          sha256Checksum, signerSha256 },
+          sha256Checksum, signerSha256, androidDebugCertificate: false },
         betaListing: { releaseId: release.id, mode: "PUBLIC", withdrawnAt: null, review: "PENDING", reviewedAt: null,
           publisherName, testingFocus, category: "TOOLS" },
       }]);

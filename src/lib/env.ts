@@ -44,6 +44,7 @@ const serverEnvSchema = z.object({
   RESEND_API_KEY: z.string().min(1).optional(),
   EMAIL_FROM: z.string().min(3).optional(),
   EMAIL_REPLY_TO: z.string().email().optional(),
+  MODERATION_EMAIL: z.string().email().optional(),
   INVITE_ENCRYPTION_KEY: z.string().min(32).optional(),
   RATE_LIMIT_SALT: z.string().min(16).optional(),
   ADMIN_EMAILS: z.array(z.string().email()),
@@ -99,6 +100,7 @@ export function getServerEnv() {
       RESEND_API_KEY: configuredValue("RESEND_API_KEY"),
       EMAIL_FROM: configuredValue("EMAIL_FROM"),
       EMAIL_REPLY_TO: configuredValue("EMAIL_REPLY_TO"),
+      MODERATION_EMAIL: process.env.MODERATION_EMAIL?.trim() || undefined,
       INVITE_ENCRYPTION_KEY: configuredValue("INVITE_ENCRYPTION_KEY"),
       RATE_LIMIT_SALT: configuredValue("RATE_LIMIT_SALT"),
       ADMIN_EMAILS: (process.env.ADMIN_EMAILS ?? "")

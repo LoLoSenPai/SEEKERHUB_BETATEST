@@ -10,7 +10,7 @@ import { requireBuilderApiSession } from "@/src/lib/session";
 import { downloadObjectToFile, getBucketName, headObject, uploadInspectedApk } from "@/src/lib/storage/s3";
 import { releaseDraftInputSchema } from "@/src/lib/validation";
 import { logger } from "@/src/lib/logger";
-import { isTransactionConflict } from "@/src/lib/prisma-errors";
+import { isTransactionConflict, isUniqueConstraintError } from "@/src/lib/prisma-errors";
 import { inspectedApkKey, uploadCleanupAt } from "@/src/lib/quota";
 
 export const runtime = "nodejs";
@@ -258,6 +258,27 @@ export async function POST(request: Request, { params }: { params: Promise<{ ses
         },
       });
       return createdRelease;
+    }).catch(async (error: unknown) => {
+      if (!isUniqueConstraintError(error)) throw error;
+      // Check after rollback: a concurrent upload can win the unique index race.
+      const existing = await prisma.release.findFirst({
+        where: {
+          projectId: upload.projectId, versionCode: metadata.versionCode,
+          project: { ownerId: session.user.id, deletedAt: null },
+        },
+        select: { deletedAt: true },
+      });
+      if (!existing) throw error;
+      if (existing.deletedAt) {
+        throw new AppError(
+          `Android versionCode ${metadata.versionCode} is reserved by a build in Trash. Retry validation after permanent deletion, or choose an APK with a higher versionCode.`,
+          409, "VERSION_CODE_IN_TRASH",
+        );
+      }
+      throw new AppError(
+        `This app already has a build with Android versionCode ${metadata.versionCode}. Open Builds to use it, or choose an APK with a higher versionCode.`,
+        409, "VERSION_CODE_IN_USE",
+      );
     });
     return result(release.id, { ...metadata, signerSha256: signerFields.signerSha256 ?? null });
   } catch (error) {

@@ -19,7 +19,7 @@ import {
   betaPolicy, initialDistribution, needsConfirmation, policyFor, prepareBetaPublication, preparePublication,
   type AppWideCounts, type Audience, type BetaDraft, type Group, type Limits, type Policy, type PreviousRelease,
 } from "./release-wizard";
-import { createPublication, publishDraft, type Stage } from "./upload-publication";
+import { createPublication, publishDraft, type Stage, VersionCodeConflict } from "./upload-publication";
 import type { PublishReleaseInput } from "./publish-input";
 
 const steps = ["APK", "Release notes", "Audience", "Review"];
@@ -68,6 +68,7 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
   const certificate = checked ?? draft?.certificate;
   const [progress, setProgress] = useState(0);
   const [retry, setRetry] = useState<"validation" | "publication" | null>(null);
+  const [conflict, setConflict] = useState<VersionCodeConflict | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
   const blocked = limits ? capacityError(limits) : "";
   const fileError = file && limits ? apkError(file, limits) : blocked;
@@ -92,6 +93,17 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
     const multiple = files && files.length > 1;
     setFile(multiple ? null : files?.[0] ?? null);
     setError(multiple ? "Choose one APK at a time." : "");
+  }
+
+  function replaceConflictingApk() {
+    if (busy || !conflict || retry !== "validation") return;
+    const input = form.current?.elements.namedItem("apk");
+    if (input instanceof HTMLInputElement) input.value = "";
+    attempt.current = null;
+    setFile(null);
+    setConflict(null);
+    setRetry(null);
+    moveTo(0);
   }
 
   function moveTo(next: number) {
@@ -193,6 +205,7 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
         router.refresh();
       }
       setError(cause instanceof Error ? cause.message : "Publication failed. Please try again.");
+      setConflict(cause instanceof VersionCodeConflict ? cause : null);
       setStage(null);
       if (attempt.current?.releaseId) {
         setSavedId(attempt.current.releaseId);
@@ -337,16 +350,22 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
       </div> : null}
       {error ? <div role="alert" className="space-y-2 rounded-2xl border border-danger/30 p-4 text-sm">
         <p className="text-danger">{error}</p>
+        {conflict && <Link className="font-semibold underline" target="_blank" rel="noopener noreferrer"
+          href={conflict.inTrash ? "/builder/trash" : `/builder/apps/${projectSlug}`}>
+          {conflict.inTrash ? "Open Trash" : "Open Builds"} (new tab)
+        </Link>}
         {savedId ? <Link className="font-semibold underline" href={`/builder/apps/${projectSlug}/releases/${savedId}`}>Open saved release</Link> : null}
       </div> : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {step > (draft ? 1 : 0) && !retry ? <Button type="button" variant="secondary" disabled={busy} onClick={() => moveTo(step - 1)}>
+        {conflict ? <Button type="button" variant={conflict.inTrash ? "secondary" : "primary"} disabled={busy} onClick={replaceConflictingApk}>
+          Choose another APK
+        </Button> : step > (draft ? 1 : 0) && !retry ? <Button type="button" variant="secondary" disabled={busy} onClick={() => moveTo(step - 1)}>
           <ArrowLeft className="size-4" />Back
         </Button> : <span />}
         {step !== 3 ? <Button key="continue" type="button" onClick={next}
           disabled={busy || (step === 0 && (!file || Boolean(fileError))) || (step === 2 && !beta && !audience)}>
           {step === 2 && beta ? "Review beta" : "Continue"}<ArrowRight className="size-4" />
-        </Button> : <Button key="publish" className="h-auto min-h-11 max-w-full py-2" type={draft ? "submit" : "button"} disabled={busy || Boolean(awaitingConfirmation)} onClick={draft ? undefined : publish}>
+        </Button> : conflict && !conflict.inTrash ? null : <Button key="publish" className="h-auto min-h-11 max-w-full py-2" type={draft ? "submit" : "button"} disabled={busy || Boolean(awaitingConfirmation)} onClick={draft ? undefined : publish}>
           {busy ? <Loader2 className="size-4 animate-spin" /> : null}
           {actionLabel}
         </Button>}

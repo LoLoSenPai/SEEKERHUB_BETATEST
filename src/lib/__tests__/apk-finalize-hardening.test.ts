@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   project: { findFirst: vi.fn(), update: vi.fn() },
   profile: { findUnique: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
   asset: { create: vi.fn(), findUnique: vi.fn() },
-  release: { create: vi.fn() },
+  release: { create: vi.fn(), findFirst: vi.fn() },
   task: { upsert: vi.fn(), deleteMany: vi.fn() },
   policy: { create: vi.fn() }, group: { findFirst: vi.fn() }, audit: { create: vi.fn() },
   download: vi.fn(), head: vi.fn(), put: vi.fn(), auth: vi.fn(), inspect: vi.fn(),
@@ -85,6 +85,32 @@ beforeEach(() => {
 });
 
 describe("APK finalize security contract", () => {
+  it.each([
+    [new Date(), "VERSION_CODE_IN_TRASH", "Trash"],
+    [null, "VERSION_CODE_IN_USE", "Builds"],
+  ] as const)("explains version conflicts without leaking another project's builds (%s)", async (deletedAt, code, target) => {
+    mocks.release.create.mockRejectedValueOnce({ code: "P2002" });
+    mocks.release.findFirst.mockResolvedValueOnce({ deletedAt });
+    const response = await invoke();
+    expect(response.status).toBe(409);
+    const body = await response.json();
+    expect(body).toMatchObject({ code, error: expect.stringContaining("versionCode 42") });
+    expect(body.error).toContain(target);
+    expect(mocks.release.findFirst).toHaveBeenCalledWith({
+      where: { projectId: "project", versionCode: 42, project: { ownerId: "builder", deletedAt: null } },
+      select: { deletedAt: true },
+    });
+    expect(mocks.asset.create).not.toHaveBeenCalled();
+    expect(mocks.profile.update).not.toHaveBeenCalled();
+    expect(mocks.upload.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: { finalizingAt: null } }));
+  });
+  it("does not mistake unrelated unique constraint errors for a duplicate APK", async () => {
+    mocks.release.create.mockRejectedValueOnce({ code: "P2002" });
+    mocks.release.findFirst.mockResolvedValueOnce(null);
+    const response = await invoke();
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ code: "INTERNAL_ERROR" });
+  });
   it("persists only the inspected signer and returns it on replay without inspecting again", async () => {
     const signerSha256 = "cd".repeat(32);
     upload.draftJson = { ...(upload.draftJson as object), signerSha256: "ff".repeat(32), androidDebugCertificate: false };

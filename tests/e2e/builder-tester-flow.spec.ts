@@ -93,8 +93,20 @@ test("uploads a synthetic APK through the UI and serves the exact bytes to a gue
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: testInfo.outputPath("publisher-review.png"), animations: "disabled" });
     expect(await prisma.releaseUploadSession.count({ where: { projectId: project.id } })).toBe(0);
+    const trashed = await prisma.release.create({ data: {
+      projectId: project.id, createdById: builder.id, versionCode: 42, versionName: "1.2.3",
+      status: "DRAFT", changelog: "Old debug build", deletedAt: new Date(),
+    } });
     await page.getByRole("button", { name: "Upload and publish" }).click();
+    const conflict = page.getByRole("alert").filter({ hasText: "versionCode 42" });
+    await expect(conflict).toContainText("Trash", { timeout: 60_000 });
+    const upload = await prisma.releaseUploadSession.findFirstOrThrow({ where: { projectId: project.id } });
+    expect(upload).toMatchObject({ finalizingAt: null, completedAt: null });
+    await prisma.release.delete({ where: { id: trashed.id, projectId: project.id } });
+    await page.getByRole("button", { name: "Retry APK validation" }).click();
     await expect(page.getByText("Your release is published")).toBeVisible({ timeout: 60_000 });
+    expect(await prisma.releaseUploadSession.findMany({ where: { projectId: project.id } }))
+      .toMatchObject([{ id: upload.id, completedAt: expect.any(Date) }]);
     const release = await prisma.release.findFirstOrThrow({ where: { projectId: project.id }, include: { buildAsset: true, project: true } });
     expect(release).toMatchObject({ status: "PUBLISHED", versionName: "1.2.3", versionCode: 42, project: { androidPackageName: "com.example.beta" } });
     expect(release.buildAsset?.validatedAt).not.toBeNull();

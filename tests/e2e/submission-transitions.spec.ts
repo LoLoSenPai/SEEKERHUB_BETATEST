@@ -265,6 +265,48 @@ test("APK finalize error retries the saved upload; success stays locked until de
   await expect(page.getByText("Prepare your release", { exact: true })).toBeVisible();
 });
 
+test("a trashed version can retry the same APK or switch files without losing the notes", async ({ page, builder }) => {
+  await page.getByRole("link", { name: "Upload build", exact: true }).click();
+  let reservations = 0;
+  let puts = 0;
+  let validations = 0;
+  await page.route("**/api/uploads/releases", async route => {
+    reservations++;
+    await route.fulfill({ json: { sessionId: "duplicate", uploadUrl: new URL("/api/upload-test", page.url()).href } });
+  });
+  await page.route("**/api/upload-test", async route => {
+    puts++;
+    await route.fulfill({ status: 200, body: "" });
+  });
+  await page.route("**/api/uploads/releases/duplicate/finalize", async route => {
+    const code = ++validations === 1 ? "VERSION_CODE_IN_TRASH" : "VERSION_CODE_IN_USE";
+    await route.fulfill({ status: 409, json: { code, error: "Android versionCode 200 is in use." } });
+  });
+  const apk = { name: "first.apk", mimeType: "application/vnd.android.package-archive", buffer: Buffer.from("APK") };
+  const file = page.getByLabel("Choose a signed Android APK");
+  const next = page.getByRole("button", { name: "Continue", exact: true });
+  await file.setInputFiles(apk);
+  await next.click();
+  const notes = page.getByLabel("What to test", { exact: true });
+  await notes.fill("Reach level 10");
+  await next.click();
+  await next.click();
+  await page.getByRole("button", { name: "Upload and publish" }).click();
+  const alert = page.getByRole("alert").filter({ hasText: "versionCode 200" });
+  await expect(alert.getByRole("link", { name: /Open Trash/ })).toHaveAttribute("href", "/builder/trash");
+  const retry = page.getByRole("button", { name: "Retry APK validation" });
+  await retry.click();
+  await expect(alert.getByRole("link", { name: /Open Builds/ })).toHaveAttribute("href", "/builder/apps/" + builder.slug);
+  await expect(retry).toHaveCount(0);
+  await page.getByRole("button", { name: "Choose another APK" }).click();
+  await expect(file).toHaveValue("");
+  await expect(next).toBeDisabled();
+  await file.setInputFiles({ ...apk, name: "replacement.apk" });
+  await next.click();
+  await expect(notes).toHaveValue("Reach level 10");
+  expect({ reservations, puts, validations }).toEqual({ reservations: 1, puts: 1, validations: 2 });
+});
+
 test("publish failure retains review and permits retry; success holds controls through navigation", async ({ page, builder }) => {
   await page.locator(`a[href="/builder/apps/${builder.slug}/releases/${builder.releaseId}"]`).click();
   await page.getByLabel(/What should testers try/).fill("Retain these submitted notes");

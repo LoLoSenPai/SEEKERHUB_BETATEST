@@ -3,6 +3,12 @@ import type { PublishReleaseInput } from "./publish-input";
 export type Stage = "reserving" | "uploading" | "validating" | "publishing";
 type Progress = (stage: Stage, percent?: number) => void;
 
+export class VersionCodeConflict extends Error {
+  constructor(message: string, readonly inTrash: boolean) {
+    super(message);
+  }
+}
+
 function putApk(url: string, file: File, contentType: string, report: Progress) {
   return new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -72,6 +78,9 @@ export function createPublication(projectId: string, file: File, input: PublishR
           const { response, data, error } = await post(`/api/uploads/releases/${sessionId}/finalize`);
           const finalizedId: unknown = data?.releaseId;
           if (!response.ok || typeof finalizedId !== "string" || !finalizedId) {
+            if (data?.code === "VERSION_CODE_IN_TRASH" || data?.code === "VERSION_CODE_IN_USE") {
+              throw new VersionCodeConflict(error, data.code === "VERSION_CODE_IN_TRASH");
+            }
             if ([400, 404, 410, 413, 422].includes(response.status) || data?.code === "ANDROID_PACKAGE_MISMATCH") {
               sessionId = null;
             }

@@ -12,7 +12,7 @@ function TrailScreen({ screen, alt }: { screen: string; alt: string }) {
   const sky = useId();
   return (
     <svg role="img" aria-label={alt} viewBox="0 0 200 380" width="200" height="380"
-      className="h-44 w-auto shrink-0 snap-start rounded-2xl sm:h-64" fill="#ffffff"
+      className="size-full" fill="#ffffff"
       fontFamily="var(--font-body), sans-serif" fontSize="16" fontWeight="700">
       <defs>
         <linearGradient id={sky} x2="0" y2="1">
@@ -84,9 +84,9 @@ export function AsterInvite({ sgt }: { sgt: boolean }) {
       <p className="mb-3 rounded-xl bg-brand-soft p-3 font-semibold text-brand">
         {sgt ? "Access granted with verified SGT ownership (simulated)." : "Guest access available · No wallet required"}
       </p>
-      <ScreenshotRail>
-        {screens.map(([screen, alt]) => <TrailScreen key={screen} screen={screen} alt={alt} />)}
-      </ScreenshotRail>
+      <ScreenshotRail items={screens.map(([screen, alt]) => ({
+        id: screen, width: 200, height: 380, image: <TrailScreen screen={screen} alt={alt} />,
+      }))} />
     </section>
   );
 }

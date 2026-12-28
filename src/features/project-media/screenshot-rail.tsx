@@ -1,11 +1,13 @@
 "use client";
 
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, Maximize2 } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { ScreenshotImage, ScreenshotViewer, type Screenshot } from "./screenshot-viewer";
 
-export function ScreenshotRail({ children }: { children: ReactNode }) {
+export function ScreenshotRail({ items }: { items: Screenshot[] }) {
   const rail = useRef<HTMLDivElement>(null);
   const id = useId();
+  const [selected, setSelected] = useState<number | null>(null);
   const [edges, setEdges] = useState({ previous: false, next: false });
 
   useEffect(() => {
@@ -46,7 +48,20 @@ export function ScreenshotRail({ children }: { children: ReactNode }) {
     </div>
     <div ref={rail} role="group" aria-labelledby={id} tabIndex={scrollable ? 0 : undefined}
       className="snap-x snap-mandatory overflow-x-auto overscroll-x-contain rounded-xl pb-1 motion-safe:scroll-smooth [scrollbar-width:thin]">
-      <div className="flex w-max gap-2.5">{children}</div>
+      <div className="flex w-max items-center gap-2.5 [--shot-height:14rem] sm:[--shot-height:17rem]">
+        {items.map((item, index) => (
+          <button key={item.id} type="button" aria-haspopup="dialog" aria-label={`View screenshot ${index + 1} full screen`}
+            onClick={() => setSelected(index)}
+            style={{ aspectRatio: `${item.width} / ${item.height}`, width: `min(100cqw, 40rem, calc(var(--shot-height) * ${item.width / item.height}))` }}
+            className="group relative grid shrink-0 snap-start cursor-zoom-in place-items-center overflow-hidden rounded-xl bg-surface focus-visible:-outline-offset-4">
+            <ScreenshotImage item={item} index={index} />
+            <span aria-hidden="true" className="absolute right-2 bottom-2 rounded-full bg-black/70 p-2 text-white transition-opacity [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
+              <Maximize2 className="size-4" />
+            </span>
+          </button>
+        ))}
+      </div>
     </div>
+    {selected !== null && <ScreenshotViewer items={items} initialIndex={selected} onDismiss={() => setSelected(null)} />}
   </section>;
 }

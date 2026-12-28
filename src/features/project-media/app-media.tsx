@@ -25,8 +25,5 @@ export function AppBanner({ media, className }: { media: ProjectMediaItem[]; cla
 export function AppScreenshots({ media }: { media: ProjectMediaItem[] }) {
   const screenshots = media.filter((item) => item.kind === "SCREENSHOT").sort((a, b) => a.position - b.position);
   if (!screenshots.length) return null;
-  return <ScreenshotRail>
-    {screenshots.map((item, index) => <PrivateMediaImage key={`${item.id}:${item.url}`} id={item.id} src={item.url} alt={`App screenshot ${index + 1}`} width={item.width} height={item.height}
-      className="h-56 w-auto max-w-[min(100cqw,80vw)] shrink-0 snap-start rounded-xl border border-border bg-surface object-contain sm:h-64" />)}
-  </ScreenshotRail>;
+  return <ScreenshotRail items={screenshots} />;
 }

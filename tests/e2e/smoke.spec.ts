@@ -76,6 +76,14 @@ test("the interactive walkthrough never sends a real invite or feedback", async 
   await tour.getByRole("button", { name: "Preview invite" }).click();
   await expect(tour.getByText(/verified SGT ownership/)).toBeVisible();
   await tour.screenshot({ path: testInfo.outputPath("demo-invitation.png") });
+  const screenshot = tour.getByRole("button", { name: "View screenshot 2 full screen" });
+  await screenshot.click();
+  const viewer = page.getByRole("dialog", { name: "Screenshot viewer" });
+  await expect(viewer.getByRole("img", { name: /switchbacks/ })).toBeVisible();
+  await page.keyboard.press("ArrowLeft");
+  await expect(viewer.getByRole("img", { name: /elevation profile/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(screenshot).toBeFocused();
   await tour.getByRole("button", { name: /offline map/i }).click();
   await tour.getByRole("button", { name: "Send sample feedback" }).click();
   await tour.getByRole("button", { name: /request a retest/ }).click();

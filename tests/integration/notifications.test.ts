@@ -70,7 +70,10 @@ integration("PostgreSQL notification outbox", () => {
   let jobIds: string[], userIds: string[], releaseIds: string[];
   let db: Prisma.TransactionClient;
   const drain = () => drainNotifications(10, db);
-  const jobs = () => db.notificationJob.findMany({ orderBy: { availableAt: "asc" } });
+  // Jobs processed under the same mocked clock share their lease timestamp.
+  const jobs = () => db.notificationJob.findMany({
+    orderBy: [{ availableAt: "asc" }, { createdAt: "asc" }, { dedupeKey: "asc" }],
+  });
 
   beforeAll(async () => {
     for (const key of ["DATABASE_URL", "DIRECT_DATABASE_URL"]) {

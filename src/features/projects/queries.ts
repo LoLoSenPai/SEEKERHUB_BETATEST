@@ -11,10 +11,12 @@ export async function getBuilderDashboard(userId: string) {
   const [projects, stats] = await Promise.all([
     prisma.appProject.findMany({
       where: { ownerId: userId, deletedAt: null },
-      include: {
+      select: {
+        id: true, slug: true, name: true, betaSuspendedAt: true,
         releases: {
           where: { deletedAt: null },
-          include: {
+          select: {
+            id: true, projectId: true, status: true, deletedAt: true, versionName: true,
             betaListing: { select: betaAccessSelect },
             accessPolicy: { select: { requireInviteAcceptance: true, testerGroupId: true, allowPreviousReleases: true } },
             _count: { select: { downloadEvents: true, feedbackReports: true, enrollments: true } },

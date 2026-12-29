@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { IntentLink } from "@/src/components/layout/intent-link";
 import { ArrowRight, ArrowUpRight, ChevronDown, Compass } from "lucide-react";
 import { AiConnect } from "@/src/components/brand/ai-connect";
 import { BrandIcon } from "@/src/components/brand/brand-icon";
@@ -35,10 +36,10 @@ export default async function Home() {
         <nav aria-label="Main navigation">
           <a className="home-anchor" href="#how-it-works">How it works</a>
           <a className="home-anchor" href="#for-testers">For testers</a>
-          {explore ? <Link className="home-apps" href="/explore" prefetch={false} data-traffic="explore">Explore</Link> :
+          {explore ? <IntentLink className="home-apps" href="/explore" data-traffic="explore">Explore</IntentLink> :
             <Link className="home-apps" href="/tester">My betas</Link>}
           <ThemeToggle className="justify-center size-10 p-0 [&_span]:hidden" />
-          <Link className="home-sign" href={session ? "/dashboard" : "/sign-in"}>{session ? "Dashboard" : "Sign in"} <ArrowUpRight size={16} aria-hidden="true" /></Link>
+          <IntentLink className="home-sign" href={session ? "/dashboard" : "/sign-in"}>{session ? "Dashboard" : "Sign in"} <ArrowUpRight size={16} aria-hidden="true" /></IntentLink>
         </nav>
       </header>
       <main id="home-content">
@@ -49,14 +50,14 @@ export default async function Home() {
             <p>{explore ? "Share your APK privately or run a public beta. Get feedback from Seeker and other Android users before launch." :
               "Share your APK privately. Get feedback from Seeker and other Android users and verify fixes before launch."}</p>
             <div className="home-actions">
-              <Link className="home-primary" href={href} data-traffic={session ? undefined : "publish"}>{session ? "Open dashboard" : "Start a beta"} <ArrowUpRight aria-hidden="true" /></Link>
+              <IntentLink className="home-primary" href={href} data-traffic={session ? undefined : "publish"}>{session ? "Open dashboard" : "Start a beta"} <ArrowUpRight aria-hidden="true" /></IntentLink>
               <BetaDemo />
             </div>
-            {explore && <Link className="home-explore" href="/explore" prefetch={false} data-traffic="explore">
+            {explore && <IntentLink className="home-explore" href="/explore" data-traffic="explore">
               <Compass size={24} aria-hidden="true" />
               <span><strong>Explore public betas</strong>Anyone can browse without an account.</span>
               <ArrowRight size={19} aria-hidden="true" />
-            </Link>}
+            </IntentLink>}
           </div>
           <div className="home-hero-art" aria-hidden="true" />
         </section>
@@ -77,7 +78,7 @@ export default async function Home() {
           <div>
             <div className="home-kicker">For testers</div>
             <h2>{explore ? "Ready to test?" : "Invited to test?"}<br />Start here.</h2>
-            {explore && <div><Link href="/explore" prefetch={false} data-traffic="explore">Explore open betas <ArrowRight size={17} aria-hidden="true" /></Link></div>}
+            {explore && <div><IntentLink href="/explore" data-traffic="explore">Explore open betas <ArrowRight size={17} aria-hidden="true" /></IntentLink></div>}
             <Link href="/tester">Open my betas <ArrowRight size={17} aria-hidden="true" /></Link>
           </div>
           <div>{faq.map(([question, answer]) => <details key={question}>

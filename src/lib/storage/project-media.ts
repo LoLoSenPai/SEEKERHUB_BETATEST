@@ -15,10 +15,19 @@ export async function uploadNormalizedMedia(key: string, data: Buffer) {
   }), { abortSignal: AbortSignal.timeout(20_000) });
 }
 
-export async function createSignedMediaUrl(key: string) {
+const publicWindow = MEDIA_URL_TTL_SECONDS / 2;
+
+export async function createSignedMediaUrl(key: string, audience: "private" | "approved-public" = "private") {
+  // Use one signature per short window for immutable public artwork. Even at
+  // the end of the window a newly rendered URL has half its lifetime left.
+  const cacheable = audience === "approved-public";
+  const windowMs = publicWindow * 1000;
   return getSignedUrl(storageClient, new GetObjectCommand({
     Bucket: getBucketName(), Key: key,
     ResponseContentType: "image/webp", ResponseContentDisposition: "inline",
-    ResponseCacheControl: "private, no-store",
-  }), { expiresIn: MEDIA_URL_TTL_SECONDS });
+    ResponseCacheControl: cacheable ? `private, max-age=${publicWindow}, must-revalidate` : "private, no-store",
+  }), {
+    expiresIn: MEDIA_URL_TTL_SECONDS,
+    ...(cacheable && { signingDate: new Date(Math.floor(Date.now() / windowMs) * windowMs) }),
+  });
 }

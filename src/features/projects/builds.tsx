@@ -15,7 +15,7 @@ import { appWideCounts, previousRelease, readInvitationDraft } from "@/src/featu
 import { copyPolicy } from "@/src/features/releases/release-wizard";
 import { prisma } from "@/src/lib/db";
 import { formatBytes } from "@/src/lib/utils";
-import { getProjectWorkspace, type ProjectWorkspace } from "./workspace";
+import { getProjectOverview, getProjectWorkspace, type ProjectWorkspace } from "./workspace";
 import { getReleaseForOwner } from "./queries";
 import { BuildPicker } from "./build-picker";
 import { BuildDetail, type OwnerBuild, TestNotes, AudienceDescription } from "./build-detail";
@@ -65,7 +65,9 @@ async function Preview({ release, workspace }: { release: OwnerBuild; workspace:
   const listing = release.betaListing;
   const profile = listing ?? workspace.project;
   // A published listing can have a different name, banner and screenshots from the current app profile.
-  const media = listing ? await getProjectMedia(workspace.project.id, listing) : workspace.media;
+  const sameMedia = listing && listing.mediaIds.length === workspace.media.length &&
+    listing.mediaIds.every((id, index) => id === workspace.media[index].id);
+  const media = listing && !sameMedia ? await getProjectMedia(workspace.project.id, listing) : workspace.media;
   return <div className="min-w-0">
     {media.some(item => item.kind === "BANNER") && <div className="hidden min-[800px]:block"><AppBanner media={media} /></div>}
     <TesterPreview>
@@ -87,11 +89,13 @@ async function Preview({ release, workspace }: { release: OwnerBuild; workspace:
 export async function Builds({ slug, releaseId, invite, published }: {
   slug: string; releaseId?: string; invite?: string; published?: boolean;
 }) {
-  const workspace = await getProjectWorkspace(slug);
-  const { project, releases, latest, session } = workspace;
+  const { project, releases, latest, session } = await getProjectOverview(slug);
   const base = `/builder/apps/${project.slug}`;
   const selected = releaseId ?? latest?.id;
-  const release = selected ? await getReleaseForOwner(slug, selected, session.user.id) : null;
+  const [workspace, release] = await Promise.all([
+    getProjectWorkspace(slug),
+    selected ? getReleaseForOwner(slug, selected, session.user.id) : null,
+  ]);
   if (selected && !release) notFound();
   if (!releases.length) {
     return <section className="max-w-xl py-5">

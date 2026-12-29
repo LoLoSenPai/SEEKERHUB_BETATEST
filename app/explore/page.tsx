@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { IntentLink } from "@/src/components/layout/intent-link";
 import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BadgeCheck, CircleCheck, SearchX, Smartphone, Wallet } from "lucide-react";
 import { AppIcon } from "@/src/features/project-media/app-media";
 import { PrivateMediaImage } from "@/src/features/project-media/private-media-image";
 import { BetaFrame } from "@/src/features/betas/beta-frame";
 import { audiences, categories, exploreFilters, exploreUrl, type BetaCard } from "@/src/features/betas/catalog";
 import { ExploreTools } from "@/src/features/betas/explore-tools";
-import { getExplore } from "@/src/features/betas/queries";
+import { getExplore, getExploreWallet } from "@/src/features/betas/queries";
 import { publicShareMetadata } from "@/src/lib/public-share";
 import { getSession } from "@/src/lib/session";
 import styles from "@/src/features/betas/explore.module.css";
@@ -17,19 +18,19 @@ export function generateMetadata(): Metadata {
   return publicShareMetadata("explore");
 }
 
-function Listing({ beta, wide = false, feature = false }: { beta: BetaCard; wide?: boolean; feature?: boolean }) {
+function Listing({ beta, wide = false, feature = false, lazy = false }: { beta: BetaCard; wide?: boolean; feature?: boolean; lazy?: boolean }) {
   const banner = beta.media.find(m => m.kind === "BANNER");
   const Gate = beta.audience === "SGT" ? BadgeCheck : beta.audience === "WALLET" ? Wallet : Smartphone;
   const fallback = <div className={styles.coverType} aria-hidden="true">{beta.name.slice(0, 1)}</div>;
   return <article className={styles.listing} data-wide={wide}>
-    <Link href={"/beta/" + beta.id} prefetch={false} data-traffic="listing" aria-label={"View " + beta.name + " beta"} className={styles.card}>
+    <IntentLink href={"/beta/" + beta.id} data-traffic="listing" aria-label={"View " + beta.name + " beta"} className={styles.card}>
       <div className={styles.cover} data-category={beta.category}>
-        {banner ? <PrivateMediaImage id={banner.id} src={banner.url} alt="" width={banner.width} height={banner.height} fallback={fallback} /> : fallback}
+        {banner ? <PrivateMediaImage id={banner.id} src={banner.url} alt="" width={banner.width} height={banner.height} lazy={lazy} fallback={fallback} /> : fallback}
         {feature && <span className={styles.featured}>Featured beta</span>}
       </div>
       <div className={styles.copy}>
         <div className={styles.identity}>
-          <AppIcon media={beta.media} name={beta.name} className={styles.icon} />
+          <AppIcon media={beta.media} name={beta.name} className={styles.icon} lazy={lazy} />
           <div>
             <div className={styles.kicker}>{categories[beta.category]}</div>
             <h3>{beta.name}</h3>
@@ -47,14 +48,17 @@ function Listing({ beta, wide = false, feature = false }: { beta: BetaCard; wide
           <span className={styles.open}>{beta.joined ? "View beta" : "See details"}<ArrowUpRight size={17} aria-hidden="true" /></span>
         </div>
       </div>
-    </Link>
+    </IntentLink>
   </article>;
 }
 
 export default async function ExplorePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [session, params] = await Promise.all([getSession(), searchParams]);
   const filters = exploreFilters(params);
-  const results = await getExplore(filters, session?.user.id);
+  const [results, wallets] = await Promise.all([
+    getExplore(filters, session?.user.id),
+    session ? getExploreWallet(session.user.id) : [],
+  ]);
   if (!results) notFound();
   const { cards, page, pages, count } = results;
   const filtered = Boolean(filters.category || filters.access || filters.q);
@@ -62,7 +66,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
   const regular = spotlight ? cards.slice(1) : cards;
   const path = exploreUrl(filters);
 
-  return <BetaFrame session={session} path={path}>
+  return <BetaFrame session={session} wallets={wallets} path={path}>
     <section className={styles.intro}>
       <div>
         <h1>Explore <em>betas.</em></h1>
@@ -77,7 +81,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
       </h2>
       {spotlight && <Listing beta={spotlight} wide feature />}
       {regular.length > 0 && <div className={styles.grid}>
-        {regular.map(beta => <Listing key={beta.id} beta={beta} wide={count === 1} />)}
+        {regular.map((beta, index) => <Listing key={beta.id} beta={beta} wide={count === 1} lazy={index >= (spotlight ? 0 : 3)} />)}
       </div>}
       {!count && <div className={styles.empty}>
         {filtered && <SearchX size={32} aria-hidden="true" />}

@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Maximize2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { ScreenshotImage, ScreenshotViewer, type Screenshot } from "./screenshot-viewer";
 
-export function ScreenshotRail({ items }: { items: Screenshot[] }) {
+export function ScreenshotRail({ items, eager = false }: { items: Screenshot[]; eager?: boolean }) {
   const rail = useRef<HTMLDivElement>(null);
   const id = useId();
   const [selected, setSelected] = useState<number | null>(null);
@@ -54,7 +54,7 @@ export function ScreenshotRail({ items }: { items: Screenshot[] }) {
             onClick={() => setSelected(index)}
             style={{ aspectRatio: `${item.width} / ${item.height}`, width: `min(100cqw, 40rem, calc(var(--shot-height) * ${item.width / item.height}))` }}
             className="group relative grid shrink-0 snap-start cursor-zoom-in place-items-center overflow-hidden rounded-xl bg-surface focus-visible:-outline-offset-4">
-            <ScreenshotImage item={item} index={index} />
+            <ScreenshotImage item={item} index={index} lazy={!eager} />
             <span aria-hidden="true" className="absolute right-2 bottom-2 rounded-full bg-black/70 p-2 text-white transition-opacity [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
               <Maximize2 className="size-4" />
             </span>

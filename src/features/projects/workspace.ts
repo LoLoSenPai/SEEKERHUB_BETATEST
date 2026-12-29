@@ -9,7 +9,7 @@ import { requireBuilderSession } from "@/src/lib/session";
 // Deduplicate only within this server render. Private media links must not enter a shared cache.
 export const getWorkspaceSession = cache(() => requireBuilderSession());
 
-export const getProjectWorkspace = cache(async (slug: string) => {
+export const getProjectOverview = cache(async (slug: string) => {
   const session = await getWorkspaceSession();
   const project = await prisma.appProject.findFirst({
     where: { ownerId: session.user.id, slug, deletedAt: null },
@@ -29,8 +29,12 @@ export const getProjectWorkspace = cache(async (slug: string) => {
   if (!project) notFound();
   const releases = project.releases.map(currentListing);
   const latest = releases.find(build => build.status === "PUBLISHED");
-  const media = await getProjectMedia(project.id);
-  return { session, project, releases, latest, media };
+  return { session, project, releases, latest };
+});
+
+export const getProjectWorkspace = cache(async (slug: string) => {
+  const overview = await getProjectOverview(slug);
+  return { ...overview, media: await getProjectMedia(overview.project.id) };
 });
 
 export type ProjectWorkspace = Awaited<ReturnType<typeof getProjectWorkspace>>;

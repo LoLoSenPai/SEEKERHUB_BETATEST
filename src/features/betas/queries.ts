@@ -22,13 +22,19 @@ const selection = {
 } satisfies Prisma.BetaListingSelect;
 
 type Listing = Prisma.BetaListingGetPayload<{ select: typeof selection }>;
+type CatalogRow = Omit<Listing, "release" | "closedAt" | "withdrawnAt"> & {
+  total: number; releaseId: string; projectId: string; versionName: string; fileSizeBytes: bigint;
+  enrollments: number; requireVerifiedSeeker: boolean; requireLinkedWallet: boolean;
+};
 
-function audience({ release }: Listing) {
-  return release.accessPolicy?.requireVerifiedSeeker ? "SGT" : release.accessPolicy?.requireLinkedWallet ? "WALLET" : "ANDROID";
-}
+type CardListing = Omit<Listing, "release" | "closedAt" | "withdrawnAt"> & {
+  release: Pick<Listing["release"], "id" | "projectId" | "versionName" | "buildAsset" | "_count"> & {
+    accessPolicy: Pick<CatalogRow, "requireVerifiedSeeker" | "requireLinkedWallet"> | null;
+  };
+};
 
 // Replacements never inherit review approval. Retained originals belong only to approved public snapshots.
-export async function snapshotMedia(listings: (Pick<Listing, "id" | "mediaIds" | "mode" | "review"> & { release: { projectId: string } })[], includeScreenshots: boolean) {
+export async function snapshotMedia(listings: (Pick<Listing, "id" | "mediaIds" | "mode" | "review"> & { release: { projectId: string } })[], includeScreenshots: boolean, surface: "review" | "catalog" = "review") {
   const ids = listings.flatMap(item => item.mediaIds);
   const items = ids.length ? await prisma.projectMedia.findMany({
     where: {
@@ -45,16 +51,18 @@ export async function snapshotMedia(listings: (Pick<Listing, "id" | "mediaIds" |
       if (row?.status === "RETAINED" && (listing.mode !== "PUBLIC" || listing.review !== "APPROVED")) return [];
       return row && row.projectId === listing.release.projectId ? [row] : [];
     });
+    const cacheable = surface === "catalog" && listing.mode === "PUBLIC" && listing.review === "APPROVED";
     result.set(listing.id, await Promise.all(matches.map(async ({ id, kind, width, height, storageKey }, position) =>
-      ({ id, kind, width, height, position, url: await createSignedMediaUrl(storageKey) }))));
+      ({ id, kind, width, height, position, url: await createSignedMediaUrl(storageKey, cacheable ? "approved-public" : "private") }))));
   }));
   return result;
 }
 
-function card(listing: Listing, media: Map<string, ProjectMediaItem[]>, joined: boolean): BetaCard {
+function card(listing: CardListing, media: Map<string, ProjectMediaItem[]>, joined: boolean): BetaCard {
   const { id, mode, category, name, publisherName, description, testingFocus, featured, release, closesAt, maxSeats } = listing;
+  const audience = release.accessPolicy?.requireVerifiedSeeker ? "SGT" : release.accessPolicy?.requireLinkedWallet ? "WALLET" : "ANDROID";
   return {
-    id, mode, category, name, publisherName, description, testingFocus, featured, audience: audience(listing),
+    id, mode, category, name, publisherName, description, testingFocus, featured, audience,
     version: release.versionName, size: formatBytes(release.buildAsset!.fileSizeBytes),
     remaining: maxSeats === null ? null : Math.max(0, maxSeats - release._count.enrollments),
     closesAt: closesAt?.toISOString() ?? null, media: media.get(id) ?? [], joined,
@@ -62,8 +70,8 @@ function card(listing: Listing, media: Map<string, ProjectMediaItem[]>, joined: 
 }
 
 // Choose the latest active listing before applying capacity or search filters.
-// A full or closed build must not cause an older build to resurface. Only IDs
-// for the requested page cross the DB boundary, even when the catalog grows.
+// Materialize just the requested cards in the same statement as their access
+// checks. A full or closed build must not cause an older build to resurface.
 async function explorePage(filters: ExploreFilters, now: Date, userId?: string) {
   const { q, category, access, page } = filters;
   const search = q ? Prisma.sql`AND (
@@ -74,7 +82,7 @@ async function explorePage(filters: ExploreFilters, now: Date, userId?: string) 
     : access === "WALLET" ? Prisma.sql`AND NOT a."requireVerifiedSeeker" AND a."requireLinkedWallet"`
     : access === "ANDROID" ? Prisma.sql`AND NOT a."requireVerifiedSeeker" AND NOT a."requireLinkedWallet"`
     : Prisma.empty;
-  const matches = await prisma.$queryRaw<{ id: string; total: number }[]>`
+  const matches = await prisma.$queryRaw<CatalogRow[]>`
     WITH latest AS (
       SELECT DISTINCT ON (r."projectId") b.id
       FROM "BetaListing" b
@@ -105,16 +113,33 @@ async function explorePage(filters: ExploreFilters, now: Date, userId?: string) 
         ${category ? Prisma.sql`AND b.category = ${category}::"BetaCategory"` : Prisma.empty}
         ${audienceFilter} ${search}
     )
-    SELECT id, total FROM ranked
+    SELECT b.id, ranked.total, b.mode, b.review, b.category, b."publisherName", b.name, b.description,
+      b."testingFocus", b."mediaIds", b.featured, b."closesAt", b."maxSeats", b."privateGrantsUntil",
+      b."releaseId", r."projectId", r."versionName", apk."fileSizeBytes", a."requireVerifiedSeeker", a."requireLinkedWallet",
+      CASE WHEN b."maxSeats" IS NULL THEN 0 ELSE (
+        SELECT count(*)::integer FROM "BetaEnrollment" e WHERE e."releaseId" = b."releaseId"
+      ) END AS enrollments
+    FROM ranked JOIN "BetaListing" b ON b.id = ranked.id
+    JOIN "Release" r ON r.id = b."releaseId"
+    JOIN "BuildAsset" apk ON apk."releaseId" = r.id
+    JOIN "AccessPolicy" a ON a."releaseId" = r.id
     WHERE (position - 1) / ${pageSize} = least(${page - 1}, (total - 1) / ${pageSize})
     ORDER BY position
   `;
   const count = matches[0]?.total ?? 0;
   const pages = Math.max(1, Math.ceil(count / pageSize));
-  return { ids: matches.map(m => m.id), count, pages, page: Math.min(page, pages) };
+  const visible: CardListing[] = matches.map(row => ({
+    ...row,
+    release: {
+      id: row.releaseId, projectId: row.projectId, versionName: row.versionName,
+      buildAsset: { fileSizeBytes: row.fileSizeBytes }, _count: { enrollments: row.enrollments },
+      accessPolicy: { requireVerifiedSeeker: row.requireVerifiedSeeker, requireLinkedWallet: row.requireLinkedWallet },
+    },
+  }));
+  return { visible, count, pages, page: Math.min(page, pages) };
 }
 
-async function joinedReleases(visible: Listing[], userId?: string) {
+async function joinedReleases(visible: CardListing[], userId?: string) {
   if (!userId || !visible.length) return new Set<string>();
   const ids = visible.map(row => row.release.id);
   // Converted listings can also have earlier private grants. Resolve that page
@@ -129,23 +154,17 @@ async function joinedReleases(visible: Listing[], userId?: string) {
   return new Set(enrolled.map(item => item.releaseId));
 }
 
+export function getExploreWallet(userId: string) {
+  return prisma.wallet.findMany({
+    where: { userId }, orderBy: [{ isPrimary: "desc" }, { verifiedAt: "desc" }],
+    select: { address: true, isPrimary: true }, take: 1,
+  });
+}
+
 export async function getExplore(filters: ExploreFilters, userId?: string) {
   if (!openBetasEnabled()) return null;
-  const { ids, count, pages, page } = await explorePage(filters, new Date(), userId);
-  // Recheck the live publication and account constraints at materialization.
-  const rows = ids.length ? await prisma.betaListing.findMany({
-    where: { id: { in: ids }, mode: "PUBLIC", review: "APPROVED", release: {
-      ...activeBetaRelease,
-      ...(userId ? { project: { ...activeBetaRelease.project, testerAccesses: { none: { userId, revokedAt: { not: null } } } } } : {}),
-    } },
-    select: selection,
-  }) : [];
-  const byId = new Map(rows.map(row => [row.id, row]));
-  const visible = ids.flatMap(id => {
-    const row = byId.get(id);
-    return row && availability(row, row.release._count.enrollments) === "open" ? [row] : [];
-  });
-  const [images, joined] = await Promise.all([snapshotMedia(visible, false), joinedReleases(visible, userId)]);
+  const { visible, count, pages, page } = await explorePage(filters, new Date(), userId);
+  const [images, joined] = await Promise.all([snapshotMedia(visible, false, "catalog"), joinedReleases(visible, userId)]);
   return { cards: visible.map(row => card(row, images, joined.has(row.release.id))), count, pages, page };
 }
 
@@ -154,13 +173,15 @@ export async function getBetaDetail(id: string, userId?: string) {
   const listing = await prisma.betaListing.findFirst({ where: { id, review: "APPROVED", release: activeBetaRelease }, select: selection });
   if (!listing?.release.accessPolicy) return null;
   const { release } = listing;
-  const tester = userId ? await getBetaParticipant(prisma, userId, release.projectId, release.id, listing.privateGrantsUntil) : null;
+  const [tester, images] = await Promise.all([
+    userId ? getBetaParticipant(prisma, userId, release.projectId, release.id, listing.privateGrantsUntil) : null,
+    snapshotMedia([listing], true, "catalog"),
+  ]);
   const revoked = Boolean(tester?.testerAccesses.some(access => access.revokedAt));
   const joined = Boolean(tester?.joined) && !revoked;
   const now = new Date();
   const seats = availability(listing, release._count.enrollments, now);
   const access = eligibleForBeta(listing.release.accessPolicy, tester?.wallets ?? [], release.projectId, revoked, now);
-  const images = await snapshotMedia([listing], true);
   return {
     ...card(listing, images, joined), releaseId: release.id, packageName: release.project.androidPackageName, minSdk: release.minSdk,
     seats, revoked, requirementMet: access.canDownload,

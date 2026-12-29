@@ -20,7 +20,7 @@ export async function getBetaParticipant(tx: Prisma.TransactionClient, userId: s
   const tester = await tx.user.findUnique({
     where: { id: userId },
     select: {
-      wallets: true,
+      wallets: { orderBy: [{ isPrimary: "desc" }, { verifiedAt: "desc" }] },
       testerAccesses: { where: { projectId }, select: { revokedAt: true } },
       betaEnrollments: { where: { releaseId }, select: { source: true } },
     },

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight, CalendarClock, CircleCheck, Download, ShieldAlert, Smartphone, Users, Wallet } from "lucide-react";
 import { buttonVariants } from "@/src/components/ui/button";
+import { IntentLink } from "@/src/components/layout/intent-link";
 import { BetaFrame } from "@/src/features/betas/beta-frame";
 import { audiences, categories } from "@/src/features/betas/catalog";
 import { JoinButton } from "@/src/features/betas/join-button";
@@ -44,8 +45,8 @@ export default async function BetaPage({ params }: Props) {
   const path = "/beta/" + beta.id;
   const hasBanner = beta.media.some(m => m.kind === "BANNER");
   const signInPath = "/sign-in?intent=tester&returnTo=" + encodeURIComponent(path);
-  return <BetaFrame session={session} path={path}>
-    <Link href="/explore" className={styles.back}><ArrowLeft size={17} aria-hidden="true" />Explore betas</Link>
+  return <BetaFrame session={session} wallets={beta.linkedWallets} path={path}>
+    <IntentLink href="/explore" className={styles.back}><ArrowLeft size={17} aria-hidden="true" />Explore betas</IntentLink>
     <div className={styles.layout}>
       <section className={styles.presentation} aria-labelledby="app-name">
         <div className={styles.identity}>

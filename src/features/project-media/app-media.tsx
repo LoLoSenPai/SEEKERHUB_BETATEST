@@ -5,10 +5,10 @@ import type { ProjectMediaItem } from "./types";
 import { PrivateMediaImage } from "./private-media-image";
 import { ScreenshotRail } from "./screenshot-rail";
 
-export function AppIcon({ media, name, className }: { media: ProjectMediaItem[]; name: string; className?: string }) {
+export function AppIcon({ media, name, className, lazy }: { media: ProjectMediaItem[]; name: string; className?: string; lazy?: boolean }) {
   const icon = media.find((item) => item.kind === "ICON");
   return <div className={cn("flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-border bg-surface text-muted-foreground", className)}>
-    {icon ? <PrivateMediaImage key={`${icon.id}:${icon.url}`} id={icon.id} src={icon.url} alt={`${name} icon`} width={icon.width} height={icon.height} className="size-full object-cover" fallback={<AppWindow className="size-7" role="img" aria-label={`${name} app`} />} />
+    {icon ? <PrivateMediaImage key={`${icon.id}:${icon.url}`} id={icon.id} src={icon.url} alt={`${name} icon`} width={icon.width} height={icon.height} lazy={lazy} className="size-full object-cover" fallback={<AppWindow className="size-7" role="img" aria-label={`${name} app`} />} />
       : <AppWindow className="size-7" role="img" aria-label={`${name} app`} />}
   </div>;
 }
@@ -22,8 +22,8 @@ export function AppBanner({ media, className }: { media: ProjectMediaItem[]; cla
   </div>;
 }
 
-export function AppScreenshots({ media }: { media: ProjectMediaItem[] }) {
+export function AppScreenshots({ media, eager }: { media: ProjectMediaItem[]; eager?: boolean }) {
   const screenshots = media.filter((item) => item.kind === "SCREENSHOT").sort((a, b) => a.position - b.position);
   if (!screenshots.length) return null;
-  return <ScreenshotRail items={screenshots} />;
+  return <ScreenshotRail items={screenshots} eager={eager} />;
 }

@@ -10,10 +10,10 @@ export type Screenshot = ProjectMediaItem | { id: string; width: number; height:
 type Props = { items: Screenshot[]; initialIndex: number; onDismiss: () => void };
 const control = "absolute grid size-11 place-items-center rounded-full bg-white/10 hover:bg-white/20 focus-visible:outline-cyan-300";
 
-export function ScreenshotImage({ item, index }: { item: Screenshot; index: number }) {
+export function ScreenshotImage({ item, index, lazy = false }: { item: Screenshot; index: number; lazy?: boolean }) {
   if ("image" in item) return item.image;
   return <PrivateMediaImage key={`${item.id}:${item.url}`} id={item.id} src={item.url} width={item.width} height={item.height}
-    alt={`App screenshot ${index + 1}`} className="size-full object-contain"
+    alt={`App screenshot ${index + 1}`} className="size-full object-contain" lazy={lazy}
     fallback={<span className="grid size-full place-items-center text-center text-sm">Screenshot unavailable</span>} />;
 }
 

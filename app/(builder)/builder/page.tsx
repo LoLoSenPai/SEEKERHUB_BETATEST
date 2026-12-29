@@ -12,18 +12,19 @@ import { PublisherSummary } from "@/src/features/betas/publisher-listing";
 import { getBuilderDashboard } from "@/src/features/projects/queries";
 import { betaSummaries, nextStep } from "@/src/features/projects/beta-progress";
 import { uploadCapacity } from "@/src/lib/upload-capacity";
-import { getProjectMedia } from "@/src/features/project-media/queries";
+import { getLibraryIcons } from "@/src/features/project-media/queries";
 import { AppIcon } from "@/src/features/project-media/app-media";
 import { requireBuilderSession } from "@/src/lib/session";
 import { formatBytes } from "@/src/lib/utils";
 
 export default async function BuilderDashboardPage() {
   const session = await requireBuilderSession();
-  const [{ projects, stats }, summaries] = await Promise.all([
-    getBuilderDashboard(session.user.id), betaSummaries(session.user.id),
+  const dashboard = getBuilderDashboard(session.user.id);
+  const [{ projects, stats }, summaries, media] = await Promise.all([
+    dashboard, betaSummaries(session.user.id),
+    dashboard.then(({ projects }) => getLibraryIcons(projects.map(({ id }) => ({ projectId: id })))),
   ]);
   const capacity = uploadCapacity(session.builderProfile);
-  const media = new Map(await Promise.all(projects.map(async project => [project.id, await getProjectMedia(project.id)] as const)));
   const atProjectQuota = stats.retainedProjectCount >= session.builderProfile.maxProjects;
   return <DashboardFrame kind="builder" currentPath="/builder" title="My apps"
     subtitle=""

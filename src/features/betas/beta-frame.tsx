@@ -4,22 +4,21 @@ import { ArrowUpRight } from "lucide-react";
 import { BrandIcon } from "@/src/components/brand/brand-icon";
 import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
 import { ThemeToggle } from "@/src/components/theme/theme-toggle";
-import { getTesterIdentity } from "@/src/features/projects/queries";
 import type { getSession } from "@/src/lib/session";
 import { getTesterIdentityLabel } from "@/src/lib/tester-identity";
 import styles from "./explore.module.css";
 
-export async function BetaFrame({ session, path, children }: {
+export function BetaFrame({ session, wallets, path, children }: {
   session: Awaited<ReturnType<typeof getSession>>;
+  wallets: { address: string; isPrimary: boolean }[];
   path: string;
   children: ReactNode;
 }) {
   if (session) {
     const { user } = session;
-    const tester = await getTesterIdentity(user.id);
     return <DashboardFrame kind="tester" currentPath={path.split("?")[0]} title="Explore" subtitle="" compactHeader
-      isGuest={Boolean(user.isAnonymous)} identityLabel={getTesterIdentityLabel({ ...user, wallets: tester?.wallets })}
-      identityWalletAddress={(tester?.wallets.find(wallet => wallet.isPrimary) ?? tester?.wallets[0])?.address}>
+      isGuest={Boolean(user.isAnonymous)} identityLabel={getTesterIdentityLabel({ ...user, wallets })}
+      identityWalletAddress={(wallets.find(wallet => wallet.isPrimary) ?? wallets[0])?.address}>
       <div className={styles.shell}>{children}</div>
     </DashboardFrame>;
   }

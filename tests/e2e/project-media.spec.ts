@@ -438,15 +438,15 @@ test("builder adds private app images and an invited tester can return to feedba
     await guest.getByRole("button", { name: "Send reply" }).click();
     await expect(guest.locator("li[data-author=TESTER]").getByText("Save now survives a restart.", { exact: true })).toBeVisible();
     await page.reload();
-    await expect(page.getByText("Save now survives a restart.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Save now survives a restart.", { exact: true }).filter({ visible: true })).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Mark as read" })).toBeVisible();
     await reply.fill("Thanks for testing the patch.");
     await page.getByRole("button", { name: "Send reply" }).click();
     await expect(page.locator("li[data-author=BUILDER]").getByText("Thanks for testing the patch.", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Mark as read" })).toHaveCount(0);
     await guest.reload();
-    await expect(guest.getByText("Thanks for testing the patch.", { exact: true })).toBeVisible();
-    await expect(guest.getByText("Could you try saving again in 0.8.4?", { exact: true })).toBeVisible();
+    await expect(guest.getByText("Thanks for testing the patch.", { exact: true }).filter({ visible: true })).toHaveCount(1);
+    await expect(guest.getByText("Could you try saving again in 0.8.4?", { exact: true }).filter({ visible: true })).toHaveCount(1);
     await waitForWorkspaceAppearance(guest);
     await captureWorkspace(guest, testInfo.outputPath("conversation-390.png"));
     expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

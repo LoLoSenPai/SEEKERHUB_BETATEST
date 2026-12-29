@@ -150,7 +150,7 @@ test("uploads a synthetic APK through the UI and serves the exact bytes to a gue
     await task.check();
     await guestPage.reload();
     await expect(guestPage.getByRole("checkbox", { name: "Save a hiking route" })).toBeChecked();
-    await expect(guestPage.getByText("By Aster Labs")).toBeVisible();
+    await expect(guestPage.getByText("By Aster Labs", { exact: true }).filter({ visible: true })).toHaveCount(1);
     await guestPage.screenshot({ path: testInfo.outputPath("tester-checklist.png"), animations: "disabled" });
     const downloadPromise = guestPage.waitForEvent("download");
     await guestPage.getByRole("link", { name: "Download APK" }).click();
@@ -335,7 +335,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
       const feedback = await prisma.feedbackReport.findFirstOrThrow({ where: { releaseId: release.id, userId: claim.userId, title: feedbackTitle } });
       expect(feedback.severity).toBe("HIGH");
       await builderPage.reload();
-      await expect(builderPage.getByText(feedbackTitle)).toBeVisible();
+      await expect(builderPage.getByText(feedbackTitle).filter({ visible: true })).toHaveCount(1);
       await builderPage.getByRole("link", { name: "Review and reply in Feedback" }).click();
       await builderPage.getByText("Reply or update status").click();
       await builderPage.getByLabel("Status", { exact: true }).selectOption("IN_PROGRESS");

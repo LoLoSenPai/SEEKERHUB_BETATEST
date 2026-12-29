@@ -152,7 +152,8 @@ test("AI Connect: private APK publication and tester retest require browser appr
           status: "READY_TO_RETEST", targetReleaseId: releaseId, builderReply: message, retestInviteOffered: false,
         });
         await guest.goto("/tester/feedback");
-        await expect(guest.getByText(message, { exact: true })).toBeVisible();
+        // Streamed pages can temporarily contain hidden copies of the conversation.
+        await expect(guest.getByText(message, { exact: true }).filter({ visible: true })).toHaveCount(1);
         await guest.getByRole("button", { name: "Fixed", exact: true }).click();
         await expect(guest.getByRole("heading", { name: "Retest history" })).toBeVisible();
         expect(await mcp.call("get_feedback", build)).toMatchObject({

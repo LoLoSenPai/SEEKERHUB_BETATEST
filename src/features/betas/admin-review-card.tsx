@@ -119,7 +119,7 @@ export function AdminReviewCard({ listing, report, media, active, isUpdate = fal
             <h3>About this app</h3>
             <p>{listing.description}</p>
           </div>}
-          <AppScreenshots media={submitted} eager />
+          <AppScreenshots media={submitted} loading="eager" />
           {open && review === "APPROVED" && <Link href={`/beta/${id}`} prefetch={false}
             className="w-fit font-semibold text-brand underline">Open public test page</Link>}
         </section>

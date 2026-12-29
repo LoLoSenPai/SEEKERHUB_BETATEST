@@ -3,7 +3,7 @@ import { AppWindow } from "lucide-react";
 import { cn } from "@/src/lib/utils";
 import type { ProjectMediaItem } from "./types";
 import { PrivateMediaImage } from "./private-media-image";
-import { ScreenshotRail } from "./screenshot-rail";
+import { ScreenshotRail, type ScreenshotLoading } from "./screenshot-rail";
 
 export function AppIcon({ media, name, className, lazy }: { media: ProjectMediaItem[]; name: string; className?: string; lazy?: boolean }) {
   const icon = media.find((item) => item.kind === "ICON");
@@ -22,8 +22,8 @@ export function AppBanner({ media, className }: { media: ProjectMediaItem[]; cla
   </div>;
 }
 
-export function AppScreenshots({ media, eager }: { media: ProjectMediaItem[]; eager?: boolean }) {
+export function AppScreenshots({ media, loading }: { media: ProjectMediaItem[]; loading?: ScreenshotLoading }) {
   const screenshots = media.filter((item) => item.kind === "SCREENSHOT").sort((a, b) => a.position - b.position);
   if (!screenshots.length) return null;
-  return <ScreenshotRail items={screenshots} eager={eager} />;
+  return <ScreenshotRail items={screenshots} loading={loading} />;
 }

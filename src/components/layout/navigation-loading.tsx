@@ -33,22 +33,14 @@ export function WorkspaceLoading() {
   </main>;
 }
 
-export function BetaLoading({ catalog = false }: { catalog?: boolean }) {
+export function BetaLoading() {
   return <main className="mx-auto w-full max-w-[1330px] px-[clamp(1rem,4vw,3.25rem)]">
-    <span role="status" className="sr-only">{catalog ? "Loading available betas" : "Loading beta details"}</span>
+    <span role="status" className="sr-only">Loading invitation</span>
     <div aria-hidden="true" className="motion-safe:animate-pulse">
       <div className="mb-8 flex justify-between border-b border-border py-5">
         <Placeholder className="h-10 w-40" /><Placeholder className="h-10 w-24" />
       </div>
-      {catalog ? <>
-        <Placeholder className="h-36 bg-brand-soft/60 sm:h-52" />
-        <Placeholder className="my-7 h-11 w-full max-w-xl" />
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {[0, 1, 2].map(i => <div key={i} className="space-y-5">
-            <Placeholder className="aspect-[2/1]" /><Placeholder className="h-6 w-2/3" />
-          </div>)}
-        </div>
-      </> : <div className="mt-14 grid gap-8 md:grid-cols-[1.3fr_1fr]">
+      <div className="mt-14 grid gap-8 md:grid-cols-[1.3fr_1fr]">
         <div>
           <div className="mb-5 flex items-center gap-4">
             <Placeholder className="size-20 rounded-2xl" /><Placeholder className="h-9 w-1/2" />
@@ -59,7 +51,7 @@ export function BetaLoading({ catalog = false }: { catalog?: boolean }) {
           <Placeholder className="h-7 w-1/2" /><Placeholder className="h-4 w-3/4" />
           <Placeholder className="h-4 w-2/3" /><Placeholder className="h-12 w-full" />
         </div>
-      </div>}
+      </div>
     </div>
   </main>;
 }

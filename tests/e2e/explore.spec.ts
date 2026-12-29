@@ -223,6 +223,17 @@ test("moderators control Explore, visitors browse before joining and reports sto
       expect((await guest.request.get(imageUrl)).headers()["content-type"]).toMatch(/^image\//);
       expect(await guest.content()).not.toMatch(/Private changelog|private-name\.apk|Never expose this edit|Unreviewed edit/);
       expect(await db.betaEnrollment.count({ where: { releaseId: main.releaseId } })).toBe(0);
+      const firstShot = guest.getByRole("button", { name: "View screenshot 1 full screen" });
+      await firstShot.scrollIntoViewIfNeeded();
+      await expect(firstShot.getByRole("img")).toBeVisible();
+      await firstShot.getByRole("img").evaluate((image: HTMLImageElement) => image.decode());
+      await firstShot.click();
+      const viewer = guest.getByRole("dialog", { name: "Screenshot viewer" });
+      await viewer.getByRole("button", { name: "Next screenshot", exact: true }).click();
+      await viewer.getByAltText("App screenshot 2").evaluate((image: HTMLImageElement) => image.decode());
+      await guest.keyboard.press("Escape");
+      await expect(viewer).toBeHidden();
+      await guest.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
       await capture(guest, "beta-dark", [1440, 390]);
       await axe(guest);
       await appearance(guest, "light");

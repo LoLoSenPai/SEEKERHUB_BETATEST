@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { IntentLink } from "@/src/components/layout/intent-link";
+import { LinkProgress } from "@/src/components/layout/link-progress";
 import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, BadgeCheck, CircleCheck, SearchX, Smartphone, Wallet } from "lucide-react";
 import { AppIcon } from "@/src/features/project-media/app-media";
 import { PrivateMediaImage } from "@/src/features/project-media/private-media-image";
@@ -45,7 +46,7 @@ function Listing({ beta, wide = false, feature = false, lazy = false }: { beta: 
         <div className={styles.cardBottom}>
           {beta.joined ? <span><CircleCheck size={16} aria-hidden="true" />Joined</span> :
             <span>{beta.remaining !== null ? beta.remaining + (beta.remaining === 1 ? " spot left" : " spots left") : "Open to testers"}</span>}
-          <span className={styles.open}>{beta.joined ? "View beta" : "See details"}<ArrowUpRight size={17} aria-hidden="true" /></span>
+          <span className={styles.open}>{beta.joined ? "View beta" : "See details"}<ArrowUpRight size={17} aria-hidden="true" /><LinkProgress label={beta.name} /></span>
         </div>
       </div>
     </IntentLink>

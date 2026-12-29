@@ -211,6 +211,7 @@
 .cardBottom {flex-wrap: wrap; justify-content: space-between; border-top: 1px solid var(--border); padding-top: .9rem; font-size: .9rem; font-weight: 700;}
 .cardBottom > :first-child {color: var(--brand);}
 .open {color: var(--foreground);}
+.open:has(:global(.link-progress)) > svg {display: none;}
 @media (hover: hover) {
   .card:hover {border-color: var(--brand);}
   .card:hover .cover > img {transform: scale(1.025);}

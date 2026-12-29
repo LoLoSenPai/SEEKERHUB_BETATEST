@@ -101,7 +101,7 @@ export default async function BetaPage({ params }: Props) {
           <p>{beta.testingFocus}</p>
         </div>
         {beta.description && <><h2>About this app</h2><p>{beta.description}</p></>}
-        <AppScreenshots media={beta.media} />
+        <AppScreenshots media={beta.media} loading="visible" />
         <p className={styles.android}>{beta.packageName}{beta.minSdk && " · Android SDK " + beta.minSdk + "+"}</p>
         <div className={styles.warning}>
           <ShieldAlert aria-hidden="true" size={19} />

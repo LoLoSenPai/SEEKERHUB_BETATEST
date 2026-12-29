@@ -4,7 +4,29 @@ import { ChevronLeft, ChevronRight, Maximize2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { ScreenshotImage, ScreenshotViewer, type Screenshot } from "./screenshot-viewer";
 
-export function ScreenshotRail({ items, eager = false }: { items: Screenshot[]; eager?: boolean }) {
+// Native lazy loading may still fetch an entire offscreen horizontal gallery.
+// The button's aspect ratio reserves the final space without loading its image.
+function DeferredShot({ item, index }: { item: Screenshot; index: number }) {
+  const [visible, setVisible] = useState(false);
+  const image = <ScreenshotImage item={item} index={index} lazy />;
+  if (visible) return image;
+  return <>
+    <span aria-hidden="true" className="absolute inset-0 bg-muted motion-safe:animate-pulse" ref={element => {
+      if (!element) return;
+      if (!window.IntersectionObserver) { setVisible(true); return; }
+      const observer = new IntersectionObserver(([entry]) => {
+        if (entry.isIntersecting) setVisible(true);
+      }, { rootMargin: "160px 0px" });
+      observer.observe(element);
+      return () => observer.disconnect();
+    }} />
+    <noscript>{image}</noscript>
+  </>;
+}
+
+export type ScreenshotLoading = "eager" | "lazy" | "visible";
+
+export function ScreenshotRail({ items, loading = "lazy" }: { items: Screenshot[]; loading?: ScreenshotLoading }) {
   const rail = useRef<HTMLDivElement>(null);
   const id = useId();
   const [selected, setSelected] = useState<number | null>(null);
@@ -54,7 +76,8 @@ export function ScreenshotRail({ items, eager = false }: { items: Screenshot[]; 
             onClick={() => setSelected(index)}
             style={{ aspectRatio: `${item.width} / ${item.height}`, width: `min(100cqw, 40rem, calc(var(--shot-height) * ${item.width / item.height}))` }}
             className="group relative grid shrink-0 snap-start cursor-zoom-in place-items-center overflow-hidden rounded-xl bg-surface focus-visible:-outline-offset-4">
-            <ScreenshotImage item={item} index={index} lazy={!eager} />
+            {loading === "visible" ? <DeferredShot item={item} index={index} /> :
+              <ScreenshotImage item={item} index={index} lazy={loading === "lazy"} />}
             <span aria-hidden="true" className="absolute right-2 bottom-2 rounded-full bg-black/70 p-2 text-white transition-opacity [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
               <Maximize2 className="size-4" />
             </span>

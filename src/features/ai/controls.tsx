@@ -1,15 +1,17 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, KeyRound, LoaderCircle, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, CircleCheck, Copy, Eye, KeyRound, LoaderCircle, MessageSquareLock, RefreshCw, Zap } from "lucide-react";
 import { Button } from "@/src/components/ui/button";
-import { permissions, type Permission } from "./permissions";
+import { modes, type Mode } from "./permissions";
+import { AssistantPicker, SetupGuide, type Assistant } from "./setup";
+import { cn } from "@/src/lib/utils";
 
 type App = { id: string; name: string };
 const field = "mt-1.5 block h-11 w-full min-w-0 rounded-lg border border-border bg-background px-3 text-sm text-foreground";
 
-async function submit(endpoint: "decide" | "connections", input: unknown, method = "POST") {
+async function submit(endpoint: "decide" | "connections" | "check", input: unknown, method = "POST") {
   const response = await fetch("/api/builder/ai/" + endpoint, {
     method, headers: { "content-type": "application/json" }, body: JSON.stringify(input),
     cache: "no-store", redirect: "error",
@@ -35,81 +37,203 @@ export function CopyText({ value, label }: { value: string; label: string }) {
   }}>{result === "Copied" ? <Check size={16} /> : <Copy size={16} />}<span aria-live="polite">{result || label}</span></Button>;
 }
 
+const cards = [
+  { id: "READ_ONLY", icon: Eye, text: "Read builds, stats and tester feedback. No changes." },
+  { id: "ASK", icon: MessageSquareLock, text: "Read freely. Ask you here before every upload, edit or publication." },
+  { id: "FULL", icon: Zap, text: "Upload, publish, invite and reply without asking you again." },
+] as const;
+
+export function ExistingSetup({ uploads }: { uploads: boolean }) {
+  const [assistant, setAssistant] = useState<Assistant>("Codex");
+  return <details className="mt-2 text-sm">
+    <summary className="cursor-pointer font-semibold text-brand">Setup instructions</summary>
+    <div className="mt-4 grid min-w-0 grid-cols-1 gap-4">
+      <AssistantPicker value={assistant} onChange={setAssistant} />
+      <SetupGuide assistant={assistant} uploads={uploads} existing />
+    </div>
+  </details>;
+}
+
+function VerifyConnection({ id, onDone }: { id: string; onDone: () => void }) {
+  const router = useRouter();
+  const [status, setStatus] = useState<"waiting" | "checking" | "verified" | "retry">("waiting");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (status === "verified" || error) return;
+    let active = true;
+    const controller = new AbortController();
+    async function check() {
+      try {
+        const { connected } = await submit("check", { id });
+        if (!active) return;
+        if (connected) {
+          setStatus("verified");
+          router.refresh();
+        } else if (status === "checking") setStatus("retry");
+      } catch (e) {
+        if (active) { setStatus("retry"); setError(errorMessage(e)); }
+      }
+    }
+    if (status === "checking") void check();
+    else window.addEventListener("focus", check, { signal: controller.signal });
+    return () => { active = false; controller.abort(); };
+  }, [status, id, router, error]);
+  return <div className="grid gap-3 border-t border-border pt-5">
+    <h3 className="font-bold">Test your connection</h3>
+    <p>Restart your assistant, then ask it to run <code>get_connection</code> on SeekerHub.</p>
+    <div role="status" className="font-semibold">
+      {status === "verified" ? <span className="flex items-center gap-2 text-success"><CircleCheck size={18} />Connected to SeekerHub</span>
+      : status === "retry" && !error ? "Not connected yet. Check your token and server settings." : null}
+    </div>
+    <Failure error={error} />
+    <div className="flex flex-wrap gap-3">
+      {status !== "verified" && <Button disabled={status === "checking"} onClick={() => {setError(""); setStatus("checking");}}>
+        {status === "checking" && <LoaderCircle size={16} className="animate-spin" />}Check connection
+      </Button>}
+      <Button variant={status === "verified" ? "primary" : "outline"} onClick={onDone}>
+        {status === "verified" ? "Done" : "Finish later"}
+      </Button>
+    </div>
+  </div>;
+}
+
 export function NewConnection({ apps }: { apps: App[] }) {
   const router = useRouter();
-  const [token, setToken] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState(0);
+  const title = useRef<HTMLHeadingElement>(null);
+  const [mode, setMode] = useState<Mode>("ASK");
+  const [project, setProject] = useState(apps.length === 1 ? apps[0].id : apps.length === 0 ? "*" : "");
+  const [days, setDays] = useState(7);
+  const [assistant, setAssistant] = useState<Assistant>("Codex");
+  const [name, setName] = useState("");
+  const [issued, setIssued] = useState<{ token: string; id: string } | null>(null);
   const [error, setError] = useState("");
-  const [project, setProject] = useState(apps.length === 1 ? apps[0].id : "");
-  const [feedback, setFeedback] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const all = project === "*";
+  const label = all ? "All current and future apps" : apps.find(app => app.id === project)?.name;
+  const full = mode === "FULL";
+
+  function go(next: number) {
+    setStep(next);
+    setError("");
+    requestAnimationFrame(() => title.current?.focus());
+  }
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    if (!project || lock.current || step !== 1) return;
+    lock.current = true;
     setBusy(true); setError("");
     try {
       const result = await submit("connections", {
-        name: form.get("name"), days: Number(form.get("days")), projectId: project === "*" ? null : project,
-        scopes: form.getAll("scopes"),
+        name: name.trim() || assistant, days, projectId: all ? null : project, mode,
+        ...(full && { confirmFull: true }),
       });
-      setToken(result.token);
+      setIssued({ token: result.token, id: result.id });
+      go(2);
       router.refresh();
     } catch (error) { setError(errorMessage(error)); }
-    finally { setBusy(false); }
+    finally { lock.current = false; setBusy(false); }
   }
-  if (token) return <div className="grid gap-4 rounded-xl border border-brand/40 bg-brand-soft p-5 text-sm">
-    <h2 className="text-xl font-bold">Your token is ready</h2>
-    <p>Set <code>SEEKERHUB_TOKEN</code> in your MCP client now. This token is only shown once. Never paste it into a chat or commit it to Git.</p>
-    <input aria-label="Connection token" type="password" autoComplete="off" readOnly value={token} onFocus={event => event.target.select()} className={field} />
-    <div className="flex flex-wrap gap-3"><CopyText value={token} label="Copy token" />
-      <Button size="sm" onClick={() => setToken("")}>Done</Button>
-    </div>
-  </div>;
-
-  function option(scope: Permission) {
-    const depends = scope === "screenshots" || scope === "replies";
-    return <label key={scope} className="flex cursor-pointer items-start gap-2.5 py-1.5 has-disabled:cursor-default has-disabled:opacity-55">
-      <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-brand" name="scopes" value={scope}
-        defaultChecked={scope === "feedback"} disabled={depends && !feedback}
-        onChange={scope === "feedback" ? event => setFeedback(event.target.checked) : undefined} />
-      {permissions[scope]}
-    </label>;
+  function finish() {
+    if (!confirm("Have you saved your token? You won't be able to see it again.")) return;
+    setIssued(null); setName(""); setMode("ASK"); setDays(7);
+    setProject(apps.length === 1 ? apps[0].id : apps.length === 0 ? "*" : "");
+    go(0);
+    router.refresh();
   }
-  return <form onSubmit={create} className="min-w-0 rounded-xl border border-border bg-card p-5 sm:p-6">
-    <h2 className="flex items-center gap-2 text-xl font-bold"><KeyRound size={20} className="text-brand" /> New connection</h2>
-    <fieldset disabled={busy} className="mt-5 grid min-w-0 gap-4 text-sm">
-      <label>Connection name<input className={field} name="name" placeholder="Codex on my laptop" required maxLength={64} /></label>
-      <div className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
-        <label className="min-w-0">App access<select required className={field} value={project} onChange={event => setProject(event.target.value)}>
-          <option value="" disabled>Choose an app</option>
-          {apps.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}
-          <option value="*">All current and future apps</option>
-        </select></label>
-        <label>Expires in<select name="days" className={field} defaultValue="7">
-          {[1, 7, 30, 90].map(days => <option key={days} value={days}>{days} day{days > 1 ? "s" : ""}</option>)}
-        </select></label>
-      </div>
-      {project === "*" && <label className="flex gap-2"><input type="checkbox" required className="accent-brand" />I understand this includes all apps, even ones I create later.</label>}
-      <div className="border-t border-border pt-4">
-        <h3 className="font-semibold">Read access</h3>
-        <p className="mb-2 mt-1 text-muted-foreground">App names, builds and analytics are included. Your AI provider can process any data you share.</p>
-        {option("feedback")}
-        {option("screenshots")}
-      </div>
-      <details className="group border-y border-border py-3">
-        <summary className="cursor-pointer font-semibold">Optional tools · uploads and proposals</summary>
-        <div className="mt-3 rounded-lg bg-surface p-3">
-          <h3 className="font-semibold">Takes effect immediately</h3>
-          <p className="my-1 text-xs leading-5 text-muted-foreground">Uploads use storage. Profile images may be visible to existing testers. Keep signing keys outside the upload folder.</p>
-          {option("builds")}{option("images")}
+  return <section aria-label="New connection" className="min-w-0 rounded-2xl border border-border bg-card text-sm">
+    <ol className="grid grid-cols-3 gap-3 rounded-t-2xl border-b border-border bg-gradient-to-r from-brand-soft to-card px-4 py-4 sm:px-6">
+      {["Access", "Assistant", "Connect"].map((item, index) =>
+        <li key={item} aria-current={index === step ? "step" : undefined} className={cn(
+          "flex flex-col items-center gap-2 text-xs font-semibold sm:flex-row sm:text-sm",
+          index > step ? "text-muted-foreground" : "text-brand",
+        )}>
+          <span className={cn("flex size-6 items-center justify-center rounded-full text-xs",
+            index <= step ? "bg-brand text-background" : "border border-current")}>
+            {index < step ? <Check size={14} /> : index + 1}
+          </span>{item}
+        </li>)}
+    </ol>
+    <div className="grid min-w-0 grid-cols-1 gap-5 p-4 sm:p-6">
+      <h2 tabIndex={-1} ref={title} className="text-xl font-bold tracking-tight outline-none">
+        {["What can your AI do?", "Choose your assistant", "Connect " + assistant][step]}
+      </h2>
+      {step === 0 && <form className="grid min-w-0 grid-cols-1 gap-5" onSubmit={event => {
+        event.preventDefault(); if (label) go(1);
+      }}>
+        <fieldset className="grid min-w-0 gap-2.5">
+          <legend className="sr-only">Access mode</legend>
+          {cards.map(({ id, icon: Icon, text }) =>
+            <label key={id} className={cn("flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors focus-within:ring-2 focus-within:ring-ring sm:p-4",
+              mode === id ? "border-brand bg-brand-soft/60" : "border-border hover:border-brand/60")}>
+              <Icon size={20} className={cn("mt-0.5 shrink-0", mode === id ? "text-brand" : "text-muted-foreground")} />
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-baseline gap-x-2 font-bold">{modes[id]}
+                  {id === "ASK" && <span className="font-medium text-xs text-brand">Recommended</span>}
+                </span>
+                <span className="mt-1 block leading-5 text-muted-foreground">{text}</span>
+              </span>
+              <input aria-label={modes[id]} type="radio" name="mode" className="mt-1 size-4 shrink-0 accent-brand"
+                value={id} checked={mode === id} onChange={() => setMode(id)} />
+            </label>)}
+        </fieldset>
+        <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
+          <label className="min-w-0 font-semibold">App access<select required className={field} value={project} onChange={event => setProject(event.target.value)}>
+            <option value="" disabled>Choose an app</option>
+            {apps.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}
+            <option value="*">All current and future apps</option>
+          </select></label>
+          <label className="min-w-0 font-semibold">Expires in<select className={field} value={days} onChange={event => setDays(Number(event.target.value))}>
+            {[1, 7, 30, 90].map(d => <option key={d} value={d}>{d} day{d > 1 ? "s" : ""}</option>)}
+          </select></label>
         </div>
-        <h3 className="mt-4 flex items-center gap-2 font-semibold"><ShieldCheck size={16} className="text-brand" /> Requires your approval here</h3>
-        <p className="mb-1 mt-1 text-xs text-muted-foreground">Creating an app also requires access to all apps.</p>
-        {option("profile")}{option("private")}{option("open")}{option("invites")}{option("replies")}
-      </details>
-      <Failure error={error} />
-      <Button type="submit">{busy && <LoaderCircle className="size-4 animate-spin" />}Create token</Button>
-    </fieldset>
-  </form>;
+        <p className="text-xs leading-5 text-muted-foreground">
+          All modes share tester feedback and screenshots with your assistant. {all && mode !== "READ_ONLY" && "This also lets it create apps."}
+        </p>
+        <Button type="submit" className="sm:justify-self-end">Continue <ArrowRight size={16} /></Button>
+      </form>}
+      {step === 1 && <form className="grid min-w-0 grid-cols-1 gap-5" onSubmit={create}>
+        <AssistantPicker value={assistant} onChange={setAssistant} />
+        <label className="font-semibold">Connection name (optional)
+          <input className={field} maxLength={64} placeholder={assistant} value={name} onChange={e => setName(e.target.value)} />
+        </label>
+        <div className={cn("grid gap-2 rounded-xl border p-4 leading-6 [overflow-wrap:anywhere]", full ? "border-brand bg-brand-soft" : "border-border bg-surface")}>
+          <strong>{modes[mode]} · {days} {days === 1 ? "day" : "days"}</strong>
+          <p><bdi>{label}</bdi></p>
+          <p>{full ? "Anyone with this token can use every builder tool, including uploads, publishing, invitations and replies, without asking you first."
+            : mode === "ASK" ? "Each change or file upload needs your approval on SeekerHub. Requests expire after 30 minutes."
+            : "Your assistant can read analytics, reports and screenshots. It cannot change anything."}</p>
+          {full && <p>Public submissions include your profile and images. First approval locks the APK signing key for future builds.</p>}
+        </div>
+        <Failure error={error} />
+        <div className="flex flex-wrap justify-between gap-3">
+          <Button type="button" disabled={busy} variant="ghost" onClick={() => go(0)}><ArrowLeft size={16} /> Back</Button>
+          <Button type="submit" disabled={busy}>{busy && <LoaderCircle className="size-4 animate-spin" />}
+            {full ? "Grant Full Access" : "Create token"}</Button>
+        </div>
+      </form>}
+      {issued && step === 2 && <>
+        <div className="grid min-w-0 grid-cols-1 gap-3 rounded-xl border border-brand/40 bg-brand-soft p-4">
+          <h3 className="flex items-center gap-2 font-bold"><KeyRound size={17} />Your private token</h3>
+          <p>Set <code>SEEKERHUB_TOKEN</code> locally. This is the only time you can copy it. Never paste it into a chat.</p>
+          <div className="flex min-w-0 flex-wrap gap-2">
+            <input aria-label="Connection token" type="password" autoComplete="off" readOnly value={issued.token} onFocus={event => event.target.select()} className={cn(field, "mt-0 h-10 w-32 flex-auto")} />
+            <CopyText value={issued.token} label="Copy token" />
+          </div>
+        </div>
+        <SetupGuide key={assistant} assistant={assistant} uploads={mode !== "READ_ONLY"} />
+        <VerifyConnection id={issued.id} onDone={finish} />
+      </>}
+    </div>
+  </section>;
+}
+
+export function Refresh() {
+  const router = useRouter();
+  const [busy, start] = useTransition();
+  return <Button variant="ghost" size="sm" aria-label="Refresh connections and activity" disabled={busy}
+    onClick={() => start(() => router.refresh())}><RefreshCw size={16} className={busy ? "animate-spin" : ""} /></Button>;
 }
 
 export function Revoke({ id }: { id: string }) {

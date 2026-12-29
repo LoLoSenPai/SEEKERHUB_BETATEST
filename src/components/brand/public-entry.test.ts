@@ -33,6 +33,20 @@ it("shows publishing defaults and expandable storage rules before registration",
   expect(html.match(/data-traffic="explore"/g)).toHaveLength(3);
 });
 
+it("distinguishes local builds from MCP access and explains all three modes", async () => {
+  const html = renderToStaticMarkup(await Home());
+  const section = html.match(/<section[^>]*aria-labelledby="ai-heading"[^>]*>(.*?)<\/section>/s)?.[1];
+  expect(section).toBeDefined();
+  const copy = section!.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  expect(copy).toContain("From feedback to release. Fully automated.");
+  expect(copy).toMatch(/assistant uses your local tools.*build the APK.*only for apps you authorize/);
+  expect(section).toMatch(/<blockquote>.*Aster Trails.*upload a new APK as a draft.*<\/blockquote>/s);
+  expect(copy).toMatch(/All three modes can read.*feedback and screenshots/);
+  expect(copy).toMatch(/Read Only .*Nothing is uploaded or changed/);
+  expect(copy).toContain("Ask Before Acting You confirm every upload and action in your browser");
+  expect(copy).toMatch(/Full Access .*without builder confirmation.*Explore moderation still applies/);
+});
+
 it("links to AI setup and offers the public skill without signing in", async () => {
   const html = renderToStaticMarkup(await Home());
   expect(html).toMatch(/href="\/builder\/ai"[^>]*>Connect your AI/);
@@ -40,6 +54,19 @@ it("links to AI setup and offers the public skill without signing in", async () 
   const path = "/skills/seekerhub/SKILL.md";
   expect(download).toContain(`href="${path}"`);
   expect(readFileSync(`public${path}`, "utf8")).toMatch(/^---\r?\nname: seekerhub\r?\n/);
+});
+
+it("documents the connector tools and separates upload approval from completed actions", () => {
+  const skill = readFileSync("public/skills/seekerhub/SKILL.md", "utf8");
+  for (const tool of [
+    "get_connection", "list_apps", "list_builds", "get_analytics", "get_feedback",
+    "get_feedback_screenshot", "get_action", "upload_build", "finalize_upload", "upload_image",
+    "create_app", "update_listing", "publish_build", "create_invite", "reply_feedback", "request_retest",
+  ]) expect(skill).toContain(`\`${tool}\``);
+  expect(skill).toMatch(/`get_connection` with `\{\}`.*READ_ONLY.*ASK.*FULL.*LEGACY.*projectId.*scopes.*expiresAt/s);
+  expect(skill).toMatch(/without sending file contents.*`get_action`.*`APPROVED`.*`approvalId`.*`actionId`/s);
+  expect(skill).toMatch(/`status: "COMPLETED"`.*`requiresHumanApproval: false`/s);
+  expect(skill).toMatch(/`requiresHumanApproval: true`.*`reviewUrl`.*`actionId`/s);
 });
 
 it.each(["/builder", "/builder/apps/new", "/tester", "/dashboard", "/builder-tools"])(

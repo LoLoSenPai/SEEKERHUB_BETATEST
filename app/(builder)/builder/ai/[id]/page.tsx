@@ -20,7 +20,9 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
   const beta = publication?.input.invitation.beta;
   const media = proposal && publication && "projectId" in proposal.data && publication.mediaIds.length
     ? (await getProjectMedia(proposal.data.projectId)).filter(item => publication.mediaIds.includes(item.id)) : [];
-  const consent = beta?.mode === "PUBLIC"
+  const consent = proposal?.tool === "prepare_upload"
+    ? "Allow this file once. Return to your assistant to finish the upload before this approval expires."
+    : beta?.mode === "PUBLIC"
     ? "I agree to submit this profile and its images for moderation. After approval, anyone can discover the beta in Explore and eligible testers can join without an invite. First approval locks the APK signing key."
     : beta ? "Anyone with the unlisted link can view this listing. Eligible testers can join without an invitation."
     : publication ? "I confirm the audience for this build, including any wider access than before." : "";

@@ -1,4 +1,6 @@
+import { z } from "zod";
 import { authenticate } from "@/src/features/ai/connections";
+import { recordCall } from "@/src/features/ai/activity";
 import { readTools, uploadTools, type Action } from "@/src/features/ai/permissions";
 import { getAction, propose } from "@/src/features/ai/proposals";
 import { readTool } from "@/src/features/ai/read";
@@ -12,19 +14,33 @@ export async function POST(request: Request, { params }: { params: Promise<{ too
   try {
     const { tool } = await params;
     const grant = await authenticate(request, tool);
-    if (tool === "upload_image") return await aiUpload(tool, request, grant);
-    if (request.headers.get("content-type")?.split(";")[0] !== "application/json") {
+    const image = tool === "upload_image";
+    if (!image && request.headers.get("content-type")?.split(";")[0] !== "application/json") {
       throw new AppError("Use application/json.", 415, "JSON_REQUIRED");
     }
-    const input = await readBoundedJson(request, 64 * 1024);
-    if (uploadTools.includes(tool)) {
-      const upload = new Request(request.url, { method: "POST", body: JSON.stringify(input) });
-      return await aiUpload(tool, upload, grant);
+    const input = image ? { projectId: new URL(request.url).searchParams.get("projectId") } : await readBoundedJson(request, 64 * 1024);
+    const headers = { "Cache-Control": "private, no-store" };
+    if (tool === "get_connection") {
+      z.strictObject({}).parse(input);
+      const { mode, projectId, scopes, expiresAt } = grant;
+      return Response.json({ mode, projectId, scopes, expiresAt }, { headers });
     }
-    const result = readTools.includes(tool) ? await readTool(tool, input, grant)
+    if (uploadTools.includes(tool)) {
+      const approval = request.headers.get("x-seekerhub-approval");
+      const upload = image ? request : new Request(request.url, {
+        method: "POST", body: JSON.stringify(input),
+        headers: approval ? { "x-seekerhub-approval": approval } : {},
+      });
+      const response = await aiUpload(tool, upload, grant);
+      if (grant.mode !== "ASK") await recordCall(grant, tool, input, response.ok);
+      return response;
+    }
+    const read = readTools.includes(tool);
+    const result = read ? await readTool(tool, input, grant)
       : tool === "get_action" ? await getAction(input, grant)
       : await propose(tool as Action, input, grant, request);
-    return Response.json(result, { headers: { "Cache-Control": "private, no-store" } });
+    if (read) await recordCall(grant, tool, input, true, true);
+    return Response.json(result, { headers });
   } catch (error) {
     return apiError(error);
   }

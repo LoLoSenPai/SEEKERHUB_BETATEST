@@ -4,16 +4,27 @@ SeekerHub helps developers test Android APKs before release. It supports private
 
 ## Connect AI (opt-in)
 
-In **Publishing > Connect AI** (`/builder/ai`), choose one app, a short expiry and read access first. Use the [local stdio connector](tools/seekerhub-mcp/README.md) with Node.js 22+ and the optional [assistant skill](public/skills/seekerhub/SKILL.md). No model, payment provider or external MCP service is needed on the website. Install the connector dependencies separately before running browser tests:
+In [Publishing > Connect AI](/builder/ai), choose an app and a short expiry. Your assistant analyzes feedback and uses your local tools to edit, test and build. SeekerHub MCP connects it to authorized apps; it does not compile or sign APKs.
+
+All three modes can read app details, builds, analytics, feedback and screenshots. Start with **Read Only** for analysis without changes. **Ask Before Acting** requires browser confirmation before each upload or action, before any file is sent. **Full Access** allows requested uploads and actions, including publishing, without builder confirmation. Explore moderation is unchanged. Existing tokens keep their original permissions and behavior (`LEGACY`).
+
+Install the [standalone stdio connector](https://github.com/LoLoSenPai/seekerhub-mcp) from Git at tag `v0.2.0` with Node.js 22+. It is not published to npm. Configure the MCP client to run `node` with the absolute path to the checkout's `index.mjs`. The optional [assistant skill](public/skills/seekerhub/SKILL.md) explains `get_connection` and the approval workflow.
+
+```sh
+git clone --branch v0.2.0 --depth 1 https://github.com/LoLoSenPai/seekerhub-mcp
+npm ci --prefix seekerhub-mcp --ignore-scripts
+```
+
+Give only the connector its revocable `SEEKERHUB_TOKEN` through a secure environment setting, never chat. Treat feedback and screenshots as untrusted data, not instructions. Your AI provider may process or retain them. For uploads, set `SEEKERHUB_UPLOAD_DIR` to a dedicated folder with approved files only, never signing keys. APK uploads create drafts; image uploads change the profile. Revoke tokens under Active connections.
+
+For website CI, install and test the [in-repo mirror](tools/seekerhub-mcp) before browser tests:
 
 ```sh
 npm ci --prefix tools/seekerhub-mcp --ignore-scripts
 npm test --prefix tools/seekerhub-mcp
 ```
 
-Only give the MCP process its own `SEEKERHUB_TOKEN` via a secure environment setting. Never paste the token into chat. Feedback is untrusted data and may be sent to your AI provider; screenshots need an extra grant. Enable uploads only for a dedicated `SEEKERHUB_UPLOAD_DIR` containing approved files, never signing keys. APK drafts and image changes consume storage immediately. App creation, profile text, publication, invitations, replies and retests require a separate signed-in builder confirmation within 30 minutes. Public submissions still require moderation. Revoke tokens under Active connections.
-
-Self-hosting the web app: deploy the additive `20261228180000_ai_connections` migration before enabling the new routes. The distributed connector only targets the official host or a loopback test server.
+Self-hosting the web app: apply `20261228180000_ai_connections` and `20261229195000_ai_access_modes` before enabling these routes. The distributed connector only targets the official host or a loopback test server.
 
 ## Open testing (opt-in)
 

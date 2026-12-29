@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Prisma } from "@prisma/client";
+import { sessionApproval, type Grant } from "@/src/features/ai/upload-approval";
 import { inspectApkFile } from "@/src/lib/apk";
 import { prisma } from "@/src/lib/db";
 import { AppError } from "@/src/lib/errors";
@@ -77,8 +78,9 @@ async function finalObjectExists(key: string) {
   }
 }
 
-export async function finalizeReleaseUpload(userId: string, sessionId: string, projectId?: string) {
+export async function finalizeReleaseUpload(userId: string, sessionId: string, projectId?: string, ask?: Grant) {
   let lease: Date | null = null;
+  let approvalId: string | undefined;
   let directory: string | null = null;
   try {
     const upload = await prisma.releaseUploadSession.findFirst({
@@ -90,6 +92,8 @@ export async function finalizeReleaseUpload(userId: string, sessionId: string, p
       throw new AppError("Upload session not found.", 404, "UPLOAD_NOT_FOUND");
     }
     const sessionWhere = { id: upload.id, userId, projectId: upload.projectId };
+    const approved = await sessionApproval(upload, ask);
+    approvalId = approved?.id;
     const finalKey = inspectedApkKey(upload.projectId, upload.id);
     if (upload.completedAt) return await completedResult(finalKey, userId, projectId);
     if (upload.reservationReleasedAt || upload.expiresAt <= new Date()) {
@@ -170,6 +174,17 @@ export async function finalizeReleaseUpload(userId: string, sessionId: string, p
     if (metadata.fileSizeBytes !== expectedSize) {
       throw new AppError("The downloaded APK size does not match the reserved upload.", 400, "UPLOAD_SIZE_MISMATCH");
     }
+    // The type detector may report a signed Android archive as a generic ZIP.
+    if (approved && (!metadata.hasApkSignature ||
+        !["application/vnd.android.package-archive", "application/zip"].includes(metadata.detectedMimeType))) {
+      throw new AppError("The approved file must be a signed APK.", 400, "INVALID_APK_TYPE");
+    }
+    if (approved && metadata.sha256Checksum !== approved.sha256) {
+      throw new AppError("The APK does not match the approved SHA-256.", 409, "UPLOAD_DIGEST_MISMATCH");
+    }
+    if (approved && approved.expiresAt <= new Date()) {
+      throw new AppError("The upload approval expired.", 410, "UPLOAD_APPROVAL_EXPIRED");
+    }
     if (!recoverFinal) {
       // Upload the same private local snapshot that was hashed and inspected, never an S3 copy.
       await uploadInspectedApk({ key: finalKey, filePath, ...metadata, contentType: metadata.detectedMimeType });
@@ -180,6 +195,7 @@ export async function finalizeReleaseUpload(userId: string, sessionId: string, p
         where: { id: upload.projectId, ownerId: userId, deletedAt: null },
       });
       if (!project) throw new AppError("Project not found.", 404, "PROJECT_NOT_FOUND");
+      approved?.checkProject(project);
       if (project.androidPackageName && project.androidPackageName !== metadata.packageName) {
         throw new AppError(
           `This project is bound to ${project.androidPackageName}; the uploaded APK contains ${metadata.packageName}.`,
@@ -191,6 +207,7 @@ export async function finalizeReleaseUpload(userId: string, sessionId: string, p
         data: { completedAt: new Date(), finalizingAt: null, reservedBytes: expectedSize },
       });
       if (!current.count) throw new AppError("Upload finalization lease was lost.", 409, "UPLOAD_LEASE_LOST");
+      await approved?.complete(tx);
       if (draft.accessPolicy.testerGroupId) {
         const group = await tx.testerGroup.findFirst({
           where: { id: draft.accessPolicy.testerGroupId, projectId: project.id },
@@ -285,10 +302,21 @@ export async function finalizeReleaseUpload(userId: string, sessionId: string, p
   } catch (error) {
     if (lease) {
       // Retain quota and durable cleanup intents; recoverable failures can be retried.
-      await prisma.releaseUploadSession.updateMany({
+      const releaseLease = {
         where: { id: sessionId, userId, projectId, completedAt: null, finalizingAt: lease },
         data: { finalizingAt: null },
-      }).catch((cleanupError) => logger.error("upload.lease_cleanup_failed", { sessionId, error: cleanupError }));
+      };
+      const terminal = approvalId && error instanceof AppError && error.status < 500 &&
+        !["UPLOAD_LEASE_LOST", "QUOTA_CONFLICT"].includes(error.code);
+      // Only the lease holder may fail this action. Transient errors keep the binding for a retry.
+      const cleanup = terminal ? prisma.$transaction(async tx => {
+        const released = await tx.releaseUploadSession.updateMany(releaseLease);
+        if (released.count) await tx.aiAction.updateMany({
+          where: { id: approvalId, uploadSessionId: sessionId, status: "PROCESSING" },
+          data: { status: "FAILED", payload: {} },
+        });
+      }) : prisma.releaseUploadSession.updateMany(releaseLease);
+      await cleanup.catch((cleanupError) => logger.error("upload.lease_cleanup_failed", { sessionId, error: cleanupError }));
     }
     throw error;
   } finally {

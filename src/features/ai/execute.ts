@@ -37,7 +37,7 @@ export const proposalSchemas = {
   request_retest: retest.omit({ expectedUpdatedAt: true, expectedTargetVersionCode: true }),
 };
 
-// Only the approval handler supplies the authenticated builder and stored proposal.
+// Browser reviews and direct actions both use the same validated builder operations.
 export async function executeAction(
   tool: string, input: unknown, userId: string, request: Request,
 ): Promise<{ url: string }> {

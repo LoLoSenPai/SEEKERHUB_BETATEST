@@ -5,7 +5,7 @@ import { PrismaClient } from "@prisma/client";
 import { expect, test } from "@playwright/test";
 import { hashPassword } from "better-auth/crypto";
 
-test.use({ trace: "off" });
+test.use({ trace: "off", screenshot: "off", video: "off" });
 
 test("AI connections are scoped, revocable and cannot approve their own proposals", async ({ page, baseURL }, testInfo) => {
   test.setTimeout(90_000);
@@ -31,29 +31,47 @@ test("AI connections are scoped, revocable and cannot approve their own proposal
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Connect your AI" })).toBeVisible({ timeout: 20_000 });
-    for (const width of [390, 1440]) {
+    for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`connections-${width}.png`), fullPage: true });
     }
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-    await page.getByLabel("Connection name").fill("My coding agent");
+    const identity = { name: "Test", projectId: first.id, days: 7 };
+    for (const data of [{ ...identity, mode: "FULL" }, { ...identity, mode: "READ_ONLY", scopes: ["profile"] }]) {
+      expect((await page.request.post("/api/builder/ai/connections", { headers: { origin: baseURL }, data })).status()).toBe(400);
+    }
+    await expect(page.getByRole("radio", { name: "Ask Before Acting" })).toBeChecked();
     await page.getByLabel("App access").selectOption(first.id);
-    await page.getByText("Optional tools", { exact: false }).click();
-    await page.getByLabel("Propose app creation and profile edits").check();
+    await page.getByRole("radio", { name: "Full Access" }).check();
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByRole("button", { name: "Grant Full Access" })).toBeVisible();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByRole("radio", { name: "Ask Before Acting" }).check();
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByLabel("Connection name").fill("My coding agent");
     await page.getByRole("button", { name: "Create token" }).click();
     const token = await page.getByLabel("Connection token").inputValue();
     const record = await db.aiConnection.findFirstOrThrow({ where: { userId: owner.id } });
+    expect(record.mode).toBe("ASK");
     expect(record.tokenHash).not.toBe(token);
+    await expect(page.getByRole("button", { name: "Let my AI set this up" })).toBeVisible();
+    for (const width of [320, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.screenshot({ path: testInfo.outputPath(`setup-${width}.png`), fullPage: true, mask: [page.getByLabel("Connection token")] });
+    }
+    await page.getByRole("button", { name: "Check connection" }).click();
+    await expect(page.getByText("Not connected yet. Check your token and server settings.")).toBeVisible();
     const headers = { origin: baseURL, authorization: "Bearer " + token };
     const call = (tool: string, data = {}) => page.request.post("/api/ai/" + tool, { headers, data });
     const decide = "/api/builder/ai/decide";
     expect((await page.request.post("/api/ai/list_apps", { data: {} })).status()).toBe(401);
     expect((await (await call("list_apps")).json()).apps.map((app: { id: string }) => app.id)).toEqual([first.id]);
+    await page.getByRole("button", { name: "Check connection" }).click();
+    await expect(page.getByText("Connected to SeekerHub")).toBeVisible();
     expect((await call("get_feedback", { projectId: other.id })).status()).toBe(404);
-    for (const tool of ["create_app", "start_upload", "upload_image", "get_feedback_screenshot", "publish_build", "request_retest"]) {
-      expect((await call(tool, { projectId: first.id })).status(), tool).toBe(403);
-    }
+    expect((await call("create_app", { name: "Outside scope" })).status()).toBe(403);
     const propose = (projectId: string) => call("update_listing", { projectId, name: "Solar Pines", description: "New description" });
     expect((await propose(other.id)).status()).toBe(403);
     const { actionId } = await (await propose(first.id)).json();
@@ -74,6 +92,9 @@ test("AI connections are scoped, revocable and cannot approve their own proposal
     const pending = await (await propose(first.id)).json();
     await page.reload();
     await expect(page.getByLabel("Connection token")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Recent activity" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Needs your approval" })).toBeVisible();
+    await expect(page.getByText("List apps", { exact: true })).toBeVisible();
     page.once("dialog", dialog => dialog.accept());
     await page.getByRole("button", { name: "Revoke" }).click();
     await expect(page.getByText("No active tokens.", { exact: false })).toBeVisible();

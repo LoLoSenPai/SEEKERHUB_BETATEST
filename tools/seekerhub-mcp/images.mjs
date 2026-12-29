@@ -12,7 +12,7 @@ export function screenshot({ data, mimeType }) {
   const bytes = typeof data === "string" && data.length <= MAX_IMAGE * 4 / 3
     ? Buffer.from(data, "base64") : null;
   if (!bytes || !mimeType || imageType(bytes) !== mimeType || bytes.toString("base64") !== data) {
-    throw new PublicError("INVALID_SCREENSHOT", "Capture invalide ou trop volumineuse.");
+    throw new PublicError("INVALID_SCREENSHOT", "Invalid or oversized screenshot.");
   }
   return { type: "image", data, mimeType };
 }

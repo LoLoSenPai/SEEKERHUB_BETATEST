@@ -239,6 +239,7 @@ model AiConnection {
   name       String
   tokenHash  String     @unique
   scopes     String[]
+  mode       String     @default("LEGACY")
   createdAt  DateTime   @default(now())
   expiresAt  DateTime
   revokedAt  DateTime?
@@ -257,9 +258,14 @@ model AiAction {
   tool         String
   payload      Json
   fingerprint  String
+  projectId    String?
+  projectName  String?
+  uploadSessionId String? @unique
+  dedupeKey    String? @unique
   status       String       @default("PENDING")
   resultPath   String?
   createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @default(now()) @updatedAt
   expiresAt    DateTime
   connection   AiConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
 

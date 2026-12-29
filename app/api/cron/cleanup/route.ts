@@ -22,7 +22,16 @@ export async function GET(request: Request) {
     }
     const [cleanup] = await Promise.all([
       runStorageCleanup(),
-      prisma.aiAction.deleteMany({ where: { expiresAt: { lt: new Date(Date.now() - 86_400_000) } } })
+      prisma.aiAction.updateMany({
+        where: { status: { in: ["PENDING", "APPROVED", "QUEUED"] }, expiresAt: { lte: new Date() } },
+        data: { status: "EXPIRED", payload: {} },
+      }).catch(() => logger.warn("ai.expiry_failed")),
+      // A stopped worker may have committed the change before recording the result.
+      prisma.aiAction.updateMany({
+        where: { status: "PROCESSING", expiresAt: { lte: new Date(Date.now() - 300_000) } },
+        data: { status: "UNKNOWN", payload: {} },
+      }).catch(() => logger.warn("ai.processing_cleanup_failed")),
+      prisma.aiAction.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 30 * 86_400_000) } } })
         .catch(() => logger.warn("ai.cleanup_failed")),
       maintainNotifications().catch(() => logger.warn("notifications.maintenance_failed")),
     ]);

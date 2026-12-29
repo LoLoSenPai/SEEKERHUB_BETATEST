@@ -255,7 +255,11 @@ integration("PostgreSQL notification outbox", () => {
     await queueNotification(db, activity, new Date(sentAt - hour));
     await queueNotification(db, activity);
     // PostgreSQL defaults are independent of the mocked JS clock.
-    await db.notificationJob.updateMany({ where: { subjectId: id }, data: { createdAt: new Date(sentAt - 1) } });
+    for (const availableAt of [new Date(sentAt - hour), new Date(sentAt)]) {
+      await db.notificationJob.updateMany({
+        where: { subjectId: id, availableAt }, data: { createdAt: availableAt },
+      });
+    }
     await drain();
     expect(await jobs()).toMatchObject([{ outcome: "sent" }, { outcome: "grouped" }]);
     vi.setSystemTime(boundary);

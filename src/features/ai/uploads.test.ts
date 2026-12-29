@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as webStart } from "@/app/api/uploads/releases/route";
 import { POST as webFinalize } from "@/app/api/uploads/releases/[sessionId]/finalize/route";
@@ -6,22 +7,27 @@ import { readInvitationDraft } from "@/src/features/releases/publication-context
 import { publishReleaseInputSchema } from "@/src/features/releases/publish-input";
 import { copyPolicy } from "@/src/features/releases/release-wizard";
 import { aiUpload } from "./uploads";
+import { prepareUploadReview } from "./upload-approval";
 
 const db = vi.hoisted(() => ({
+  aiAction: { findFirst: vi.fn(), updateMany: vi.fn() },
+  projectMedia: { findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
+  $queryRaw: vi.fn(),
   appProject: { findFirst: vi.fn(), update: vi.fn() },
-  builderProfile: { findUnique: vi.fn(), update: vi.fn() },
+  builderProfile: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   releaseUploadSession: {
     count: vi.fn(), create: vi.fn(), findFirst: vi.fn(), findUniqueOrThrow: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn(),
   },
   release: { count: vi.fn(), create: vi.fn() },
   buildAsset: { create: vi.fn(), findUnique: vi.fn() },
   accessPolicy: { create: vi.fn() },
-  storageDeletionTask: { upsert: vi.fn(), deleteMany: vi.fn() },
+  storageDeletionTask: { upsert: vi.fn(), deleteMany: vi.fn(), delete: vi.fn() },
   auditLog: { create: vi.fn() },
 }));
 const mocks = vi.hoisted(() => ({
   sign: vi.fn(), inspect: vi.fn(), head: vi.fn(), download: vi.fn(), put: vi.fn(),
   auth: vi.fn(), rate: vi.fn(), store: vi.fn(), normalize: vi.fn(),
+  reserveMedia: vi.fn(), putMedia: vi.fn(), queue: vi.fn(),
 }));
 vi.mock("@/src/lib/db", () => ({ prisma: { ...db, $transaction: (fn: (tx: typeof db) => unknown) => fn(db) } }));
 vi.mock("@/src/lib/session", () => ({ requireBuilderApiSession: mocks.auth }));
@@ -33,15 +39,19 @@ vi.mock("@/src/lib/storage/s3", () => ({
   createSignedUploadUrl: mocks.sign, downloadObjectToFile: mocks.download, uploadInspectedApk: mocks.put,
   headObject: mocks.head, getBucketName: () => "private",
 }));
-vi.mock("@/src/features/project-media/service", () => ({ storeProjectMedia: mocks.store }));
+vi.mock("@/src/lib/storage/project-media", () => ({ uploadNormalizedMedia: mocks.putMedia }));
+vi.mock("@/src/features/project-media/service", () => ({
+  storeProjectMedia: mocks.store, reserveMediaQuota: mocks.reserveMedia, lockOwnedMediaProject: vi.fn(),
+  hasApprovedMediaReference: vi.fn(), queueMediaDeletion: mocks.queue,
+}));
 vi.mock("@/src/features/project-media/normalize", () => ({ normalizeProjectMedia: mocks.normalize }));
 vi.mock("@/src/lib/logger", () => ({ logger: { error: vi.fn() } }));
 
 const projectId = "cm12345678901234567890123";
 const other = "cm12345678901234567890124";
 const sessionId = "cm12345678901234567890125";
-const grant = { userId: "owner", projectId };
-const project = { id: projectId, ownerId: "owner", deletedAt: null, publisherName: "Studio", androidPackageName: "org.app" };
+const grant = { id: "connection", mode: "LEGACY", userId: "owner", projectId };
+const project = { id: projectId, name: "Sample", ownerId: "owner", deletedAt: null, publisherName: "Studio", androidPackageName: "org.app" };
 const start = { projectId, fileName: "build.apk", fileSize: 123, changelog: " Test login " };
 const finalize = { projectId, sessionId };
 const metadata = {
@@ -55,12 +65,14 @@ function post(tool: string, input: unknown, scope: string | null = projectId) {
   return aiUpload(tool, new Request("https://example.test/api/ai/" + tool, {
     method: "POST", body: JSON.stringify(input),
     headers: { "content-type": "application/json", "x-user-id": "forged", "x-project-id": other },
-  }), { userId: grant.userId, projectId: scope });
+  }), { ...grant, projectId: scope });
 }
 
 beforeEach(() => {
   vi.resetAllMocks();
   db.appProject.findFirst.mockResolvedValue(project);
+  db.projectMedia.findMany.mockResolvedValue([]);
+  db.builderProfile.updateMany.mockResolvedValue({ count: 1 });
   db.builderProfile.findUnique.mockResolvedValue({
     status: "ACTIVE", maxApkBytes: 200n, maxStorageBytes: 500n, reservedStorageBytes: 0n, usedStorageBytes: 0n, maxStoredReleases: 2,
   });
@@ -247,5 +259,249 @@ describe("MCP project images", () => {
     expect((await aiUpload("upload_image", image("OTHER"), grant)).status).toBe(400);
     expect(mocks.normalize).not.toHaveBeenCalled();
     expect(mocks.store).not.toHaveBeenCalled();
+  });
+});
+
+const ask = { ...grant, mode: "ASK" };
+const approvalId = "cm12345678901234567890126";
+const approvedHeader = { "X-SeekerHub-Approval": approvalId };
+const apk = { ...start, kind: "APK", sha256: "ab".repeat(32) };
+const png = Buffer.from("89504e470d0a1a0a00", "hex");
+const icon = {
+  projectId, kind: "ICON", fileName: "icon.png", fileSize: png.length,
+  sha256: createHash("sha256").update(png).digest("hex"),
+};
+
+function reverseKeys(value: unknown): unknown {
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).reverse().map(([k, v]) => [k, reverseKeys(v)]));
+}
+
+describe("ASK upload consent", () => {
+  it.each([
+    { ...apk, sha256: apk.sha256.toUpperCase(), testingFocus: "Login" },
+    { ...apk, visibility: "UNLISTED", requireVerifiedSeeker: true, testingFocus: " Login ", expiresAt: "2099-01-01T04:00:00+02:00" },
+    { ...apk, visibility: "PUBLIC", category: "GAMES", testingFocus: " Login ", publisherName: " My Studio " },
+    icon, { ...icon, kind: "SCREENSHOT", replaceId: "old" },
+  ])("has stable JSON and fingerprint after a JSONB round trip: $kind", async value => {
+    db.projectMedia.findMany.mockResolvedValue([{ id: "old", position: 0, status: "READY" }]);
+    const first = await prepareUploadReview(value, ask);
+    const second = await prepareUploadReview(reverseKeys(JSON.parse(JSON.stringify(first.data))), ask);
+    const fingerprint = ({ data, fields }: typeof first) => createHash("sha256")
+      .update(JSON.stringify({ tool: "prepare_upload", data, review: { fields } })).digest("hex");
+    expect(fingerprint(second)).toEqual(fingerprint(first));
+    expect(first.fields).toMatchObject({
+      App: project.name, File: value.fileName, Size: value.fileSize + " bytes", "SHA-256": value.sha256.toLowerCase(),
+    });
+    if (value.kind === "APK") {
+      expect(first.fields["Release notes"]).toBe("Test login");
+      expect(first.fields.Audience).toBeTruthy();
+      if ("visibility" in value && value.visibility === "UNLISTED") {
+        expect(first.fields).toMatchObject({
+          Publisher: "Studio", Category: "OTHER", Audience: "Verified Seeker Genesis Token",
+          Deadline: "2099-01-01T02:00:00.000Z", "Testing focus": "Login",
+        });
+      }
+    } else expect(first.fields.Change).toBe("Replace image old");
+  });
+
+  it("rejects malformed or out-of-scope requests at review time", async () => {
+    for (const bad of [
+      { ...apk, fileName: "../build.apk" }, { ...icon, fileName: "C:\\icon.png" }, { ...icon, fileName: "app.apk" },
+      { ...icon, sha256: "x".repeat(64) }, { ...apk, sha256: "" }, { ...icon, fileSize: 4000000 },
+      { ...apk, replaceId: "old" }, { ...icon, changelog: "notes" }, { ...icon, replaceId: "missing" },
+      { ...apk, projectId: other }, { ...apk, visibility: "PUBLIC" },
+    ]) await expect(prepareUploadReview(bad, ask)).rejects.toThrow();
+    db.appProject.findFirst.mockResolvedValueOnce(null);
+    await expect(prepareUploadReview(icon, { ...ask, projectId: null })).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+function apkRequest(input: unknown = start, headers: HeadersInit = approvedHeader, connection = ask) {
+  return aiUpload("start_upload", new Request("https://example.test/start", {
+    method: "POST", headers, body: JSON.stringify(input),
+  }), connection);
+}
+function finish(connection = ask) {
+  return aiUpload("finalize_upload", new Request("https://example.test/finish", {
+    method: "POST", body: JSON.stringify(finalize),
+  }), connection);
+}
+function imageRequest(body = png, params = "", headers: HeadersInit = approvedHeader) {
+  return aiUpload("upload_image", new Request(`https://example.test/image?projectId=${projectId}&kind=ICON${params}`, {
+    method: "POST", body: new Uint8Array(body),
+    headers: { "content-type": "image/png", "content-length": String(body.length), ...headers },
+  }), ask);
+}
+
+async function approve(value: unknown) {
+  const { data } = await prepareUploadReview(value, ask);
+  const action = {
+    id: approvalId, tool: "prepare_upload", projectId, status: "APPROVED", connectionId: ask.id,
+    uploadSessionId: null as string | null, payload: reverseKeys(data), updatedAt: new Date(), fingerprint: "review",
+    expiresAt: new Date(Date.now() + 60_000),
+  };
+  function matches(where: Record<string, unknown>) {
+    return Object.entries(where).every(([key, expected]) => {
+      if (key === "expiresAt") return !expected || action.expiresAt > (expected as { gt: Date }).gt;
+      if (key === "connection") return (expected as { userId: string }).userId === ask.userId;
+      return action[key as keyof typeof action] === expected;
+    });
+  }
+  db.aiAction.findFirst.mockImplementation(({ where }) => matches(where) ? { ...action } : null);
+  db.aiAction.updateMany.mockImplementation(({ where, data }) => {
+    if (!matches(where)) return { count: 0 };
+    Object.assign(action, data);
+    return { count: 1 };
+  });
+  return action;
+}
+
+async function started() {
+  const action = await approve(apk);
+  expect((await apkRequest()).status).toBe(200);
+  expect(action).toMatchObject({ status: "PROCESSING", uploadSessionId: sessionId });
+  const { data } = session.create.mock.calls[0][0];
+  const draftJson = JSON.parse(JSON.stringify(session.updateMany.mock.calls[0][0].data.draftJson));
+  const upload = { ...data, id: sessionId, draftJson, project };
+  session.findFirst.mockResolvedValue(upload);
+  mocks.inspect.mockResolvedValue({ ...metadata, sha256Checksum: apk.sha256 });
+  return { action, upload };
+}
+
+describe("ASK upload execution", () => {
+  it("denies missing, foreign, pending, expired and mismatched approvals before reservation", async () => {
+    const action = await approve(apk);
+    expect((await apkRequest(start, {})).status).toBe(403);
+    expect((await imageRequest(png, "", {})).status).toBe(403);
+    expect((await apkRequest(start, approvedHeader, { ...ask, id: "another" })).status).toBe(403);
+    action.status = "PENDING";
+    expect((await apkRequest()).status).toBe(403);
+    action.status = "APPROVED";
+    for (const change of [{ fileName: "other.apk" }, { fileSize: 124 }, { changelog: "New" }, { maxUses: 2 },
+      { requireLinkedWallet: true }, { testingFocus: "Login" }, { visibility: "UNLISTED", testingFocus: "Login" }]) {
+      expect((await apkRequest({ ...start, ...change })).status).toBe(409);
+    }
+    expect((await imageRequest()).status).toBe(409);
+    action.expiresAt = new Date(0);
+    expect((await apkRequest()).status).toBe(403);
+    expect(mocks.sign).not.toHaveBeenCalled();
+    expect(session.create).not.toHaveBeenCalled();
+    expect(mocks.normalize).not.toHaveBeenCalled();
+  });
+
+  it("claims once before signing and refuses to return a URL on binding failure", async () => {
+    const action = await approve(apk);
+    const results = await Promise.all([apkRequest(), apkRequest()]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 403]);
+    expect(mocks.sign).toHaveBeenCalledTimes(1);
+    expect(action.uploadSessionId).toBe(sessionId);
+    await approve(apk);
+    session.updateMany.mockResolvedValueOnce({ count: 0 });
+    const denied = await apkRequest();
+    expect(denied.status).toBe(409);
+    expect(await denied.text()).not.toContain("storage.test");
+  });
+
+  it("requires the same connection and draft before inspection and before returning a completed retry", async () => {
+    const { action, upload } = await started();
+    session.findFirst.mockResolvedValueOnce({ ...upload, draftJson: session.create.mock.calls[0][0].data.draftJson });
+    expect((await finish()).status).toBe(403);
+    session.findFirst.mockResolvedValueOnce({ ...upload, draftJson: { ...upload.draftJson, changelog: "changed" } });
+    expect((await finish()).status).toBe(409);
+    session.findFirst.mockResolvedValueOnce({ ...upload, project: { ...project, name: "Renamed" } });
+    expect((await finish()).status).toBe(409);
+    expect((await finish({ ...ask, id: "different" })).status).toBe(403);
+    expect((await finish(grant)).status).toBe(403);
+    expect(mocks.download).not.toHaveBeenCalled();
+    mocks.download.mockRejectedValueOnce(new Error("temporary"));
+    expect((await finish()).status).toBe(500);
+    expect(action.status).toBe("PROCESSING");
+    expect(await (await finish()).json()).toEqual(result);
+    expect(action.status).toBe("COMPLETED");
+    session.findFirst.mockResolvedValue({ ...upload, completedAt: new Date() });
+    db.buildAsset.findUnique.mockResolvedValue({ ...metadata, releaseId: "release",
+      release: { ...metadata, projectId, project, createdById: ask.userId } });
+    expect((await finish({ ...ask, id: "different" })).status).toBe(403);
+    expect(await (await finish()).json()).toEqual(result);
+    expect(db.release.create).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { change: { sha256Checksum: "00".repeat(32) }, code: "UPLOAD_DIGEST_MISMATCH" },
+    { change: { fileSizeBytes: 124n }, code: "UPLOAD_SIZE_MISMATCH" },
+    { change: { detectedMimeType: "image/png" }, code: "INVALID_APK_TYPE" },
+  ])("rejects $code before writing the immutable APK", async ({ change, code }) => {
+    const { action } = await started();
+    mocks.inspect.mockResolvedValue({ ...metadata, sha256Checksum: apk.sha256, ...change });
+    expect(await (await finish()).json()).toMatchObject({ code });
+    expect(action.status).toBe("FAILED");
+    expect(mocks.put).not.toHaveBeenCalled();
+    expect(db.release.create).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the inspected APK differs, including an immutable recovery", async () => {
+    const { action } = await started();
+    mocks.head.mockResolvedValueOnce({});
+    mocks.inspect.mockResolvedValue(metadata);
+    expect((await finish()).status).toBe(409);
+    expect(action.status).toBe("FAILED");
+    expect((await finish()).status).toBe(403);
+    expect(mocks.put).not.toHaveBeenCalled();
+    expect(db.release.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects an expired approval before inspection", async () => {
+    const { action } = await started();
+    action.expiresAt = new Date(0);
+    expect((await finish()).status).toBe(403);
+    expect(mocks.download).not.toHaveBeenCalled();
+  });
+
+  it("round trips a beta and blocks a changed publisher default", async () => {
+    const options = { visibility: "UNLISTED", testingFocus: " Login ", requireVerifiedSeeker: true };
+    await approve({ ...apk, ...options });
+    db.appProject.findFirst.mockResolvedValueOnce({ ...project, publisherName: "Changed" });
+    expect((await apkRequest({ ...start, ...options })).status).toBe(409);
+    expect(mocks.sign).not.toHaveBeenCalled();
+    expect((await apkRequest({ ...start, ...options })).status).toBe(200);
+  });
+
+  it("binds bytes, MIME and implicit replacements before normalizing or storing", async () => {
+    const action = await approve(icon);
+    expect((await imageRequest(png, "&replaceId=new")).status).toBe(409);
+    expect((await imageRequest(png, "", { ...approvedHeader, "content-type": "image/jpeg" })).status).toBe(409);
+    expect((await imageRequest(png.subarray(0, 8))).status).toBe(409);
+    db.projectMedia.findMany.mockResolvedValueOnce([{ id: "new", status: "READY", position: 0 }]);
+    expect((await imageRequest()).status).toBe(409);
+    const changed = Buffer.from(png);
+    changed[8]++;
+    expect((await imageRequest(changed)).status).toBe(409);
+    expect(action.status).toBe("FAILED");
+    expect(mocks.normalize).not.toHaveBeenCalled();
+    expect(mocks.reserveMedia).not.toHaveBeenCalled();
+    expect(mocks.putMedia).not.toHaveBeenCalled();
+  });
+
+  it("refuses a concurrent replacement under lock, then permits a fresh single use", async () => {
+    const media = { projectId, kind: "ICON", id: "icon", position: 0, replacesId: null, storageKey: "key",
+      expiresAt: new Date(Date.now() + 60_000), status: "PENDING", fileSizeBytes: 4n };
+    mocks.normalize.mockResolvedValue({ data: Buffer.from("webp"), width: 512, height: 512 });
+    mocks.reserveMedia.mockResolvedValue(media);
+    db.$queryRaw.mockResolvedValueOnce([{ ...media, replacesId: "new" }]).mockResolvedValue([media]);
+    await approve(icon);
+    expect((await imageRequest()).status).toBe(409);
+    expect(mocks.putMedia).not.toHaveBeenCalled();
+    expect(mocks.queue).not.toHaveBeenCalled();
+    const action = await approve(icon);
+    expect(await (await imageRequest()).json()).toMatchObject({ projectId, mediaId: "icon" });
+    expect(action.status).toBe("COMPLETED");
+    expect((await imageRequest()).status).toBe(403);
+    expect(mocks.putMedia).toHaveBeenCalledExactlyOnceWith("key", Buffer.from("webp"));
+  });
+
+  it("keeps FULL independent of approvals", async () => {
+    expect((await apkRequest(start, {}, { ...grant, mode: "FULL" })).status).toBe(200);
+    expect(db.aiAction.findFirst).not.toHaveBeenCalled();
   });
 });

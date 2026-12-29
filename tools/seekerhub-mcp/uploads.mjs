@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, realpath } from "node:fs/promises";
 import path from "node:path";
-import { originFor, PublicError } from "./api.mjs";
+import { originFor, PublicError, UploadApproval } from "./api.mjs";
 import { imageType, MAX_IMAGE } from "./images.mjs";
 
 const APK = "application/vnd.android.package-archive";
@@ -57,14 +58,56 @@ async function inspectFile(dir, relative, apk) {
   }
 }
 
-async function withFile(relative, apk, send) {
-  const dir = process.env.SEEKERHUB_UPLOAD_DIR;
-  if (!dir) throw new PublicError("UPLOAD_DISABLED", "Définir SEEKERHUB_UPLOAD_DIR pour envoyer des fichiers.");
-  const file = await inspectFile(dir, relative, apk).catch(() => {
-    throw new PublicError("INVALID_FILE", "Fichier refusé : vérifier chemin relatif, format et taille.");
+async function digest(file, signal) {
+  const hash = createHash("sha256");
+  let bytes = 0;
+  for await (const chunk of file.stream()) {
+    signal.throwIfAborted();
+    bytes += chunk.length;
+    hash.update(chunk);
+  }
+  if (bytes !== file.size) throw new PublicError("INVALID_FILE", "File size changed during hashing.");
+  return hash.digest("hex");
+}
+
+async function upload(api, { filePath, approvalId, ...fields }, signal, apk) {
+  const { mode } = await api.getConnection(signal);
+  if (mode === "READ_ONLY") throw new PublicError("READ_ONLY", "This connection cannot upload files.");
+  if (!api.uploadDir) throw new PublicError("UPLOAD_DISABLED", "Set SEEKERHUB_UPLOAD_DIR to enable file uploads.");
+  const file = await inspectFile(api.uploadDir, filePath, apk).catch(() => {
+    throw new PublicError("INVALID_FILE", "File rejected. Check the relative path, format and size.");
   });
   try {
-    return await send(file);
+    const metadata = { ...fields, fileName: file.fileName, fileSize: file.size };
+    const approval = mode === "ASK" ? approvalId : undefined;
+    if (mode === "ASK" && !approval) {
+      const response = await api.post("prepare_upload", {
+        ...metadata, kind: apk ? "APK" : fields.kind, sha256: await digest(file, signal),
+      }, signal);
+      return new UploadApproval(response, api.origin);
+    }
+    if (!apk) return await api.postImage(fields, file, signal, approval);
+    const { sessionId, uploadUrl } = await api.post("start_upload", metadata, signal, approval);
+    if (typeof sessionId !== "string" || !/^[\w.-]{1,256}$/.test(sessionId)) throw new Error();
+    const url = uploadTarget(uploadUrl, api.origin);
+    const response = await fetch(url, {
+      method: "PUT", redirect: "error", duplex: "half",
+      headers: { "Content-Type": APK, "Content-Length": String(file.size) },
+      body: file.stream(),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(30 * 60_000)]),
+    });
+    await response.body?.cancel();
+    if (!response.ok) throw new PublicError("PUT_FAILED", "Storage rejected the upload.");
+
+    const retry = { projectId: fields.projectId, sessionId };
+    try {
+      return await api.post("finalize_upload", retry, signal);
+    } catch (error) {
+      const problem = error instanceof PublicError ? error :
+        new PublicError("FINALIZE_FAILED", "Finalization was not confirmed.");
+      problem.retry = retry;
+      throw problem;
+    }
   } finally {
     await file.handle.close();
   }
@@ -83,34 +126,10 @@ export function uploadTarget(raw, origin) {
   return url;
 }
 
-export function uploadImage(api, { filePath, ...fields }, signal) {
-  return withFile(filePath, false, file => api.postImage(fields, file, signal));
+export function uploadImage(api, input, signal) {
+  return upload(api, input, signal, false);
 }
 
-export function uploadBuild(api, { filePath, ...fields }, signal) {
-  return withFile(filePath, true, async file => {
-    const { sessionId, uploadUrl } = await api.post("start_upload", {
-      ...fields, fileName: file.fileName, fileSize: file.size,
-    }, signal);
-    if (typeof sessionId !== "string" || !/^[\w.-]{1,256}$/.test(sessionId)) throw new Error();
-    const url = uploadTarget(uploadUrl, api.origin);
-    const response = await fetch(url, {
-      method: "PUT", redirect: "error", duplex: "half",
-      headers: { "Content-Type": APK, "Content-Length": String(file.size) },
-      body: file.stream(),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(30 * 60_000)]),
-    });
-    await response.body?.cancel();
-    if (!response.ok) throw new PublicError("PUT_FAILED", "Transfert refusé par le stockage.");
-
-    const retry = { projectId: fields.projectId, sessionId };
-    try {
-      return await api.post("finalize_upload", retry, signal);
-    } catch (error) {
-      const problem = error instanceof PublicError ? error :
-        new PublicError("FINALIZE_FAILED", "Finalisation non confirmée.");
-      problem.retry = retry;
-      throw problem;
-    }
-  });
+export function uploadBuild(api, input, signal) {
+  return upload(api, input, signal, true);
 }

@@ -12,6 +12,19 @@ test("homepage explains the product without a role-selection gate", async ({ pag
   for (const name of ["Upload", "Share", "Improve"]) await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 });
 
+test("only explicit theme choices persist across page loads", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  const toggle = page.getByRole("button", { name: "Switch to light theme" });
+  await expect(toggle).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("seekerhub-theme"))).toBeNull();
+  await toggle.click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Switch to dark theme" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+});
+
 test("legacy intents open the same account entry instead of role tabs", async ({ page }) => {
   const pageErrors: Error[] = [];
   page.on("pageerror", (error) => pageErrors.push(error));

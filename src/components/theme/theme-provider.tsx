@@ -23,31 +23,37 @@ function getInitialTheme(): Theme {
     return fromDom;
   }
 
-  const stored = window.localStorage.getItem(STORAGE_KEY);
-  if (stored === "light" || stored === "dark") {
-    return stored;
+  try {
+    const stored = window.localStorage.getItem(STORAGE_KEY);
+    if (stored === "light" || stored === "dark") return stored;
+  } catch {
+    // Storage can be disabled. Fall back to the system preference.
   }
 
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(getInitialTheme);
+  const [theme, updateTheme] = useState<Theme>(getInitialTheme);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
-    window.localStorage.setItem(STORAGE_KEY, theme);
   }, [theme]);
 
-  const value = useMemo<ThemeContextValue>(
-    () => ({
-      theme,
-      setTheme,
-      toggleTheme: () => setTheme((current) => (current === "light" ? "dark" : "light")),
-    }),
-    [theme],
-  );
+  const value = useMemo<ThemeContextValue>(() => {
+    // Hydration must not overwrite a newer choice or persist the system default.
+    function setTheme(next: Theme) {
+      updateTheme(next);
+      try {
+        window.localStorage.setItem(STORAGE_KEY, next);
+      } catch {
+        // The current page still supports switching themes without storage.
+      }
+    }
+
+    return { theme, setTheme, toggleTheme: () => setTheme(theme === "light" ? "dark" : "light") };
+  }, [theme]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

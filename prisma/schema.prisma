@@ -121,6 +121,7 @@ model User {
   uploadSessions    ReleaseUploadSession[]
   walletChallenges  WalletChallenge[]
   builderProfile    BuilderProfile?
+  aiConnections     AiConnection[]
   auditLogs         AuditLog[]             @relation("AuditActor")
 
   @@index([isAnonymous])
@@ -225,9 +226,45 @@ model AppProject {
   testerAccesses     TesterAccess[]
   uploadSessions     ReleaseUploadSession[]
   media              ProjectMedia[]
+  aiConnections      AiConnection[]
 
   @@index([ownerId])
   @@index([deletedAt, purgeAfter])
+}
+
+model AiConnection {
+  id         String     @id @default(cuid())
+  userId     String
+  projectId  String?
+  name       String
+  tokenHash  String     @unique
+  scopes     String[]
+  createdAt  DateTime   @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project    AppProject? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  actions    AiAction[]
+
+  @@index([userId, expiresAt])
+  @@index([projectId])
+}
+
+model AiAction {
+  id           String       @id @default(cuid())
+  connectionId String
+  tool         String
+  payload      Json
+  fingerprint  String
+  status       String       @default("PENDING")
+  resultPath   String?
+  createdAt    DateTime     @default(now())
+  expiresAt    DateTime
+  connection   AiConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([connectionId, createdAt])
+  @@index([expiresAt])
 }
 
 model ProjectMedia {

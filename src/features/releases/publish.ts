@@ -3,12 +3,14 @@ import { prisma } from "@/src/lib/db";
 import { AppError } from "@/src/lib/errors";
 import { createInviteToken, encryptInviteToken, hashInviteToken } from "@/src/lib/invite";
 import { isTransactionConflict } from "@/src/lib/prisma-errors";
-import { publishBeta } from "@/src/features/betas/publication";
+import { publishBeta, snapshot } from "@/src/features/betas/publication";
 import type { PublishReleaseInput } from "./publish-input";
 import { appWideCounts, previousRelease } from "./publication-context";
 import { existingTesters, needsConfirmation } from "./release-wizard";
 
-export async function publishRelease(userId: string, releaseId: string, input: PublishReleaseInput) {
+type ReviewedDraft = { updatedAt: string; projectUpdatedAt: string; mediaIds: string[] };
+
+export async function publishRelease(userId: string, releaseId: string, input: PublishReleaseInput, reviewed?: ReviewedDraft) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       return await prisma.$transaction(async (tx) => {
@@ -17,6 +19,11 @@ export async function publishRelease(userId: string, releaseId: string, input: P
           include: { buildAsset: true, project: true },
         });
         if (!release) throw new AppError("Draft not found.", 404, "DRAFT_NOT_FOUND");
+        if (reviewed && (release.status !== "DRAFT" || release.updatedAt.toISOString() !== reviewed.updatedAt ||
+            release.project.updatedAt.toISOString() !== reviewed.projectUpdatedAt ||
+            (input.invitation.beta && JSON.stringify((await snapshot(tx, release.project)).mediaIds) !== JSON.stringify(reviewed.mediaIds)))) {
+          throw new AppError("The reviewed draft or profile changed. Review it again.", 409, "DRAFT_CHANGED");
+        }
         if (release.status === "PUBLISHED") {
           const publication = await tx.auditLog.findFirst({ where: { action: "release.published", targetType: "Release", targetId: releaseId }, orderBy: { createdAt: "desc" }, select: { metadataJson: true } });
           const metadata = publication?.metadataJson;

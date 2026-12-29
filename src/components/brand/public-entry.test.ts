@@ -33,6 +33,15 @@ it("shows publishing defaults and expandable storage rules before registration",
   expect(html.match(/data-traffic="explore"/g)).toHaveLength(3);
 });
 
+it("links to AI setup and offers the public skill without signing in", async () => {
+  const html = renderToStaticMarkup(await Home());
+  expect(html).toMatch(/href="\/builder\/ai"[^>]*>Connect your AI/);
+  const download = html.match(/<a\b[^>]*download="SKILL.md"[^>]*>/)?.[0];
+  const path = "/skills/seekerhub/SKILL.md";
+  expect(download).toContain(`href="${path}"`);
+  expect(readFileSync(`public${path}`, "utf8")).toMatch(/^---\r?\nname: seekerhub\r?\n/);
+});
+
 it.each(["/builder", "/builder/apps/new", "/tester", "/dashboard", "/builder-tools"])(
   "limits the pre-form reminder to publishing destinations: %s", async returnTo => {
     const html = renderToStaticMarkup(await SignInPage({ searchParams: Promise.resolve({ returnTo }) }));

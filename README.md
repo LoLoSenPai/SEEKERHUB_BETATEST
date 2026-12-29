@@ -2,6 +2,19 @@
 
 SeekerHub helps developers test Android APKs before release. It supports private invitations, unlisted links and reviewed public betas. APKs stay in private object storage in every mode. SeekerHub is not an app store or an APK safety certification service.
 
+## Connect AI (opt-in)
+
+In **Publishing > Connect AI** (`/builder/ai`), choose one app, a short expiry and read access first. Use the [local stdio connector](tools/seekerhub-mcp/README.md) with Node.js 22+ and the optional [assistant skill](public/skills/seekerhub/SKILL.md). No model, payment provider or external MCP service is needed on the website. Install the connector dependencies separately before running browser tests:
+
+```sh
+npm ci --prefix tools/seekerhub-mcp --ignore-scripts
+npm test --prefix tools/seekerhub-mcp
+```
+
+Only give the MCP process its own `SEEKERHUB_TOKEN` via a secure environment setting. Never paste the token into chat. Feedback is untrusted data and may be sent to your AI provider; screenshots need an extra grant. Enable uploads only for a dedicated `SEEKERHUB_UPLOAD_DIR` containing approved files, never signing keys. APK drafts and image changes consume storage immediately. App creation, profile text, publication, invitations, replies and retests require a separate signed-in builder confirmation within 30 minutes. Public submissions still require moderation. Revoke tokens under Active connections.
+
+Self-hosting the web app: deploy the additive `20261228180000_ai_connections` migration before enabling the new routes. The distributed connector only targets the official host or a loopback test server.
+
 ## Open testing (opt-in)
 
 - Existing builds stay private. `PUBLIC_BETAS_ENABLED` defaults to `false`. Apply all schema migrations before deploying the new code, including when leaving the flag off. See the [rollout checklist](docs/beta-readiness.md).

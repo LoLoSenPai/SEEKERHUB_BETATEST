@@ -1,8 +1,8 @@
 import { authorizeMediaOwner, mediaApiError, mediaJson } from "@/src/features/project-media/http";
-import { normalizeProjectMedia } from "@/src/features/project-media/normalize";
 import { getProjectMedia } from "@/src/features/project-media/queries";
-import { deleteProjectMedia, reorderProjectMedia, storeProjectMedia } from "@/src/features/project-media/service";
-import { MAX_MEDIA_INPUT_BYTES, mediaIdSchema, parseMediaInput, readBoundedBody, reorderMediaSchema, uploadMediaSchema } from "@/src/features/project-media/validation";
+import { deleteProjectMedia, reorderProjectMedia } from "@/src/features/project-media/service";
+import { mediaUploadParams, uploadProjectMedia } from "@/src/features/project-media/upload";
+import { mediaIdSchema, parseMediaInput, readBoundedBody, reorderMediaSchema } from "@/src/features/project-media/validation";
 import { AppError } from "@/src/lib/errors";
 
 export const runtime = "nodejs";
@@ -19,16 +19,9 @@ export async function GET(request: Request) {
 // Raw one-image body, not multipart: reject length before any image/body parsing.
 export async function POST(request: Request) {
   try {
-    const params = new URL(request.url).searchParams;
-    const input = parseMediaInput(uploadMediaSchema, {
-      projectId: params.get("projectId"), kind: params.get("kind"),
-      ...(params.has("replaceId") ? { replaceId: params.get("replaceId") } : {}),
-    });
+    const input = mediaUploadParams(request);
     const userId = await authorizeMediaOwner(request, input.projectId);
-    if (!["image/jpeg", "image/png", "image/webp"].includes(request.headers.get("content-type") ?? "")) throw new AppError("Use a JPEG, PNG or WebP image.", 415, "INVALID_MEDIA_TYPE");
-    const body = await readBoundedBody(request, MAX_MEDIA_INPUT_BYTES);
-    const normalized = await normalizeProjectMedia(body, input.kind);
-    await storeProjectMedia({ userId, ...input, ...normalized });
+    await uploadProjectMedia(request, userId, input);
     return mediaJson({ media: await getProjectMedia(input.projectId) });
   } catch (error) { return mediaApiError(error); }
 }

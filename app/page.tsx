@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, ChevronDown, Compass } from "lucide-react";
+import { AiConnect } from "@/src/components/brand/ai-connect";
 import { BrandIcon } from "@/src/components/brand/brand-icon";
 import { BetaDemo } from "@/src/components/brand/beta-demo";
 import { BetaProgress } from "@/src/components/brand/beta-progress";
@@ -71,6 +72,7 @@ export default async function Home() {
           </article>)}
         </section>
         <BetaProgress />
+        <AiConnect />
         <section id="for-testers" className="home-faq home-wrap">
           <div>
             <div className="home-kicker">For testers</div>

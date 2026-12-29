@@ -133,6 +133,8 @@ export async function storeProjectMedia(input: {
     await tx.projectMedia.update({ where: { id: media.id }, data: { status: "READY", readyAt: new Date() } });
     await tx.storageDeletionTask.delete({ where: { storageKey: media.storageKey } });
   }, { timeout: 45_000, maxWait: 5_000 });
+  const { id, kind, position, width, height } = reserved;
+  return { id, kind, position, width, height };
 }
 
 export async function deleteProjectMedia(userId: string, projectId: string, id: string) {

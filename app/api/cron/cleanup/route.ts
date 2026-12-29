@@ -4,6 +4,7 @@ import { apiError, AppError } from "@/src/lib/errors";
 import { runStorageCleanup } from "@/src/lib/storage/cleanup";
 import { maintainNotifications } from "@/src/features/notifications/queue";
 import { logger } from "@/src/lib/logger";
+import { prisma } from "@/src/lib/db";
 
 export const maxDuration = 60;
 
@@ -21,6 +22,8 @@ export async function GET(request: Request) {
     }
     const [cleanup] = await Promise.all([
       runStorageCleanup(),
+      prisma.aiAction.deleteMany({ where: { expiresAt: { lt: new Date(Date.now() - 86_400_000) } } })
+        .catch(() => logger.warn("ai.cleanup_failed")),
       maintainNotifications().catch(() => logger.warn("notifications.maintenance_failed")),
     ]);
     return NextResponse.json(cleanup);

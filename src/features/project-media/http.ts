@@ -15,10 +15,14 @@ export function assertMediaOrigin(request: Request) {
 export async function authorizeMediaOwner(request: Request, projectId: string, mutation = true) {
   if (mutation) assertMediaOrigin(request);
   const session = await requireBuilderApiSession(request);
-  await consumeRateLimit({ request, userId: session.user.id, action: mutation ? "project-media.write" : "project-media.read", limit: mutation ? 30 : 120, windowMs: 10 * 60_000 });
-  const project = await prisma.appProject.findFirst({ where: { id: projectId, ownerId: session.user.id, deletedAt: null }, select: { id: true } });
-  if (!project) throw new AppError("Project not found.", 404, "PROJECT_NOT_FOUND");
+  await checkMediaOwner(request, session.user.id, projectId, mutation);
   return session.user.id;
+}
+
+export async function checkMediaOwner(request: Request, userId: string, projectId: string, mutation: boolean) {
+  await consumeRateLimit({ request, userId, action: mutation ? "project-media.write" : "project-media.read", limit: mutation ? 30 : 120, windowMs: 10 * 60_000 });
+  const project = await prisma.appProject.findFirst({ where: { id: projectId, ownerId: userId, deletedAt: null }, select: { id: true } });
+  if (!project) throw new AppError("Project not found.", 404, "PROJECT_NOT_FOUND");
 }
 
 export function mediaJson(data: unknown) {

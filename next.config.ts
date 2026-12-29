@@ -16,6 +16,7 @@ const apkWorkerFiles = [
 const nextConfig: NextConfig = {
   allowedDevOrigins: ["127.0.0.1"],
   outputFileTracingIncludes: {
+    "/api/ai/*": apkWorkerFiles,
     "/api/uploads/releases/*/finalize": apkWorkerFiles,
     "/api/releases/*/visibility": apkWorkerFiles,
     "/api/releases/*/verify": apkWorkerFiles,

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Compass, Grid2X2, MessageSquare, Trash2, UserRound } from "lucide-react";
+import { Compass, Grid2X2, MessageSquare, PlugZap, Trash2, UserRound } from "lucide-react";
 import { BrandIcon } from "@/src/components/brand/brand-icon";
 import { AccountMenu } from "@/src/components/layout/account-menu";
 import { WorkspaceSwitcher } from "@/src/components/layout/workspace-switcher";
@@ -10,6 +10,7 @@ import { cn } from "@/src/lib/utils";
 const builderItems = [
   { href: "/builder", label: "My apps", icon: Grid2X2 },
   { href: "/builder/feedback", label: "Feedback", icon: MessageSquare },
+  { href: "/builder/ai", label: "Connect AI", icon: PlugZap },
   { href: "/builder/trash", label: "Trash", icon: Trash2 },
 ];
 const exploreItem = { href: "/explore", label: "Explore", icon: Compass };
@@ -80,10 +81,10 @@ export function DashboardFrame({ kind, currentPath, title, subtitle, isGuest = f
       </div>
       <nav aria-label="Mobile workspace" className={cn(
         "fixed inset-x-0 bottom-0 z-40 grid border-t border-border bg-surface pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] lg:hidden",
-        items.length === 4 ? "grid-cols-4 px-1 text-center [overflow-wrap:anywhere]" : "grid-cols-3 gap-2 px-3",
+        items.length === 5 ? "grid-cols-5 text-center" : items.length === 4 ? "grid-cols-4 px-1 text-center [overflow-wrap:anywhere]" : "grid-cols-3 gap-2 px-3",
       )}>
         {items.map(({ href, label, icon: Icon }) => <Link key={href} href={href} aria-current={active(href) ? "page" : undefined} className={cn("flex min-h-14 flex-col items-center justify-center gap-1 text-xs", active(href) ? "font-extrabold text-brand" : "font-semibold hover:text-brand")}>
-          <span className="flex h-6 items-center justify-center has-[.link-progress]:[&>svg]:hidden"><Icon className="size-5" aria-hidden="true" /><LinkProgress label={label} /></span>{label}
+          <span className="flex h-6 items-center justify-center has-[.link-progress]:[&>svg]:hidden"><Icon className="size-5" aria-hidden="true" /><LinkProgress label={label} /></span>{href === "/builder/ai" ? "AI" : label}
         </Link>)}
       </nav>
     </div>

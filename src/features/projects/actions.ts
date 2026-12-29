@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/src/lib/db";
-import { createProjectWithinQuota } from "@/src/lib/project-quota";
+import { createProject, updateProjectProfile } from "./profile-mutations";
 import { requireBuilderSession } from "@/src/lib/session";
 import { projectInputSchema } from "@/src/lib/validation";
 
@@ -12,54 +12,25 @@ function asOptionalString(value: FormDataEntryValue | null) {
   return value.trim();
 }
 
-export async function createProjectAction(formData: FormData) {
-  const session = await requireBuilderSession();
-  const parsed = projectInputSchema.parse({
+function parseProfile(formData: FormData) {
+  return projectInputSchema.parse({
     name: formData.get("name"),
-    publisherName: asOptionalString(formData.get("publisherName")),
+    publisherName: formData.has("publisherName") ? asOptionalString(formData.get("publisherName")) : undefined,
     description: asOptionalString(formData.get("description")),
   });
+}
 
-  const project = await createProjectWithinQuota({
-    userId: session.user.id,
-    name: parsed.name,
-    publisherName: parsed.publisherName || null,
-    description: parsed.description || null,
-  });
-
+export async function createProjectAction(formData: FormData) {
+  const session = await requireBuilderSession();
+  const project = await createProject(session.user.id, parseProfile(formData));
   return { redirectTo: `/builder/apps/${project.slug}` };
 }
 
 export async function updateProjectAction(formData: FormData) {
   const session = await requireBuilderSession();
   const projectId = String(formData.get("projectId"));
-  const parsed = projectInputSchema.parse({
-    name: formData.get("name"),
-    publisherName: asOptionalString(formData.get("publisherName")),
-    description: asOptionalString(formData.get("description")),
-  });
-
-  const project = await prisma.appProject.findFirst({
-    where: { id: projectId, deletedAt: null },
-    select: { id: true, slug: true, ownerId: true },
-  });
-
-  if (!project || project.ownerId !== session.user.id) {
-    throw new Error("Project not found.");
-  }
-
-  await prisma.$transaction(async (tx) => {
-    await tx.appProject.update({
-      where: { id: project.id },
-      data: { name: parsed.name, description: parsed.description || null,
-        publisherName: formData.has("publisherName") ? parsed.publisherName || null : undefined },
-    });
-    await tx.auditLog.create({
-      data: { actorUserId: session.user.id, action: "project.updated", targetType: "AppProject", targetId: project.id },
-    });
-  });
-
-  revalidatePath(`/builder/apps/${project.slug}`, "layout");
+  const slug = await updateProjectProfile(session.user.id, projectId, parseProfile(formData));
+  revalidatePath(`/builder/apps/${slug}`, "layout");
 }
 
 export async function deleteProjectAction(formData: FormData) {

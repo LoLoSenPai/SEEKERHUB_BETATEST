@@ -61,6 +61,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm ci --prefix tools/seekerhub-mcp --ignore-scripts
+      - run: npm test --prefix tools/seekerhub-mcp
       - name: Start private object storage
         run: |
           docker run --detach --name seekerhub-minio --publish 127.0.0.1:9000:9000 \

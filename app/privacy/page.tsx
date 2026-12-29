@@ -15,6 +15,9 @@ export default function PrivacyPage() {
     <p>Reports, replies and retest results are shared with the publisher. You can turn off browser and operating system names before sending feedback. Optional screenshots are re-encoded without metadata. They are accessible for up to 30 days and queued for automatic removal after that.</p>
     <p>Only opt in to email on a report if you want reply and retest alerts. Turn them off in Feedback. Account verification, login and password recovery emails are separate.</p>
     <p>Publishers can opt in to grouped tester updates in Feedback. Listing decisions and distribution holds are separate service emails. Moderators receive alerts about submissions, reports and site feedback. Alerts link to your workspace rather than including messages, screenshots or APK links.</p>
+    <h2>Optional AI connections</h2>
+    <p>Publishers can connect their own assistant to app and build information and aggregate statistics. Separate permissions let it read reports, conversations and, optionally, attached screenshots. Their AI provider can process or retain this content. Avoid including personal information or secrets in reports and images.</p>
+    <p>Publishers can revoke tokens in Connect AI. This cancels pending requests but does not erase information already shared with an assistant.</p>
     <h2>Feedback about SeekerHub</h2>
     <p>Messages sent through our contact form go to SeekerHub administrators, not app publishers. A message may be linked to your account when signed in. We only offer a reply to your verified account email if you ask for one. Resolved messages are queued for deletion after 90 days.</p>
     <h2>Community activity</h2>

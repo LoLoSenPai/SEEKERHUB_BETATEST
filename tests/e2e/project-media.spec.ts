@@ -448,6 +448,7 @@ test("builder adds private app images and an invited tester can return to feedba
     await expect(guest.getByText("Thanks for testing the patch.", { exact: true }).filter({ visible: true })).toHaveCount(1);
     await expect(guest.getByText("Could you try saving again in 0.8.4?", { exact: true }).filter({ visible: true })).toHaveCount(1);
     await waitForWorkspaceAppearance(guest);
+    await expect(guest.locator("#workspace-content")).toHaveCount(1);
     await captureWorkspace(guest, testInfo.outputPath("conversation-390.png"));
     expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect((await new AxeBuilder({ page: guest }).analyze()).violations).toEqual([]);
@@ -470,6 +471,8 @@ test("builder adds private app images and an invited tester can return to feedba
     await guest.goto(baseUrl + "/tester/releases/" + patch.id);
     await guest.getByRole("button", { name: "Give feedback" }).click();
     const version = guest.getByLabel("Which build did you test?");
+    // Include hidden markup: hydration must leave only one feedback form.
+    await expect(version).toHaveCount(1);
     await expect(version).toHaveValue("");
     await version.selectOption(release.id);
     const description = "Tested the previous version on my phone.";

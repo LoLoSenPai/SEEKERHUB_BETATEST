@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
+import { mkdir } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
@@ -22,9 +21,8 @@ test("AI Connect: private APK publication and tester retest require browser appr
   const mcp = createMcp(origin, uploadDir);
   const apk = apkFixture();
   await mkdir(uploadDir, { recursive: true });
-  await writeFile(path.join(uploadDir, "trails.apk"), apk);
-  await sharp({ create: { width: 512, height: 512, channels: 3, background: "#168a78" } })
-    .png().toFile(path.join(uploadDir, "icon.png"));
+  const icon = await sharp({ create: { width: 512, height: 512, channels: 3, background: "#168a78" } })
+    .png().toBuffer();
 
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
   try {
@@ -63,7 +61,7 @@ test("AI Connect: private APK publication and tester retest require browser appr
 
     const changelog = "Save a hiking route, then reopen it offline.";
     const { releaseId } = await mcp.call("upload_build", {
-      projectId, filePath: "trails.apk", changelog, visibility: "PRIVATE", maxUses: 2,
+      projectId, filePath: await mcp.stage(projectId, "APK", "trails.apk", apk), changelog, visibility: "PRIVATE", maxUses: 2,
     });
     if (typeof releaseId !== "string" || !releaseId) throw new Error("Missing uploaded release ID");
     const build = { projectId, releaseId };
@@ -93,7 +91,8 @@ test("AI Connect: private APK publication and tester retest require browser appr
     });
 
     await test.step("Upload an app icon through MCP", async () => {
-      const image = await mcp.call("upload_image", { projectId, kind: "ICON", filePath: "icon.png" });
+      const filePath = await mcp.stage(projectId, "ICON", "icon.png", icon);
+      const image = await mcp.call("upload_image", { projectId, kind: "ICON", filePath });
       expect(image).toMatchObject({ projectId, mediaId: expect.any(String), kind: "ICON" });
       expect(await prisma.projectMedia.findFirstOrThrow({ where: { projectId, kind: "ICON" } }))
         .toMatchObject({ id: image.mediaId, status: "READY", width: 512, height: 512 });
@@ -168,18 +167,17 @@ test("AI Connect: private APK publication and tester retest require browser appr
       const { id: second } = await prisma.appProject.create({ data: {
         ownerId: builder.id, name: "Public Trails", publisherName: "Aster Labs", slug: slug + "-public",
       } });
-      await withAndroidSigner(async sign => {
-        await copyFile(sign(true).path, path.join(uploadDir, "public.apk"));
-      });
       const publicMcp = createMcp(origin, uploadDir);
       async function token(scopes: string[]) {
         return connectionToken(page, origin, { name: "Submission", projectId: second, days: 1, scopes });
       }
       try {
         await publicMcp.connect(await token(["builds", "images", "open"]));
-        const image = await publicMcp.call("upload_image", { projectId: second, kind: "ICON", filePath: "icon.png" });
+        const iconPath = await publicMcp.stage(second, "ICON", "icon.png", icon);
+        const image = await publicMcp.call("upload_image", { projectId: second, kind: "ICON", filePath: iconPath });
+        const filePath = await withAndroidSigner(sign => publicMcp.stage(second, "APK", "public.apk", sign(true).path));
         const draft = await publicMcp.call("upload_build", {
-          projectId: second, filePath: "public.apk", changelog, visibility: "PUBLIC",
+          projectId: second, filePath, changelog, visibility: "PUBLIC",
           category: "GAMES", testingFocus: "Test offline routes", requireVerifiedSeeker: true,
         });
         if (typeof draft.releaseId !== "string") throw new Error("Missing public draft");

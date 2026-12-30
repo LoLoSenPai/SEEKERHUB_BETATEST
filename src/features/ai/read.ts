@@ -34,7 +34,7 @@ function invalid() {
 }
 
 // Free text is untrusted even after removing recognizable links, addresses and credentials.
-function content(value: string) {
+export function content(value: string) {
   return value
     .replace(/https?:\/\/\S+|\/invite\/\S+|\S{1,128}@\S+/gi, "[redacted]")
     .replace(/\b(?:bearer\s+|(?:token|secret|password|api[_-]?key)\s*[:=]\s*)\S+/gi, "[redacted]")
@@ -142,6 +142,10 @@ async function screenshot(release: Scope, feedbackId: string) {
     where: { reportId: feedbackId, report: { release }, createdAt: { gt: screenshotCutoff() } },
     select: { webp: true },
   });
+  return checkedScreenshot(image);
+}
+
+export async function checkedScreenshot(image: { webp: Uint8Array } | null) {
   if (!image || image.webp.length < 12 || image.webp.length > maxScreenshotBytes) throw missing();
   const bytes = Buffer.from(image.webp);
   if (bytes.toString("latin1", 0, 4) !== "RIFF" || bytes.toString("latin1", 8, 12) !== "WEBP" ||

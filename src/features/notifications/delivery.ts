@@ -1,5 +1,8 @@
-import type { NotificationJob, Prisma } from "@prisma/client";
+import { type NotificationJob, Prisma } from "@prisma/client";
 import { openBetasEnabled, pendingReviews } from "@/src/features/betas/policy";
+import { eligible } from "@/src/features/store-feedback/catalog";
+import { isStoreImportEnabled } from "@/src/features/store-feedback/enabled";
+import { freshForMs } from "@/src/features/store-feedback/policy";
 import { sendTransactionalEmail } from "@/src/lib/email";
 import type { EmailInput } from "@/src/lib/email-template";
 import { getServerEnv } from "@/src/lib/env";
@@ -12,7 +15,32 @@ type Message = Pick<EmailInput, "to" | "section" | "subject" | "heading" | "text
 const moderatorFooter = "Sign in with an admin account to review this queue.";
 const publisherFooter = "You received this update because you manage this app.";
 
-async function resolveMessage(db: Prisma.TransactionClient, { kind, subjectId }: NotificationJob): Promise<Message | null> {
+async function storeRecipient(db: Prisma.TransactionClient, id: string, tester: boolean, since: Date) {
+  if (!isStoreImportEnabled()) return null;
+  const now = Date.now();
+  // One snapshot for consent, unread state and access. Existing participants
+  // can read private threads; no share token or external refresh is needed.
+  const [user] = await db.$queryRaw<{ email: string }[]>`
+    SELECT r.email FROM "User" r
+    WHERE r.id = ${id} AND NOT r."isAnonymous" AND r."emailVerified" AND EXISTS (
+      SELECT 1 ${eligible}
+        AND l."checkedAt" > ${new Date(now - freshForMs)} AND l."checkedAt" <= ${new Date(now + 30_000)}
+        ${tester ? Prisma.empty : Prisma.sql`AND l."ownerId" = r.id AND b."feedbackEmails"`}
+        AND EXISTS (
+          SELECT 1 FROM "StoreThread" t
+          WHERE t."projectId" = l."projectId" AND t."userId" <> l."ownerId" AND t."unreadAt" >= ${since}
+            ${tester ? Prisma.sql`AND t."userId" = r.id AND t."lastAuthor" = 'BUILDER' AND t."notifyByEmail"`
+              : Prisma.sql`AND t."lastAuthor" = 'TESTER'`}
+            AND NOT EXISTS (
+              SELECT 1 FROM "TesterAccess" a WHERE a."projectId" = l."projectId"
+                AND a."userId" IN (t."userId", l."ownerId") AND a."revokedAt" IS NOT NULL
+            )
+        )
+    )`;
+  return user && !needsAccountEmail(user.email) ? user : null;
+}
+
+async function resolveMessage(db: Prisma.TransactionClient, { kind, subjectId, createdAt }: NotificationJob): Promise<Message | null> {
   const moderator = getServerEnv().MODERATION_EMAIL;
   const id = { id: true } as const;
 
@@ -60,8 +88,18 @@ async function resolveMessage(db: Prisma.TransactionClient, { kind, subjectId }:
     builderProfile: { status: "ACTIVE" },
   } satisfies Prisma.UserWhereInput;
 
-  if (kind === "FEEDBACK") {
-    const user = await db.user.findFirst({
+  if (kind === "STORE_REPLY") {
+    const user = await storeRecipient(db, subjectId, true, createdAt);
+    return user && {
+      to: user.email, section: "Testing", subject: "New feedback updates",
+      text: "Open your feedback inbox to see what changed.",
+      path: "/tester/feedback", actionLabel: "View feedback",
+      footer: "You can turn off email updates in each conversation.",
+    };
+  }
+
+  if (kind === "FEEDBACK" || kind === "STORE_FEEDBACK") {
+    const user = kind === "STORE_FEEDBACK" ? await storeRecipient(db, subjectId, false, createdAt) : await db.user.findFirst({
       where: { id: subjectId, ...owner, builderProfile: { status: "ACTIVE", feedbackEmails: true } },
       select: { email: true },
     });
@@ -70,7 +108,7 @@ async function resolveMessage(db: Prisma.TransactionClient, { kind, subjectId }:
       to: user.email, section: "Publishing", subject: "New tester activity",
       text: "Check your inbox for new feedback, replies or retest results.",
       path: "/builder/feedback", actionLabel: "View feedback",
-      footer: "You can turn off tester updates at the top of your Feedback page.",
+      footer: "You can turn off tester updates on your Feedback page.",
     };
   }
 

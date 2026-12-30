@@ -1,4 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { constants } from "node:fs";
+import { copyFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
@@ -27,10 +29,17 @@ export function localEnvironment(baseURL?: string) {
   return { databaseUrl: DATABASE_URL, origin: app.origin, storageOrigin: storage.origin, bucket: S3_BUCKET };
 }
 
-export async function localBrowser(context: BrowserContext, origin: string) {
+export async function localBrowser(context: BrowserContext, origin: string, ...companions: string[]) {
+  const allowed = new Set([origin, ...companions]);
+  for (const value of allowed) {
+    const url = new URL(value);
+    if (url.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(url.hostname) || url.origin !== value) {
+      throw new Error("Only local browser origins are allowed.");
+    }
+  }
   const [a, b] = randomBytes(2);
   await context.setExtraHTTPHeaders({ "x-forwarded-for": `198.18.${a}.${b}` });
-  await context.route("**/*", route => new URL(route.request().url()).origin === origin
+  await context.route("**/*", route => allowed.has(new URL(route.request().url()).origin)
     ? route.continue() : route.abort());
 }
 
@@ -50,13 +59,12 @@ export async function createBuilder(prisma: PrismaClient, projectName: string) {
   } });
   return {
     id: userId, projectId, slug,
-    async signIn(page: Page) {
-      const projectPath = `/builder/apps/${slug}`;
-      await page.goto(`/sign-in?method=password&returnTo=${encodeURIComponent(projectPath)}`);
+    async signIn(page: Page, returnTo = `/builder/apps/${slug}`) {
+      await page.goto(`/sign-in?method=password&returnTo=${encodeURIComponent(returnTo)}`);
       await page.getByLabel("Email", { exact: true }).fill(email);
       await page.getByLabel("Password", { exact: true }).fill(password);
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
-      await expect(page).toHaveURL(new RegExp(projectPath), { timeout: 30_000 });
+      await expect(page).toHaveURL(url => url.pathname + url.search === returnTo, { timeout: 30_000 });
     },
   };
 }
@@ -81,7 +89,7 @@ export async function confirmAction(page: Page, origin: string, actionId: string
   expect((await decision).status()).toBe(200);
 }
 
-type Connection = { name: string; projectId: string | null; days: 1 | 7 } & (
+type Connection = { name: string; projectId: string | null; days: 1 | 7; includeStore?: true } & (
   { scopes: string[] } | { mode: "ASK" | "READ_ONLY" } | { mode: "FULL"; confirmFull: true }
 );
 
@@ -122,16 +130,40 @@ export function createMcp(origin: string, uploadDir: string) {
     return { data, isError: result.isError === true };
   }
 
+  async function call(name: string, args: Record<string, unknown>) {
+    const { data, isError } = await invoke(name, args);
+    if (isError) throw new Error(`${name}: ${errorCode(data)}`);
+    return data;
+  }
+
   return {
     connect: (token: string) => client.connect(new StdioClientTransport({
       command: process.execPath, args: [entry], stderr: "ignore",
       env: { SEEKERHUB_URL: origin, SEEKERHUB_TOKEN: token, SEEKERHUB_UPLOAD_DIR: uploadDir },
     })),
     close: () => client.close(),
-    async call(name: string, args: Record<string, unknown>) {
-      const { data, isError } = await invoke(name, args);
-      if (isError) throw new Error(`${name}: ${errorCode(data)}`);
-      return data;
+    call,
+    async storeImage(projectId: string, threadId: string) {
+      const result = await client.callTool({ name: "get_store_feedback_screenshot", arguments: { projectId, threadId } });
+      const [image, warning] = result.content;
+      if (result.isError || image?.type !== "image" || image.mimeType !== "image/webp" || warning?.type !== "text") {
+        throw new Error("Missing Store image or untrusted data notice");
+      }
+      return Buffer.from(image.data, "base64");
+    },
+    async stage(projectId: string, kind: "APK" | "ICON" | "SCREENSHOT", fileName: string, source: Buffer | string) {
+      const reserved = await call("reserve_upload", { projectId, kind, fileName });
+      const { relativeDir, filePath } = reserved;
+      if (reserved.projectId !== projectId || reserved.kind !== kind ||
+          typeof relativeDir !== "string" || !/^\.sh-[a-f0-9]{32}$/.test(relativeDir) ||
+          !/^[a-z0-9_-]+\.(apk|png)$/i.test(fileName) || typeof filePath !== "string" ||
+          filePath !== relativeDir + "/" + fileName) {
+        throw new Error("Invalid MCP upload reservation");
+      }
+      const destination = path.join(uploadDir, filePath);
+      if (typeof source === "string") await copyFile(source, destination, constants.COPYFILE_EXCL);
+      else await writeFile(destination, source, { flag: "wx" });
+      return filePath;
     },
     async expectDenied(name: string, args: Record<string, unknown>, ...codes: string[]) {
       const { data, isError } = await invoke(name, args);

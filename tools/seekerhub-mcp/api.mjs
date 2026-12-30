@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { z } from "zod";
 
 const SITE = "https://seeker-hub.lololabs.xyz";
@@ -29,7 +30,7 @@ export class UploadApproval {
     this.actionId = approvalId.parse(response.actionId);
     this.reviewUrl = siteUrl(response.reviewUrl, origin);
     this.notice = "No file was sent. A human must approve this upload on SeekerHub. " +
-      "After approval, call the same tool with the same arguments and approvalId set to the returned actionId.";
+      "Check get_action for APPROVED, then repeat with the same file and arguments and approvalId set to actionId. Do not reserve again.";
   }
 }
 
@@ -114,5 +115,10 @@ export function createApi({ SEEKERHUB_TOKEN: token, SEEKERHUB_URL, SEEKERHUB_UPL
       { "Content-Type": file.type, "Content-Length": String(file.size) }, file.stream(), signal, approval);
   }
 
-  return { origin, post, postImage, serialize, getConnection, uploadDir };
+  // Authenticate local reservations across restarts without persisting the credential.
+  function localTag(...fields) {
+    return createHmac("sha256", token).update(JSON.stringify(["seekerhub-local-v1", origin, ...fields])).digest("hex");
+  }
+
+  return { origin, post, postImage, serialize, getConnection, uploadDir, localTag };
 }

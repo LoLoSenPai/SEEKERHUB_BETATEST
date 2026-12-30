@@ -11,6 +11,7 @@ import {
 } from "@/src/features/admin/actions";
 import { countPendingBetas } from "@/src/features/betas/admin-queries";
 import { openBetasEnabled } from "@/src/features/betas/policy";
+import { isStoreImportEnabled } from "@/src/features/store-feedback/enabled";
 import { prisma } from "@/src/lib/db";
 import { getServerEnv } from "@/src/lib/env";
 import { requireAdminSession } from "@/src/lib/session";
@@ -69,6 +70,9 @@ export default async function AdminPage({ searchParams }: Props = {}) {
         <div className="flex flex-wrap items-center gap-2">
           <Link href="/admin/impact" prefetch={false} className="rounded-xl px-3 py-3 text-sm font-bold text-brand hover:underline">Community impact</Link>
           <Link href="/admin/site-feedback" prefetch={false} className="rounded-xl px-3 py-3 text-sm font-bold text-brand hover:underline">Site feedback</Link>
+          {isStoreImportEnabled() && (
+            <Link href="/admin/store-imports" prefetch={false} className="rounded-xl px-3 py-3 text-sm font-bold text-brand hover:underline">Store imports</Link>
+          )}
           {pending !== null && (
             <Link href="/admin/betas" prefetch={false} className="rounded-xl bg-brand-soft px-3 py-3 text-sm font-bold text-brand hover:underline">
               Beta review ({pending} pending)

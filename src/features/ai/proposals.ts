@@ -9,11 +9,14 @@ import { publishReleaseInputSchema, type PublishReleaseInput } from "@/src/featu
 import { publishFromDashboard } from "@/src/features/releases/publish-from-dashboard";
 import { activeConnection, denied, grantFields, origin, type Grant } from "./connections";
 import { executeAction, proposalSchemas } from "./execute";
-import { actions, allowed, type Action } from "./permissions";
+import { actions, allowed, isStoreAction, type Action } from "./permissions";
+import { storeProposal, storeSchemas } from "./store";
+import { scheduleNotifications } from "@/src/features/notifications/queue";
 import { prepareUploadReview } from "./upload-approval";
 
 const schemas = {
   ...proposalSchemas,
+  ...storeSchemas,
   publish_build: z.strictObject({ projectId: z.string().cuid(), releaseId: z.string().cuid() }),
 };
 const missing = () => new AppError("This item is not available.", 404, "NOT_FOUND");
@@ -34,6 +37,11 @@ async function prepare(tool: Action, input: unknown, grant: Grant) {
     return { data, review, fingerprint };
   }
   if (!Object.hasOwn(schemas, tool) || !allowed(tool, grant.scopes, grant.projectId)) throw denied();
+  if (isStoreAction(tool)) {
+    const { data, fingerprint, fields } = await storeProposal(tool, input, grant);
+    const review: Review = { fields };
+    return { data, review, fingerprint, storeGrant: grant };
+  }
   const data = schemas[tool].parse(input);
   const fields: Record<string, string> = {};
   const review: Review = { fields };
@@ -229,7 +237,12 @@ async function runAction(request: Request, userId: string, actionId: string,
   const { tool, data, review: { publication, expectedUpdatedAt, expectedTargetVersionCode } } = proposal;
   let result: { url: string };
   try {
-    if (publication) {
+    if (isStoreAction(tool)) {
+      if (!proposal.storeGrant || proposal.storeGrant.userId !== userId) throw denied();
+      const { url, notify } = await storeProposal(tool, data, proposal.storeGrant, proposal.fingerprint);
+      if (notify) scheduleNotifications();
+      result = { url };
+    } else if (publication) {
       const { id, input, slug, mediaIds, projectUpdatedAt } = publication;
       await publishFromDashboard(userId, id, { ...input, confirmAudienceBroadening: true },
         { updatedAt: expectedUpdatedAt!, projectUpdatedAt, mediaIds });

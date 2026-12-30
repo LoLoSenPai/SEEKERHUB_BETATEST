@@ -133,5 +133,11 @@ export async function pruneRetention(now: Date) {
   if (expired.length) await prisma.feedbackScreenshot.deleteMany({
     where: { reportId: { in: expired.map(row => row.reportId) }, createdAt: { lt: completedTaskCutoff } },
   });
+  const expiredStore = await prisma.storeScreenshot.findMany({
+    where: { createdAt: { lt: completedTaskCutoff } }, select: { threadId: true }, take: BATCH_SIZE,
+  });
+  if (expiredStore.length) await prisma.storeScreenshot.deleteMany({
+    where: { threadId: { in: expiredStore.map(row => row.threadId) }, createdAt: { lt: completedTaskCutoff } },
+  });
   return { orphanReleasesPurged, projectsPurged };
 }

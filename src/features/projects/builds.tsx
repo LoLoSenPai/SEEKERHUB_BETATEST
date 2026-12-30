@@ -21,6 +21,8 @@ import { BuildPicker } from "./build-picker";
 import { BuildDetail, type OwnerBuild, TestNotes, AudienceDescription } from "./build-detail";
 import { TesterPreview } from "./tester-preview";
 import styles from "./builds.module.css";
+import { StorePanel } from "@/src/features/store-feedback/store-panel";
+import { storeSummaries } from "@/src/features/store-feedback/summaries";
 
 function versionInfo(build: ProjectWorkspace["releases"][number]) {
   if (build.status === "DRAFT") return { label: "Draft", icon: null };
@@ -92,11 +94,20 @@ export async function Builds({ slug, releaseId, invite, published }: {
   const { project, releases, latest, session } = await getProjectOverview(slug);
   const base = `/builder/apps/${project.slug}`;
   const selected = releaseId ?? latest?.id;
-  const [workspace, release] = await Promise.all([
+  const [workspace, release, store] = await Promise.all([
     getProjectWorkspace(slug),
     selected ? getReleaseForOwner(slug, selected, session.user.id) : null,
+    storeSummaries(session.user.id, project.id),
   ]);
+  const link = store.get(project.id);
+  const storePanel = link && <StorePanel link={link} hideIdentity={workspace.useStoreIcon && link.listingName === project.name} />;
   if (selected && !release) notFound();
+  if (!releases.length && link) return <>
+    {storePanel}
+    <h2 className="text-lg font-bold">Test a beta separately</h2>
+    <p className="my-3 text-sm text-muted-foreground">Want to test a different version? Upload a signed APK and choose its audience.</p>
+    <Link href={base + "/releases/new"} className={buttonVariants({ variant: "outline" })}>Upload beta APK<LinkProgress label="upload" /></Link>
+  </>;
   if (!releases.length) {
     return <section className="max-w-xl py-5">
       <PackageOpen aria-hidden="true" className="mb-4 size-8 text-brand" />
@@ -114,7 +125,7 @@ export async function Builds({ slug, releaseId, invite, published }: {
   });
   const draft = releases.find(build => build.status === "DRAFT");
   const isDraft = release?.status === "DRAFT";
-  return <div className={styles.workspace}>
+  return <>{storePanel}<div className={styles.workspace}>
     <div className={styles.mobile}>
       <BuildPicker selected={selected ? `${base}/releases/${selected}` : ""}
         options={versions.map(({ href, label, version }) => ({ href, version, label: `${version} · ${label}` }))} />
@@ -149,5 +160,5 @@ export async function Builds({ slug, releaseId, invite, published }: {
         </section>}
     </div>
     {release && !isDraft && <div className={styles.preview} key={`preview-${selected}`}><Preview release={release} workspace={workspace} /></div>}
-  </div>;
+  </div></>;
 }

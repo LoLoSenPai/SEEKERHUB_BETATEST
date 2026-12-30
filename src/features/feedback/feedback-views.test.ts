@@ -11,6 +11,8 @@ import { ReportCard } from "./report-card";
 import { useDraftRevision } from "./report-actions";
 
 const mocks = vi.hoisted(() => ({ findMany: vi.fn(), count: vi.fn(), releases: vi.fn(), builds: vi.fn() }));
+const storeActivity = vi.hoisted(() => vi.fn());
+vi.mock("@/src/features/store-feedback/catalog", () => ({ getLiveLinks: storeActivity }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/src/components/layout/dashboard-frame", () => ({
   DashboardFrame: ({ children }: { children: ReactNode }) => children,
@@ -65,6 +67,7 @@ const messages = [
 
 beforeEach(() => {
   vi.resetAllMocks();
+  storeActivity.mockResolvedValue([]);
   mocks.releases.mockResolvedValue(releases.map(build => ({ ...build, canSubmitFeedback: true })));
   mocks.builds.mockResolvedValue(releases.map(build => ({ ...build, status: "PUBLISHED", _count: { feedbackReports: 1 } })));
   mocks.findMany.mockResolvedValue([report]);
@@ -114,7 +117,7 @@ it("surfaces unread replies first, preserves read replies and links the original
     { ...report, id: "read", title: "Already seen", replyReadAt: new Date() },
     report,
   ]);
-  const html = renderToStaticMarkup(await TesterFeedbackPage());
+  const html = renderToStaticMarkup(await TesterFeedbackPage({ searchParams: Promise.resolve({}) }));
   expect(mocks.findMany.mock.calls[0][0].where).toEqual({ userId: "guest", releaseId: { in: releases.map(r => r.id) } });
   expect(html).toContain("1 unread builder update");
   expect(html).toContain("New builder reply");
@@ -143,7 +146,7 @@ function expectEvidence(html: string) {
 it.each([null, "missing", "unrelated", "target"])("never guesses a legacy or unavailable target: %s", async targetReleaseId => {
   if (targetReleaseId === "target") mocks.releases.mockResolvedValue(releases.map(build => ({ ...build, canSubmitFeedback: false })));
   mocks.findMany.mockResolvedValueOnce([{ ...report, targetReleaseId }]);
-  const html = renderToStaticMarkup(await TesterFeedbackPage());
+  const html = renderToStaticMarkup(await TesterFeedbackPage({ searchParams: Promise.resolve({}) }));
   expect(html).toContain("retest build is unavailable");
   if (!targetReleaseId) expect(html).toContain("Previous version note: 2.0");
   expect(html).not.toMatch(/\/tester\/releases\/(latest|target|unrelated)/);
@@ -155,7 +158,7 @@ it("keeps the result visible after responding without offering another submissio
     ...report, status: "FIXED", replyReadAt: new Date(), notifyByEmail: false,
     retests: [{ ...report.retests[0], releaseId: "target", fixed: true }, ...report.retests],
   }]);
-  const html = renderToStaticMarkup(await TesterFeedbackPage());
+  const html = renderToStaticMarkup(await TesterFeedbackPage({ searchParams: Promise.resolve({}) }));
   expectEvidence(html);
   expect(html).toContain("2.0 (#42)");
   expect(html).not.toContain(">Fixed</button>");
@@ -176,6 +179,22 @@ it("only serializes a project label, even when nested objects contain private fi
   expect(props.reports[0].testerLabel).toBe(getProjectTesterLabel("notes", row.user));
   expect(props.reports[0].deviceContextJson).toEqual(report.deviceContextJson);
   expect(JSON.stringify(props)).not.toMatch(/private-|seekerhub\.local|Wallet tester|"user"|"userId"|"wallets"/);
+});
+
+it("offers the publisher summary for Store-only feedback and distinguishes read NEW reports", async () => {
+  mocks.builds.mockResolvedValue([]);
+  mocks.findMany.mockResolvedValue([]);
+  storeActivity.mockResolvedValue([{
+    projectId: "app", name: "Notes", liveId: "one", version: "1.0", total: 1,
+    incoming: 1, unread: 0, needsReply: 1, retests: 0, fixed: 0,
+  }]);
+  const html = renderToStaticMarkup(await BuilderFeedbackPage({ searchParams: Promise.resolve({}) }));
+  expect(html).toContain('href="/live/one"');
+  expect(html).toContain("1 needs a reply");
+  expect(html).not.toMatch(/1 new|1 unread|No beta feedback/);
+  expect(html).toContain('role="switch"');
+  expect(html).toContain('aria-checked="false"');
+  expect(html).toContain("Store and beta feedback across all your apps at most once an hour");
 });
 
 it("renders the owner's existing reply, status and version under the selected app", async () => {
@@ -202,7 +221,7 @@ it("renders the owner's existing reply, status and version under the selected ap
 
 it("shows the ordered thread once alongside the original report, evidence and retests on both sides", async () => {
   mocks.findMany.mockResolvedValue([{ ...report, messages, repliedAt: messages[0].createdAt }]);
-  const tester = renderToStaticMarkup(await TesterFeedbackPage());
+  const tester = renderToStaticMarkup(await TesterFeedbackPage({ searchParams: Promise.resolve({}) }));
   const publisher = renderToStaticMarkup(await BuilderFeedbackPage({ searchParams: Promise.resolve({}) }));
   for (const html of [tester, publisher]) {
     expectEvidence(html);
@@ -252,7 +271,7 @@ it.each([null, new Date()])("only flags an unread tester response for the publis
 it("labels a textless retest instead of flagging a previously read message", async () => {
   mocks.findMany.mockResolvedValue([{ ...report, messages, repliedAt: new Date("2026-03-01"),
     replyReadAt: new Date("2026-02-01") }]);
-  const html = renderToStaticMarkup(await TesterFeedbackPage());
+  const html = renderToStaticMarkup(await TesterFeedbackPage({ searchParams: Promise.resolve({}) }));
   expect(html).toContain("New retest request");
   expect(html).not.toContain("New builder reply");
   expect(html).toContain("Mark as read");

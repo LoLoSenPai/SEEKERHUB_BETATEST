@@ -6,8 +6,8 @@ import { setFeedbackEmailsAction } from "./actions";
 export function FeedbackEmailDescription() {
   return (
     <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-      Get a summary of new reports, replies and retests across all your apps at most once an hour.
-      Emails about public listing moderation decisions are sent separately, even when summaries are off.
+      One summary of Store and beta feedback across all your apps at most once an hour.
+      Moderation emails continue even when summaries are off.
     </span>
   );
 }

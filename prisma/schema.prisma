@@ -113,6 +113,8 @@ model User {
   betaReports       BetaReport[]
   siteFeedback      SiteFeedback[]
   feedbackReports   FeedbackReport[]
+  storeThreads      StoreThread[]
+  storeInvites      StoreInvite[]
   testChecks        TestCheck[]
   downloadEvents    DownloadEvent[]
   releaseViewEvents ReleaseViewEvent[]
@@ -139,6 +141,7 @@ model Session {
   userAgent      String?
   userId         String
   impersonatedBy String?
+  storeImport    StoreImportIntent?
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
@@ -227,9 +230,157 @@ model AppProject {
   uploadSessions     ReleaseUploadSession[]
   media              ProjectMedia[]
   aiConnections      AiConnection[]
+  storeLink          StoreLink?
+  storeLinkChallenge StoreLinkChallenge?
 
   @@index([ownerId])
   @@index([deletedAt, purgeAfter])
+}
+
+// Store evidence is not a beta release, an APK attestation or permission to distribute.
+enum StoreLinkStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  REVOKED
+}
+
+model StoreLinkChallenge {
+  projectId String     @id
+  project   AppProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  ownerId   String
+  appMint   String
+  wallet    String
+  nonce     String     @unique
+  expiresAt DateTime
+}
+
+// Unlike a link to an existing project, a first import must not consume a project slot before signing.
+model StoreImportIntent {
+  sessionId   String   @id
+  session     Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  ownerId     String
+  nonce       String   @unique
+  wallet      String
+  appMint     String
+  packageName String
+  name        String
+  description String?
+  expiresAt   DateTime
+}
+
+model StoreLink {
+  projectId   String          @id
+  liveId      String          @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  unlistedId  String?         @unique @db.Uuid
+  invites     StoreInvite[]
+  isPublic    Boolean         @default(false)
+  verifiedListing Boolean     @default(false)
+  // Unused columns retained for databases that ran the pilot migration.
+  guardianAccount String? @ignore
+  guardianManifestHash String? @ignore
+  listingName String?
+  listingDescription String?
+  listingIcon String?
+  listingBanner String?
+  listingScreenshots String[] @default([])
+  project     AppProject      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  ownerId     String
+  appMint     String
+  packageName String
+  wallet      String
+  authority   String
+  versionCode Int
+  status      StoreLinkStatus @default(PENDING)
+  reason      String?
+  revision    String          @unique
+  checkedAt   DateTime
+  approvedAt  DateTime?
+  approvedBy  String?
+  updatedAt   DateTime        @updatedAt
+  versions    StoreVersion[]
+
+  // Partial unique indexes on active appMint and packageName are defined in SQL.
+  @@index([status, checkedAt])
+}
+
+model StoreInvite {
+  id        String    @id @default(uuid()) @db.Uuid
+  projectId String
+  link      StoreLink @relation(fields: [projectId], references: [projectId], onDelete: Cascade)
+  label     String
+  tokenHash String    @unique
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  claimedAt DateTime?
+  claimedBy String?
+  tester    User?     @relation(fields: [claimedBy], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, claimedBy])
+  @@index([claimedBy])
+}
+
+model StoreVersion {
+  projectId         String
+  link              StoreLink @relation(fields: [projectId], references: [projectId], onDelete: Cascade)
+  versionCode       Int
+  versionName       String
+  listingMint       String
+  apkSha256         String
+  certificateSha256 String
+  firstSeenAt       DateTime
+  lastSeenAt        DateTime
+  threads           StoreThread[] @relation("StoreObserved")
+  retests           StoreThread[] @relation("StoreRetest")
+
+  @@id([projectId, versionCode])
+}
+
+// No release, entitlement, beta enrollment or download is created by a Store report.
+model StoreThread {
+  id                String           @id @default(uuid()) @db.Uuid
+  projectId         String
+  versionCode       Int
+  observed          StoreVersion     @relation("StoreObserved", fields: [projectId, versionCode], references: [projectId, versionCode], onDelete: Cascade)
+  installedVersion  String?
+  userId            String
+  tester            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title             String
+  type              FeedbackType
+  description       String
+  status            FeedbackStatus   @default(NEW)
+  retestVersionCode Int?
+  retest            StoreVersion?    @relation("StoreRetest", fields: [projectId, retestVersionCode], references: [projectId, versionCode], onDelete: Cascade)
+  screenshot        StoreScreenshot?
+  messages          StoreMessage[]
+  lastAuthor        FeedbackAuthor   @default(TESTER)
+  unreadAt          DateTime?
+  notifyByEmail     Boolean          @default(false)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@index([projectId, updatedAt, id])
+  @@index([userId, projectId, updatedAt, id])
+}
+
+model StoreMessage {
+  id        String         @id @default(cuid())
+  threadId  String         @db.Uuid
+  thread    StoreThread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  author    FeedbackAuthor
+  body      String
+  createdAt DateTime       @default(now())
+
+  @@index([threadId, createdAt])
+}
+
+model StoreScreenshot {
+  threadId  String      @id @db.Uuid
+  thread    StoreThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  webp      Bytes
+  createdAt DateTime    @default(now())
+
+  @@index([createdAt])
 }
 
 model AiConnection {

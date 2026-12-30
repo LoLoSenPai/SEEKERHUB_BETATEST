@@ -3,7 +3,7 @@ import { after } from "next/server";
 import { prisma } from "@/src/lib/db";
 import { logger } from "@/src/lib/logger";
 import { deliverNotification } from "./delivery";
-import { hour, inboxWindows } from "./enqueue";
+import { activityKinds, hour, inboxWindows } from "./enqueue";
 
 export { queueNotification } from "./enqueue";
 
@@ -13,11 +13,12 @@ const maxAttempts = 5;
 async function processJob(db: Prisma.TransactionClient, job: NotificationJob, now: Date) {
   const { id, attempts, kind, subjectId } = job;
   const window = inboxWindows[kind];
+  const inbox = { subjectId, kind: activityKinds.includes(kind) ? { in: activityKinds } : kind };
   if (window) {
     // Include jobs already leased by another dispatcher. Only the oldest
     // unfinished alert per inbox can be sent, even across adjacent buckets.
     const first = await db.notificationJob.findFirst({
-      where: { kind, subjectId, completedAt: null },
+      where: { ...inbox, completedAt: null },
       orderBy: [{ createdAt: "asc" }, { dedupeKey: "asc" }], select: { id: true },
     });
     if (first?.id !== id) return;
@@ -37,10 +38,13 @@ async function processJob(db: Prisma.TransactionClient, job: NotificationJob, no
       if (window) {
         // Collapse backlogs and bursts spanning a clock-hour boundary.
         const recent = await db.notificationJob.findFirst({
-          where: { kind, subjectId, outcome: "sent", completedAt: { gt: new Date(now.getTime() - window) } },
-          select: { completedAt: true }, orderBy: { completedAt: "desc" },
+          where: { ...inbox, outcome: "sent", completedAt: { gt: new Date(now.getTime() - window) } },
+          select: { kind: true, completedAt: true }, orderBy: { completedAt: "desc" },
         });
-        if (recent?.completedAt && recent.completedAt < job.createdAt) {
+        // Both publisher alerts point to the same inbox. A tester alert
+        // shares the hourly quota, but must not swallow a publisher alert.
+        const otherInbox = (recent?.kind === "STORE_REPLY") !== (kind === "STORE_REPLY");
+        if (recent?.completedAt && (otherInbox || recent.completedAt < job.createdAt)) {
           await db.notificationJob.updateMany({
             where, data: { availableAt: new Date(recent.completedAt.getTime() + window), attempts },
           });
@@ -62,7 +66,11 @@ async function processJob(db: Prisma.TransactionClient, job: NotificationJob, no
     }
     outcome = "failed";
   }
-  await db.notificationJob.updateMany({ where, data: { completedAt: new Date(), outcome } });
+  // Reading before delivery must not suppress a later message in this bucket.
+  const releaseSlot = outcome === "skipped" && (kind === "STORE_REPLY" || kind === "STORE_FEEDBACK");
+  await db.notificationJob.updateMany({
+    where, data: { completedAt: new Date(), outcome, ...(releaseSlot && { dedupeKey: "skipped:" + id }) },
+  });
 }
 
 export async function drainNotifications(limit = 6, db: Prisma.TransactionClient = prisma) {

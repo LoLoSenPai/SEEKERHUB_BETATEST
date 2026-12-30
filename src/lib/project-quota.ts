@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Prisma } from "@prisma/client";
+import { Prisma, type AppProject } from "@prisma/client";
 import { prisma } from "@/src/lib/db";
 import { AppError } from "@/src/lib/errors";
 import { isTransactionConflict, isUniqueConstraintError } from "@/src/lib/prisma-errors";
@@ -10,6 +10,8 @@ export async function createProjectWithinQuota(input: {
   name: string;
   publisherName?: string | null;
   description: string | null;
+  // Internal only. Run dependent writes in the same quota-checked, retryable transaction.
+  onCreate?: (tx: Prisma.TransactionClient, project: AppProject) => Promise<void>;
 }) {
   const baseSlug = toSlug(input.name) || "app";
   let slugSequence = 1;
@@ -48,6 +50,7 @@ export async function createProjectWithinQuota(input: {
               targetId: project.id,
             },
           });
+          await input.onCreate?.(tx, project);
           return project;
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },

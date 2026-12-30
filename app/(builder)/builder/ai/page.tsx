@@ -4,12 +4,15 @@ import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
 import { ExistingSetup, NewConnection, Refresh, Revoke } from "@/src/features/ai/controls";
 import { actions, modeName, permissions, type Action, type Permission } from "@/src/features/ai/permissions";
 import { activeConnection } from "@/src/features/ai/connections";
+import { isStoreImportEnabled } from "@/src/features/store-feedback/enabled";
 import { prisma } from "@/src/lib/db";
 import { requireBuilderSession } from "@/src/lib/session";
 
 const labels: Record<string, string> = {
   ...actions, prepare_upload: "File upload", list_apps: "List apps", list_builds: "List builds",
   get_analytics: "Read analytics", get_feedback: "Read tester feedback",
+  list_store_apps: "List Store apps", get_store_feedback: "Read Store feedback",
+  get_store_feedback_screenshot: "View Store feedback screenshot",
   get_feedback_screenshot: "View feedback screenshot", upload_image: "Upload image",
   start_upload: "Start APK upload", finalize_upload: "Save APK draft",
 };
@@ -19,6 +22,7 @@ const actionInfo = { id: true, tool: true, projectName: true, status: true, expi
 
 export default async function ConnectionsPage() {
   const { user } = await requireBuilderSession();
+  const storeEnabled = isStoreImportEnabled();
   const now = new Date();
   const [apps, connections, pending, history] = await Promise.all([
     prisma.appProject.findMany({ where: { ownerId: user.id, deletedAt: null },
@@ -45,7 +49,7 @@ export default async function ConnectionsPage() {
     {history.some(item => item.status === "APPROVED" && item.expiresAt > now) &&
       <p role="status" className="mb-5 rounded-xl bg-brand-soft p-4 text-sm">Upload approved. Ask your assistant to resume the upload with the approval ID before it expires.</p>}
     <div className="grid min-w-0 grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-      <NewConnection apps={apps} />
+      <NewConnection apps={apps} storeEnabled={storeEnabled} />
       <div className="grid min-w-0 grid-cols-1 gap-6 text-sm [overflow-wrap:anywhere]">
         <section className="min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-6">
           <div className="flex items-center justify-between gap-2">
@@ -65,7 +69,8 @@ export default async function ConnectionsPage() {
               <li>App names, builds and analytics</li>
               {item.scopes.map(scope => <li key={scope}>{permissions[scope as Permission]}</li>)}
             </ul></details>}
-            <ExistingSetup uploads={item.scopes.some(s => s === "images" || s === "builds")} />
+            <ExistingSetup uploads={item.scopes.some(s => s === "images" || s === "builds")}
+              storeEnabled={storeEnabled} hasStore={item.mode !== "LEGACY" && item.scopes.includes("store")} />
           </div>)}
         </section>
         {history.length > 0 && <section className="min-w-0">

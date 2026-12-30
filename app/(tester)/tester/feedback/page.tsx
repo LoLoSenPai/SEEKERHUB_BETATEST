@@ -11,14 +11,20 @@ import { getAccessibleReleasesForUser, getTesterIdentity } from "@/src/features/
 import { prioritizeThreads } from "@/src/features/tester/library-feedback";
 import { prisma } from "@/src/lib/db";
 import { requireTesterSession } from "@/src/lib/session";
+import { getLiveLinks } from "@/src/features/store-feedback/catalog";
+import { LiveLinks } from "@/src/features/store-feedback/live-links";
 import { getTesterIdentityLabel } from "@/src/lib/tester-identity";
 import { activeBetaRelease, availability, betaAccessSelect, openBetasEnabled } from "@/src/features/betas/policy";
 
-export default async function TesterFeedbackPage() {
+export default async function TesterFeedbackPage({ searchParams }: {
+  searchParams: Promise<{ app?: string }>;
+}) {
   const session = await requireTesterSession("/tester/feedback");
-  const [releases, tester] = await Promise.all([
+  const [releases, tester, links, query] = await Promise.all([
     getAccessibleReleasesForUser(session.user.id),
     getTesterIdentity(session.user.id),
+    getLiveLinks({ sessionId: session.session?.id }),
+    searchParams,
   ]);
   const byId = new Map(releases.map((release) => [release.id, release]));
   const reports = await prisma.feedbackReport.findMany({
@@ -30,7 +36,14 @@ export default async function TesterFeedbackPage() {
       type: true, sentiment: true, status: true, targetVersion: true, builderReply: true, repliedAt: true, replyReadAt: true,
     },
   });
-  const history = prioritizeThreads(reports);
+  const apps = new Map(links.map(link => [link.projectId, link.name]));
+  for (const report of reports) {
+    const release = byId.get(report.releaseId);
+    if (release) apps.set(release.projectId, release.project.name);
+  }
+  const selected = query.app && apps.has(query.app) ? query.app : undefined;
+  const liveLinks = selected ? links.filter(link => link.projectId === selected) : links;
+  const history = prioritizeThreads(selected ? reports.filter(report => byId.get(report.releaseId)?.projectId === selected) : reports);
   const unread = history.filter(hasUnreadReply);
   const targets = reports.flatMap(report => report.status === "READY_TO_RETEST" && report.targetReleaseId
     && !byId.has(report.targetReleaseId) ? [report.targetReleaseId] : []);
@@ -41,10 +54,20 @@ export default async function TesterFeedbackPage() {
 
   return (
     <DashboardFrame kind="tester" currentPath="/tester/feedback" title="Feedback"
-      subtitle="Track your reports, read replies and try updated builds."
+      subtitle=""
       isGuest={Boolean(session.user.isAnonymous)}
       identityLabel={getTesterIdentityLabel({ ...session.user, wallets: tester?.wallets })}
       identityWalletAddress={(tester?.wallets.find((wallet) => wallet.isPrimary) ?? tester?.wallets[0])?.address}>
+      {apps.size > 1 && <nav aria-label="Filter by app" className="mb-5 flex flex-wrap gap-2">
+        {[["", "All apps"], ...apps].map(([id, name]) =>
+          <Link key={id} prefetch={false} href={id ? "/tester/feedback?app=" + encodeURIComponent(id) : "/tester/feedback"}
+            aria-current={(selected ?? "") === id ? "page" : undefined}
+            className="flex min-h-10 max-w-full items-center rounded-lg border border-border px-3 text-sm font-semibold [overflow-wrap:anywhere] hover:border-brand aria-[current=page]:border-brand aria-[current=page]:bg-brand-soft aria-[current=page]:text-brand">
+            {name}
+          </Link>)}
+      </nav>}
+      <LiveLinks links={liveLinks} />
+      {!!liveLinks.length && !!history.length && <h2 className="mb-3 font-semibold">Beta feedback</h2>}
       {unread.length ? <ReplyNotice count={unread.length} href={"#" + unread[0].id} /> : null}
       {history.length ? (
         <div className="grid gap-4">
@@ -92,9 +115,9 @@ export default async function TesterFeedbackPage() {
             );
           })}
         </div>
-      ) : (
+      ) : liveLinks.length ? null : (
         <div className="rounded-2xl border border-border bg-card p-6">
-          <h2 className="font-semibold">No feedback to show yet</h2>
+          <h2 className="font-semibold">No beta feedback yet</h2>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">Open the build you tested in My betas to send feedback.</p>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             {!releases.length && openBetasEnabled() && <Link href="/explore" className={buttonVariants()}>Explore betas</Link>}

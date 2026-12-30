@@ -6,10 +6,15 @@ if (!script) throw new Error("Usage: node scripts/with-review-env.mjs <node entr
 const port = Number(process.env.REVIEW_PORT ?? 3100);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("REVIEW_PORT must be a local port between 1024 and 65535.");
 const baseUrl = `http://127.0.0.1:${port}`;
+const database = process.env.REVIEW_DATABASE ?? "seekerhub_redesign_test";
+if (!/^seekerhub_[a-z0-9_]+_test$/.test(database)) throw new Error("Expected a local SeekerHub test database name.");
+const databaseUrl = process.env.REVIEW_STORE_PAIR === "true"
+  ? "postgresql://postgres:pilot-only-dapport@127.0.0.1:5449/seekerhub_phase8_migrations_test"
+  : `postgresql://postgres:review-local-only@127.0.0.1:5437/${database}`;
 const env = {
   ...process.env,
-  DATABASE_URL: "postgresql://postgres:review-local-only@127.0.0.1:5437/seekerhub_redesign_test",
-  DIRECT_DATABASE_URL: "postgresql://postgres:review-local-only@127.0.0.1:5437/seekerhub_redesign_test",
+  DATABASE_URL: databaseUrl,
+  DIRECT_DATABASE_URL: databaseUrl,
   BETTER_AUTH_URL: baseUrl,
   NEXT_PUBLIC_APP_URL: baseUrl,
   BETTER_AUTH_SECRET: "review-only-better-auth-secret-not-production",
@@ -30,6 +35,9 @@ const env = {
   NEXT_PUBLIC_SEEKER_RELAY_DOMAIN: "",
   NEXT_PUBLIC_ENABLE_SEEKER_CONNECT: "false",
   HELIUS_API_KEY: "",
+  SEEKERHUB_VERIFICATION_SECRET: "",
+  STORE_IMPORT_ENABLED: "false",
+  DAPPORT_BRIDGE_ENABLED: "false",
   RESEND_API_KEY: "re_local_disabled",
   EMAIL_FROM: "SeekerHub QA <qa@example.test>",
   EMAIL_REPLY_TO: "qa@example.test",

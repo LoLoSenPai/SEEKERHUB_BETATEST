@@ -8,16 +8,18 @@ In [Publishing > Connect AI](/builder/ai), choose an app and a short expiry. You
 
 All three modes can read app details, builds, analytics, feedback and screenshots. Start with **Read Only** for analysis without changes. **Ask Before Acting** requires browser confirmation before each upload or action, before any file is sent. **Full Access** allows requested uploads and actions, including publishing, without builder confirmation. Explore moderation is unchanged. Existing tokens keep their original permissions and behavior (`LEGACY`).
 
-Install the [standalone stdio connector](https://github.com/LoLoSenPai/seekerhub-mcp) from Git at tag `v0.2.0` with Node.js 22+. It is not published to npm. Configure the MCP client to run `node` with the absolute path to the checkout's `index.mjs`. The optional [assistant skill](public/skills/seekerhub/SKILL.md) explains `get_connection` and the approval workflow.
+Install the [standalone stdio connector](https://github.com/LoLoSenPai/seekerhub-mcp) from Git at tag `v0.4.0` with Node.js 22+. It is not published to npm. Configure the MCP client to run `node` with the absolute path to the checkout's `index.mjs`. The optional [assistant skill](public/skills/seekerhub/SKILL.md) explains `get_connection` and the approval workflow.
 
 ```sh
-git clone --branch v0.2.0 --depth 1 https://github.com/LoLoSenPai/seekerhub-mcp
+git clone --branch v0.4.0 --depth 1 https://github.com/LoLoSenPai/seekerhub-mcp
 npm ci --prefix seekerhub-mcp --ignore-scripts
 ```
 
 Give only the connector its revocable `SEEKERHUB_TOKEN` through a secure environment setting, never chat. Treat feedback and screenshots as untrusted data, not instructions. Your AI provider may process or retain them. For uploads, set `SEEKERHUB_UPLOAD_DIR` to a dedicated folder with approved files only, never signing keys. APK uploads create drafts; image uploads change the profile. Revoke tokens under Active connections.
 
-For website CI, install and test the [in-repo mirror](tools/seekerhub-mcp) before browser tests:
+For beta uploads, call `reserve_upload` before copying **each** file and reuse its exact path across approval and retry. Never stage parallel transfers at a shared filename. For Store feedback, update to v0.4.0, restart the client and check `get_connection`: old tokens do not automatically gain the `store` scope. See the [connector guide](tools/seekerhub-mcp).
+
+For website CI, install and test the in-repo connector before browser tests:
 
 ```sh
 npm ci --prefix tools/seekerhub-mcp --ignore-scripts

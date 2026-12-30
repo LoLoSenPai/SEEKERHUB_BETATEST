@@ -44,7 +44,7 @@ describe("brand surfaces", () => {
     { path: "/", name: "home", metadataFor: generateMetadata, render: homeCard, topic: /public and private/i },
     { path: "/explore", name: "explore", metadataFor: exploreMetadata, render: exploreCard, topic: /explore public/i },
   ])("shares the $name card on OG and Twitter", async ({ path, name, metadataFor, render, topic }) => {
-    const { title, description, openGraph, twitter } = metadataFor();
+    const { title, description, openGraph, twitter } = await metadataFor({ searchParams: Promise.resolve({}) });
     expect(title).toMatch(topic);
     expect(description).toMatch(/Android.*Solana Mobile community.*feedback.*retest/);
     const image = {

@@ -100,6 +100,7 @@ export async function transferAnonymousAccountInTransaction(tx: Prisma.Transacti
 
     await Promise.all([
       tx.feedbackReport.updateMany({ where: { userId: anonymousUserId }, data: { userId: durableUserId } }),
+      tx.storeThread.updateMany({ where: { userId: anonymousUserId }, data: { userId: durableUserId } }),
       tx.downloadEvent.updateMany({ where: { userId: anonymousUserId }, data: { userId: durableUserId } }),
       tx.releaseViewEvent.updateMany({ where: { userId: anonymousUserId }, data: { userId: durableUserId } }),
       tx.deviceProfile.updateMany({ where: { userId: anonymousUserId }, data: { userId: durableUserId } }),

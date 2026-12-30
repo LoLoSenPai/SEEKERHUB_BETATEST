@@ -1,0 +1,70 @@
+.intro, .toolbar {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+}
+.intro {
+  max-width: 76.625rem;
+  margin-inline: auto;
+  padding-block: clamp(1.5rem, 3cqw, 2.5rem);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-body), sans-serif;
+  background: radial-gradient(ellipse 52% 100% at 85% 115%, var(--brand-soft), transparent);
+}
+.intro > div {margin-right: auto;}
+.intro h1 {
+  font: 800 clamp(2.1rem, 4.6cqw, 3.5rem)/1.08 var(--font-display), sans-serif;
+  letter-spacing: -.04em;
+}
+.intro em {color: var(--brand); font-style: normal;}
+.intro p {
+  margin-top: .55rem;
+  max-width: 50ch;
+  color: var(--muted-foreground);
+  text-wrap: pretty;
+}
+.views {
+  display: flex;
+  flex: none;
+  padding: .25rem;
+  border-radius: .9rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  font: 700 .95rem/1.25 var(--font-body), sans-serif;
+}
+.views a, .clear {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  border-radius: .625rem;
+}
+.views a {
+  min-height: 2.75rem;
+  gap: .5rem;
+  padding: .5rem 1.1rem;
+  color: var(--muted-foreground);
+}
+.views a:hover, .clear:hover {
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+.views a[aria-current] {
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+.toolbar {margin-bottom: 1.15rem;}
+.toolbar form {width: min(45%, 23rem);}
+.toolbar h2[id] {margin-bottom: 0;}
+.clear {flex: none; width: 2.2rem; height: 2.2rem;}
+@container collection (max-width: 44rem) {
+  .intro, .toolbar {flex-direction: column; align-items: stretch;}
+  .intro {padding-block: 1rem 1.25rem;}
+  .toolbar form {width: 100%;}
+  .views {align-self: flex-start;}
+}
+@container collection (max-width: 32rem) {
+  .views {align-self: stretch;}
+  .views a {flex: 1; padding-inline: .35rem;}
+}

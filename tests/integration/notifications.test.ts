@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { hour, queueNotification, queueTesterActivity } from "@/src/features/notifications/enqueue";
+import { hour, queueNotification, queueStoreActivity, queueTesterActivity } from "@/src/features/notifications/enqueue";
 import { sendTransactionalEmail } from "@/src/lib/email";
 
 vi.mock("@/src/lib/email", () => ({ sendTransactionalEmail: vi.fn() }));
@@ -113,6 +113,158 @@ integration("PostgreSQL notification outbox", () => {
     userIds.push(user.id);
     return user;
   }
+
+  async function store(publisher: boolean) {
+    vi.stubEnv("STORE_IMPORT_ENABLED", "true");
+    vi.stubEnv("SEEKERHUB_VERIFICATION_SECRET", "c".repeat(64));
+    const owner = await builder(!publisher);
+    const tester = await db.user.create({ data: {
+      name: privateText, email: randomUUID() + "@example.test", emailVerified: true,
+    } });
+    userIds.push(tester.id);
+    const now = new Date();
+    const project = await db.appProject.create({ data: { ownerId: owner.id, slug: randomUUID(), name: privateText } });
+    const link = await db.storeLink.create({ data: {
+      projectId: project.id, ownerId: owner.id, appMint: randomUUID(), packageName: "test." + randomUUID(),
+      wallet: randomUUID(), authority: randomUUID(), revision: randomUUID(), listingName: privateText,
+      versionCode: 1, status: "ACTIVE", verifiedListing: true, checkedAt: now, approvedAt: now,
+      versions: { create: {
+        versionCode: 1, versionName: privateText, listingMint: randomUUID(), apkSha256: "a".repeat(64),
+        certificateSha256: "b".repeat(64), firstSeenAt: now, lastSeenAt: now,
+      } },
+    } });
+    const input = { ownerId: owner.id, testerId: tester.id, publisher, notifyByEmail: publisher, unreadAt: now };
+    const thread = await db.storeThread.create({ data: {
+      projectId: project.id, userId: tester.id, versionCode: 1, type: "BUG", title: privateText, description: privateText,
+      lastAuthor: publisher ? "BUILDER" : "TESTER", notifyByEmail: publisher, unreadAt: now, updatedAt: now,
+    } });
+    return { input, owner, tester, link, thread };
+  }
+
+  it.each([true, false])("groups private Store activity without disclosing thread data (publisher=%s)", async publisher => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { input, owner, tester, link, thread } = await store(publisher);
+    expect(await queueStoreActivity(db, input)).toBe(true);
+    expect(await queueStoreActivity(db, input)).toBe(false);
+    await drain();
+    const outbox = await jobs();
+    const recipient = publisher ? tester : owner;
+    expect(outbox).toMatchObject([{ subjectId: recipient.id, outcome: "sent" }]);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0]).toMatchObject({
+      to: recipient.email, actionUrl: url(publisher ? "/tester/feedback" : "/builder/feedback"),
+      notification: { key: "seekerhub/" + outbox[0].id },
+    });
+    expect(JSON.stringify(outbox)).not.toContain(recipient.email);
+    const payload = JSON.stringify([outbox, send.mock.calls]);
+    for (const value of [thread.id, link.projectId, link.liveId, link.wallet, link.packageName, link.appMint,
+      (publisher ? owner : tester).email, (publisher ? owner : tester).id, "CONFIDENTIAL", "secret-token"]) {
+      expect(payload).not.toContain(value);
+    }
+  });
+
+  it("releases a skipped slot, ignores older unread threads and defers the next hour from actual delivery", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const boundary = (Math.floor(Date.now() / hour) + 1) * hour;
+    vi.setSystemTime(boundary - 5000);
+    const { input, thread, link } = await store(true);
+    const where = { id: thread.id };
+    await db.storeThread.create({ data: {
+      userId: thread.userId, projectId: thread.projectId, versionCode: 1, title: privateText, description: privateText,
+      type: "BUG", lastAuthor: "BUILDER", notifyByEmail: true, unreadAt: new Date(boundary - 6000),
+    } });
+    expect(await queueStoreActivity(db, input)).toBe(true);
+    await db.storeThread.update({ where, data: { unreadAt: null } });
+    await drain();
+    expect(await jobs()).toMatchObject([{ outcome: "skipped" }]);
+    expect(send).not.toHaveBeenCalled();
+
+    async function reply(at: number) {
+      vi.setSystemTime(at);
+      const unreadAt = new Date();
+      await db.storeThread.update({ where, data: { unreadAt, updatedAt: unreadAt } });
+      expect(await queueStoreActivity(db, { ...input, unreadAt })).toBe(true);
+    }
+    await reply(boundary - 3000);
+    const sentAt = boundary - 1000;
+    vi.setSystemTime(sentAt);
+    await drain();
+    expect(send).toHaveBeenCalledTimes(1);
+    await reply(boundary);
+    await drain();
+    expect((await jobs()).find(job => !job.completedAt)).toMatchObject({
+      attempts: 0, availableAt: new Date(sentAt + hour),
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(sentAt + hour);
+    await db.storeLink.update({ where: { projectId: link.projectId }, data: { checkedAt: new Date() } });
+    await drain();
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["read", "opted out", "wrong author", "revoked", "unverified", "anonymous", "internal",
+    "disabled", "stale", "disconnected", "signer mismatch", "owner opted out", "suspended"] as const)(
+    "revalidates Store activity at delivery: %s", async reason => {
+      const { input, owner, tester, thread } = await store(reason !== "owner opted out" && reason !== "suspended");
+      expect(await queueStoreActivity(db, input)).toBe(true);
+      const where = { id: thread.id };
+      const projectId = thread.projectId;
+      switch (reason) {
+        case "read": await db.storeThread.update({ where, data: { unreadAt: null } }); break;
+        case "opted out": await db.storeThread.update({ where, data: { notifyByEmail: false } }); break;
+        case "wrong author": await db.storeThread.update({ where, data: { lastAuthor: "TESTER" } }); break;
+        case "revoked": await db.testerAccess.create({ data: { projectId, userId: tester.id, revokedAt: new Date() } }); break;
+        case "unverified": await db.user.update({ where: { id: tester.id }, data: { emailVerified: false } }); break;
+        case "anonymous": await db.user.update({ where: { id: tester.id }, data: { isAnonymous: true } }); break;
+        case "internal": await db.user.update({ where: { id: tester.id }, data: { email: randomUUID() + "@seekerhub.local" } }); break;
+        case "disabled": vi.stubEnv("STORE_IMPORT_ENABLED", "false"); break;
+        case "stale": await db.storeLink.update({ where: { projectId }, data: { checkedAt: new Date(Date.now() - hour) } }); break;
+        case "disconnected": await db.storeLink.update({ where: { projectId }, data: { status: "REVOKED" } }); break;
+        case "signer mismatch": await db.appProject.update({ where: { id: projectId }, data: { approvedSignerSha256: "f".repeat(64) } }); break;
+        case "owner opted out": await db.builderProfile.update({ where: { userId: owner.id }, data: { feedbackEmails: false } }); break;
+        case "suspended": await db.appProject.update({ where: { id: projectId }, data: { betaSuspendedAt: new Date() } }); break;
+      }
+      await drain();
+      expect(await jobs()).toMatchObject([{ outcome: "skipped" }]);
+      expect(send).not.toHaveBeenCalled();
+    });
+
+  it.each([true, false])("shares the publisher quota without losing beta activity (Store read=%s)", async read => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { input, owner, thread } = await store(false);
+    expect(await queueStoreActivity(db, input)).toBe(true);
+    vi.setSystemTime(Date.now() + 1000);
+    expect(await queueTesterActivity(db, owner.id, randomUUID())).toBe(true);
+    await db.notificationJob.updateMany({ where: { kind: "FEEDBACK" }, data: { createdAt: new Date() } });
+    if (read) await db.storeThread.update({ where: { id: thread.id }, data: { unreadAt: null } });
+    send.mockImplementationOnce(async () => { await drain(); });
+    await drain();
+    await drain();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0]).toMatchObject({ to: owner.email, actionUrl: url("/builder/feedback") });
+    const outbox = await jobs();
+    expect(outbox).toHaveLength(2);
+    expect(outbox.find(job => job.kind === "FEEDBACK")?.outcome).toBe(read ? "sent" : "grouped");
+    expect(outbox.find(job => job.kind === "STORE_FEEDBACK")?.outcome).toBe(read ? "skipped" : "sent");
+  });
+
+  it("defers rather than drops beta feedback when the same account receives a tester alert", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { input, tester } = await store(true);
+    await db.builderProfile.create({ data: { userId: tester.id, status: "ACTIVE", feedbackEmails: true } });
+    expect(await queueStoreActivity(db, input)).toBe(true);
+    vi.setSystemTime(Date.now() + 1000);
+    expect(await queueTesterActivity(db, tester.id, randomUUID())).toBe(true);
+    await db.notificationJob.updateMany({ where: { kind: "FEEDBACK" }, data: { createdAt: new Date() } });
+    await drain();
+    expect(send.mock.calls.map(([mail]) => mail.actionUrl)).toEqual([url("/tester/feedback")]);
+    expect((await jobs()).find(job => job.kind === "FEEDBACK")).toMatchObject({
+      completedAt: null, attempts: 0, availableAt: new Date(Date.now() + hour),
+    });
+    vi.setSystemTime(Date.now() + hour);
+    await drain();
+    expect(send.mock.calls.map(([mail]) => mail.actionUrl)).toEqual([url("/tester/feedback"), url("/builder/feedback")]);
+  });
 
   async function beta(review: "PENDING" | "APPROVED" | "REJECTED", createdById?: string) {
     const owner = await builder(false);

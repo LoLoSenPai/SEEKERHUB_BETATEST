@@ -42,7 +42,12 @@ test("one account starts testing, activates publishing explicitly and remembers 
     await page.screenshot({ path: testInfo.outputPath("welcome-desktop.png") });
     await page.getByRole("button", { name: "Open my testing library" }).click();
     await expect(page).toHaveURL(/\/tester$/);
-    await expect(page.getByRole("heading", { name: "No betas yet" })).toBeVisible();
+    const store = process.env.REVIEW_STORE_IMPORT === "true";
+    const emptyLibrary = page.getByRole("heading", { name: store ? "Find your first app" : "No betas yet" });
+    await expect(emptyLibrary).toBeVisible();
+    const browse = page.getByRole("link", { name: "Browse Store apps" });
+    if (store) await expect(browse).toHaveAttribute("href", "/explore?view=store");
+    else await expect(browse).toHaveCount(0);
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/tester$/);
     await page.getByRole("button", { name: "Publishing", exact: true }).filter({ visible: true }).click();
@@ -50,6 +55,11 @@ test("one account starts testing, activates publishing explicitly and remembers 
     expect(await prisma.builderProfile.findUnique({ where: { userId: user.id } })).toBeNull();
     await page.getByRole("button", { name: "Activate publishing" }).click();
     await expect(page).toHaveURL(/\/builder$/);
+    await expect(page.getByRole("link", { name: "Create first project" })).toHaveAttribute("href", "/builder/apps/new");
+    const importer = page.getByRole("link", { name: "Import from Store" });
+    if (store) await expect(importer).toHaveAttribute("href", "/builder/import");
+    else await expect(importer).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("first-project.png") });
     expect(await prisma.builderProfile.count({ where: { userId: user.id } })).toBe(1);
     // Next can stream this redirect as a 200; assert the actual browser destination.
     await page.goto(`/builder/onboarding?returnTo=${encodeURIComponent("/\t/outside.invalid")}`);
@@ -60,7 +70,7 @@ test("one account starts testing, activates publishing explicitly and remembers 
     await page.getByRole("button", { name: "Testing", exact: true }).filter({ visible: true }).click();
     await expect(page).toHaveURL(/\/tester$/);
     await expect(page.getByRole("heading", { name: "My betas", exact: true, level: 1 })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "No betas yet" })).toBeVisible();
+    await expect(emptyLibrary).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath("testing-switch-mobile.png") });

@@ -6,7 +6,8 @@ import { AppError } from "@/src/lib/errors";
 import { consumeRateLimit } from "@/src/lib/rate-limit";
 import { requireBuilderApiSession } from "@/src/lib/session";
 import { needsAccountEmail } from "@/src/lib/workspace";
-import { allowed, modeScopes, permissions, readTools, type Permission } from "./permissions";
+import { isStoreImportEnabled } from "@/src/features/store-feedback/enabled";
+import { allowed, isStoreAction, modeScopes, permissions, readTools, storeReads, type Permission } from "./permissions";
 
 export type Grant = { id: string; userId: string; projectId: string | null; mode: string; scopes: string[]; expiresAt: Date };
 export const grantFields = { id: true, userId: true, projectId: true, mode: true, scopes: true, expiresAt: true } as const;
@@ -29,9 +30,10 @@ const baseInput = z.strictObject({
   projectId: z.string().cuid().nullable(),
   days: z.union([z.literal(1), z.literal(7), z.literal(30), z.literal(90)]),
 });
+const modeInput = baseInput.extend({ includeStore: z.literal(true).optional() });
 export const connectionInput = z.union([
-  baseInput.extend({ mode: z.literal("FULL"), confirmFull: z.literal(true) }),
-  baseInput.extend({ mode: z.enum(["READ_ONLY", "ASK"]) }),
+  modeInput.extend({ mode: z.literal("FULL"), confirmFull: z.literal(true) }),
+  modeInput.extend({ mode: z.enum(["READ_ONLY", "ASK"]) }),
   // An older dashboard can still request custom scopes, never automatic execution.
   baseInput.extend({
     scopes: z.array(z.enum(Object.keys(permissions) as [Permission, ...Permission[]])).max(Object.keys(permissions).length),
@@ -42,7 +44,11 @@ export async function issueConnection(userId: string, input: unknown) {
   const parsed = connectionInput.parse(input);
   const { name, projectId, days } = parsed;
   const mode = "mode" in parsed ? parsed.mode : "LEGACY";
-  const scopes = "scopes" in parsed ? parsed.scopes : modeScopes(parsed.mode);
+  const scopes: string[] = "scopes" in parsed ? parsed.scopes : modeScopes(parsed.mode);
+  if ("includeStore" in parsed && parsed.includeStore) {
+    if (!isStoreImportEnabled()) throw denied();
+    scopes.push("store");
+  }
   if ((scopes.includes("screenshots") || scopes.includes("replies")) && !scopes.includes("feedback")) {
     throw new AppError("Select feedback access first.");
   }
@@ -94,6 +100,7 @@ export async function authenticate(request: Request, tool: string): Promise<Gran
   const { id, userId, projectId, scopes, mode, expiresAt } = grant;
   if (!["LEGACY", "READ_ONLY", "ASK", "FULL"].includes(mode)) throw invalid;
   if (tool === "prepare_upload" && mode !== "ASK") throw denied();
+  if ((isStoreAction(tool) || storeReads.includes(tool)) && (mode === "LEGACY" || !isStoreImportEnabled())) throw denied();
   if (!allowed(tool, scopes, projectId)) throw denied();
   if (!readTools.includes(tool) && tool !== "get_action" && tool !== "get_connection") {
     if (mode === "READ_ONLY") throw denied();

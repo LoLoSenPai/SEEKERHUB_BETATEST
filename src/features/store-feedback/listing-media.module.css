@@ -1,0 +1,14 @@
+.icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 3.5rem;
+  height: 3.5rem;
+  object-fit: cover;
+  border-radius: .875rem;
+  color: white;
+  background: radial-gradient(ellipse 85% 50% at 65% 110%, #4ef9ed, transparent),
+    linear-gradient(145deg, #03151f, #005573);
+  font: 800 2rem/1 var(--font-display), sans-serif;
+  text-transform: uppercase;
+}

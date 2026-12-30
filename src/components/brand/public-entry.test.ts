@@ -60,7 +60,7 @@ it("documents the connector tools and separates upload approval from completed a
   const skill = readFileSync("public/skills/seekerhub/SKILL.md", "utf8");
   for (const tool of [
     "get_connection", "list_apps", "list_builds", "get_analytics", "get_feedback",
-    "get_feedback_screenshot", "get_action", "upload_build", "finalize_upload", "upload_image",
+    "get_feedback_screenshot", "get_action", "reserve_upload", "upload_build", "finalize_upload", "upload_image",
     "create_app", "update_listing", "publish_build", "create_invite", "reply_feedback", "request_retest",
   ]) expect(skill).toContain(`\`${tool}\``);
   expect(skill).toMatch(/`get_connection` with `\{\}`.*READ_ONLY.*ASK.*FULL.*LEGACY.*projectId.*scopes.*expiresAt/s);

@@ -13,7 +13,7 @@ function versionLabel(name: string) {
   return /^\d/.test(name) ? "v" + name : name;
 }
 
-export async function InboxHeader({ app, scope }: { app?: string; scope: ReleaseScope }) {
+export async function InboxHeader({ app, scope, mixed }: { app?: string; scope: ReleaseScope; mixed?: boolean }) {
   const [apps, counts] = await Promise.all([
     app ? [] : prisma.appProject.findMany({
       where: { ownerId: scope.project.ownerId, deletedAt: null },
@@ -25,7 +25,8 @@ export async function InboxHeader({ app, scope }: { app?: string; scope: Release
   return <header className={styles.header}>
     <div className={styles.heading}>
       {app ? <h2 className="text-xl font-bold">Tester feedback</h2> : <h1>Tester feedback</h1>}
-      {counts.length > 0 && <ul aria-label="Feedback by status" className={styles.counts}>
+      {counts.length > 0 && <ul aria-label="Beta feedback by status" className={styles.counts}>
+        {mixed && <li className="font-bold">Beta</li>}
         {Object.entries(statusLabels).map(([status, label]) => {
           const count = totals.get(status as keyof typeof statusLabels);
           return count ? <li key={status}>{count} {label.toLowerCase()}</li> : null;

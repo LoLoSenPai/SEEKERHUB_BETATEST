@@ -7,10 +7,12 @@ import { Button } from "@/src/components/ui/button";
 const assistants = ["Codex", "Claude Code", "Cursor", "Other"] as const;
 export type Assistant = (typeof assistants)[number];
 
-type SetupOptions = { assistant: Assistant; uploads: boolean };
+type SetupOptions = { assistant: Assistant; uploads: boolean; store?: boolean };
 
+const version = "v0.4.0";
+const storeGuide = "For Store feedback, check that the connector includes list_store_apps.";
 const install = [
-  "git clone --depth 1 --branch v0.2.0 https://github.com/LoLoSenPai/seekerhub-mcp.git",
+  `git clone --depth 1 --branch ${version} https://github.com/LoLoSenPai/seekerhub-mcp.git`,
   "npm ci --prefix seekerhub-mcp --ignore-scripts",
   "node -p \"require('node:fs').realpathSync('seekerhub-mcp/index.mjs')\"",
 ].join("\n");
@@ -77,12 +79,15 @@ export function setupConfig({ assistant, uploads }: SetupOptions, input: string)
 }
 
 // Never interpolate the user's local path or any other free-form input into a chat prompt.
-export function setupPrompt({ assistant, uploads }: SetupOptions) {
+export function setupPrompt({ assistant, uploads, store }: SetupOptions) {
   const client = assistant === "Other" ? "my MCP client (ask which one)" : assistant;
   return [
     "Help me prepare the local SeekerHub MCP server for " + client + ". This is not permission to connect.",
     "Never request, read, display, store or create tokens. Do not inspect secrets, environment values or existing config files. I will set SEEKERHUB_TOKEN privately.",
-    "Explain the steps and ask for my explicit approval of the folder and commands before running anything. Reuse an existing v0.2.0 checkout if available. Requires Git, Node.js 22+ and npm. Do not install prerequisites or change my profile.",
+    "Explain the steps and ask for my explicit approval of the folder and commands before running anything. " +
+      `Reuse only a trusted ${version} checkout. Otherwise clone into a fresh folder. Never overwrite an existing installation.` +
+      (store ? " " + storeGuide : "") +
+      " Requires Git, Node.js 22+ and npm. Do not install prerequisites or change my profile.",
     install,
     "Prepare a snippet for review, not a live config. Use the actual absolute index.mjs path as the single argument to node. Forward only the environment names shown. " + destinations[assistant],
     setupConfig({ assistant, uploads }, "/absolute/path/seekerhub-mcp"),
@@ -123,7 +128,7 @@ function CopySnippet({ label, text, primary = false }: { label: string; text: st
   );
 }
 
-export function SetupGuide({ assistant, uploads, existing = false }: SetupOptions & { existing?: boolean }) {
+export function SetupGuide({ assistant, uploads, store, existing = false }: SetupOptions & { existing?: boolean }) {
   const [path, setPath] = useState("");
   const [forwardUploads, setForwardUploads] = useState(false);
   const hint = useId();
@@ -134,13 +139,15 @@ export function SetupGuide({ assistant, uploads, existing = false }: SetupOption
   return (
     <div className="grid min-w-0 gap-4 text-sm leading-6 [overflow-wrap:anywhere]">
       <div className="min-w-0 rounded-xl bg-brand-soft p-4">
-        <CopySnippet primary label="Let my AI set this up" text={setupPrompt({ assistant, uploads })} />
+        {store && <p className="mb-2 font-medium">{storeGuide}</p>}
+        <CopySnippet primary label="Let my AI set this up" text={setupPrompt({ assistant, uploads, store })} />
         <p className="mt-2">Paste the copied prompt into {client}. It asks for approval first and leaves connection to you. Never paste your token into chat.</p>
       </div>
       <details className="min-w-0 rounded-xl border border-border bg-card px-3 py-3">
         <summary className="cursor-pointer font-semibold">Or set up manually</summary>
         <div className="mt-4 grid min-w-0 grid-cols-1 gap-2">
           <h3 className="font-medium">Get the connector · Git and Node.js 22+</h3>
+          <p>Upgrading? Install <a className="text-brand underline" href={`https://github.com/LoLoSenPai/seekerhub-mcp/tree/${version}`}>{version}</a> in a fresh folder, update the path in your assistant and restart it.</p>
           <p className="mt-2 text-muted-foreground">Run one line at a time in the parent folder. The last line prints the path to paste below.</p>
           <pre className="my-2 whitespace-pre-wrap rounded-lg bg-surface p-3 text-xs leading-5">{install}</pre>
           <CopySnippet label="Copy commands" text={install} />

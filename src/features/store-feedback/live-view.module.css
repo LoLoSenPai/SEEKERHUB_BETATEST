@@ -1,0 +1,161 @@
+.listing {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  column-gap: 1.25rem;
+  font-size: 0.875rem;
+}
+
+.listing:empty {
+  display: none;
+}
+
+.listing > p,
+.listing details[open] {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.listing summary {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  color: var(--brand);
+  font-weight: 600;
+  list-style: none;
+}
+
+.listing summary::after {
+  content: "";
+  width: 0.45rem;
+  height: 0.45rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.listing details[open] summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.listing summary:hover {
+  text-decoration: underline;
+}
+
+.card {
+  --inset: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--border);
+  border-radius: 1.25rem;
+  background: var(--card);
+}
+
+.card > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.875rem var(--inset);
+  border-radius: inherit;
+  list-style: none;
+}
+
+.card > summary::-webkit-details-marker,
+.listing summary::-webkit-details-marker {
+  display: none;
+}
+
+.card > summary:hover {
+  background: var(--surface);
+}
+
+.card > summary > svg:last-child {
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+.card[open] > summary > svg:last-child {
+  transform: rotate(180deg);
+}
+
+.content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  margin-inline: var(--inset);
+  border-top: 1px solid var(--border);
+  padding-block: 1rem var(--inset);
+}
+
+.composer:not([open]) {
+  border-radius: .875rem;
+}
+
+.composer:not([open]) > summary {
+  border-radius: .875rem;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.composer:not([open]) > summary:hover {
+  opacity: 0.9;
+}
+
+.composer:not([open]) > summary > svg {
+  color: inherit;
+}
+
+.status {
+  padding: 0.25rem 0.625rem;
+  border-radius: 2rem;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-weight: 600;
+}
+
+.status[data-status="READY_TO_RETEST"] {
+  background: var(--brand);
+  color: var(--card);
+}
+
+.status[data-status="NEW"],
+.message[data-author="BUILDER"] {
+  background: var(--brand-soft);
+}
+
+.status[data-status="NEW"],
+.message[data-author="BUILDER"] strong {
+  color: var(--brand);
+}
+
+.status[data-status="FIXED"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+  font-size: 0.875rem;
+}
+
+.message {
+  justify-self: start;
+  max-width: 95%;
+  padding: 0.75rem 1rem;
+  border-radius: 0.25rem 1rem 1rem;
+  background: var(--muted);
+}
+
+.message[data-author="BUILDER"] {
+  justify-self: end;
+  border-radius: 1rem 0.25rem 1rem 1rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .card > summary > svg:last-child {
+    transition: transform 160ms ease;
+  }
+}

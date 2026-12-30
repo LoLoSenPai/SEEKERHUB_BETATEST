@@ -1,12 +1,40 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { ExistingSetup, NewConnection } from "./controls";
 import { AssistantPicker, SetupGuide, setupConfig, setupPrompt, type Assistant } from "./setup";
 
 const clients: Assistant[] = ["Codex", "Claude Code", "Cursor", "Other"];
+vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 const windows = '"D:\\My tools\\seekerhub-mcp\\index.mjs"';
 
 describe("SeekerHub MCP setup", () => {
+  it("discloses Store access before continuing without a separate opt-in", () => {
+    const render = (storeEnabled: boolean) => renderToStaticMarkup(createElement(NewConnection, { apps: [], storeEnabled }));
+    const html = render(true);
+    expect(html).toContain("All modes share beta and Store feedback and screenshots for the apps you select.");
+    expect(html).toContain("Store replies and retest requests need your approval.");
+    expect(html).not.toContain('type="checkbox"');
+    expect(render(false)).not.toContain("Store");
+  });
+
+  it("distinguishes existing tokens and avoids the beta-only connector for Store setup", () => {
+    const render = (storeEnabled: boolean, hasStore: boolean) =>
+      renderToStaticMarkup(createElement(ExistingSetup, { uploads: false, storeEnabled, hasStore }));
+    expect(render(false, false)).not.toContain("Store");
+    expect(render(true, false)).toContain("Recreate this token for Store feedback and use the latest connector.");
+    const html = render(true, true);
+    expect(html).toContain("Store feedback and screenshots included.");
+    expect(html).not.toContain("Recreate");
+    const prompt = setupPrompt({ assistant: "Codex", uploads: false, store: true });
+    for (const text of [html, prompt]) {
+      expect(text).toContain("list_store_apps");
+      expect(text).toContain("git clone --depth 1 --branch v0.4.0");
+      expect(text).not.toContain("v0.2.0");
+    }
+    expect(prompt).toContain("explicit approval");
+  });
+
   it("uses a single absolute argument and forwards names only in Codex", () => {
     const config = setupConfig({ assistant: "Codex", uploads: true }, windows);
     expect(config).toBe([
@@ -48,7 +76,7 @@ describe("SeekerHub MCP setup", () => {
     expect(config).not.toContain("SEEKERHUB_UPLOAD_DIR");
     const prompt = setupPrompt(options);
     expect(prompt).not.toContain("SEEKERHUB_UPLOAD_DIR");
-    expect(prompt).toContain("git clone --depth 1 --branch v0.2.0 https://github.com/LoLoSenPai/seekerhub-mcp.git");
+    expect(prompt).toContain("git clone --depth 1 --branch v0.4.0 https://github.com/LoLoSenPai/seekerhub-mcp.git");
     expect(prompt).toContain("npm ci --prefix seekerhub-mcp --ignore-scripts");
     expect(prompt).toContain("Never request, read, display, store or create tokens");
     expect(prompt).toContain("explicit approval");

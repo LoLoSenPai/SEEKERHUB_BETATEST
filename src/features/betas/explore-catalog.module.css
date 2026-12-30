@@ -1,0 +1,127 @@
+.listing {min-width: 0;}
+.listing[data-wide=true] {grid-column: 1 / -1;}
+.card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--card);
+  color: var(--card-foreground);
+}
+.cover {
+  position: relative;
+  flex: none;
+  aspect-ratio: 2;
+  background: var(--surface);
+}
+.cover img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* Both media components can drop a failed image after hydration. */
+.cover:empty {display: none;}
+.copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: .85rem;
+  min-width: 0;
+  padding: clamp(1rem, 1.65cqw, 1.3rem);
+}
+.copy:first-child, .cover:empty + .copy {
+  background: radial-gradient(ellipse 75% 12rem at 0 0, var(--brand-soft), transparent);
+}
+.identity, .status, .actions, .access span, .cta, .feedback {
+  display: flex;
+  align-items: center;
+}
+.identity {gap: .9rem;}
+.identity > :last-child {min-width: 0;}
+.identity > :first-child {
+  width: 3.75rem;
+  height: 3.75rem;
+  border-radius: .9rem;
+}
+.initial {
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: linear-gradient(145deg, #091422, #006573);
+  color: white;
+  font: 800 2rem/1 var(--font-display), sans-serif;
+  text-transform: uppercase;
+}
+.status {
+  gap: .35rem;
+  color: var(--brand);
+  font-weight: 750;
+  font-size: .82rem;
+}
+.identity h3 {
+  margin-top: .12rem;
+  font: 800 clamp(1.35rem, 2.2cqw, 1.65rem)/1.12 var(--font-display), sans-serif;
+  letter-spacing: -.035em;
+}
+.publisher {
+  margin-top: .2rem;
+  font-size: .88rem;
+  color: var(--muted-foreground);
+}
+.actions {
+  padding-top: .25rem;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .65rem;
+}
+.cover:not(:empty) + .copy .actions {margin-top: auto;}
+.access {
+  display: grid;
+  gap: .15rem;
+  font-size: .85rem;
+  font-weight: 650;
+}
+.access span {gap: .38rem;}
+.access span + span {color: var(--brand);}
+.cta, .feedback {
+  justify-content: center;
+  gap: .5rem;
+  min-height: 2.75rem;
+  padding: .6rem .9rem;
+  border-radius: .65rem;
+  font-size: .92rem;
+  font-weight: 750;
+}
+.cta {background: var(--primary); color: var(--primary-foreground);}
+.cta:has(:global(.link-progress)) > svg {display: none;}
+.feedback {width: 100%; color: var(--brand); background: var(--brand-soft);}
+.feedback svg:last-child {margin-left: auto;}
+.actions svg, .status svg {flex: none;}
+.card:is(:hover, :focus-visible) {border-color: var(--brand);}
+.card:is(:hover, :focus-visible) :is(.cta, .feedback) {
+  background: var(--brand);
+  color: var(--card);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .card, .cta, .feedback {transition: background-color .18s, color .18s, border-color .18s;}
+}
+@container collection (min-width: 48rem) {
+  .listing[data-wide=true] .card:has(.cover img) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+  .listing[data-wide=true] .cover {width: 100%; min-height: 100%;}
+  .listing[data-wide=true] .copy {padding: clamp(1.25rem, 2.6cqw, 2rem); gap: 1.15rem;}
+  .listing[data-wide=true] h3 {font-size: clamp(1.75rem, 3cqw, 2.25rem);}
+  .listing[data-wide=true] .copy .actions {margin-top: 0;}
+  .listing[data-wide=true] .feedback {width: auto;}
+}
+@container collection (max-width: 20rem) {
+  .cta {width: 100%;}
+  .feedback {padding-inline: .5rem; gap: .35rem; font-size: .85rem;}
+}

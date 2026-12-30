@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { authenticate } from "@/src/features/ai/connections";
 import { recordCall } from "@/src/features/ai/activity";
-import { readTools, uploadTools, type Action } from "@/src/features/ai/permissions";
+import { readTools, storeReads, uploadTools, type Action } from "@/src/features/ai/permissions";
+import { readStoreTool } from "@/src/features/ai/store";
 import { getAction, propose } from "@/src/features/ai/proposals";
 import { readTool } from "@/src/features/ai/read";
 import { aiUpload } from "@/src/features/ai/uploads";
@@ -36,7 +37,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ too
       return response;
     }
     const read = readTools.includes(tool);
-    const result = read ? await readTool(tool, input, grant)
+    const result = storeReads.includes(tool) ? await readStoreTool(tool, input, grant)
+      : read ? await readTool(tool, input, grant)
       : tool === "get_action" ? await getAction(input, grant)
       : await propose(tool as Action, input, grant, request);
     if (read) await recordCall(grant, tool, input, true, true);

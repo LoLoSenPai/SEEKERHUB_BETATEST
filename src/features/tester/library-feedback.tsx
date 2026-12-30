@@ -26,7 +26,7 @@ function ThreadLink({ thread, showTitle }: { thread: Thread; showTitle: boolean 
     )}>
       <Icon aria-hidden="true" className="size-4 shrink-0" />
       <span className="min-w-0">
-        {retest ? "Review retest request" : unread ? "1 unread builder reply" : "My messages"}
+        {retest ? "Review retest request" : unread ? "1 unread builder reply" : "Beta feedback"}
         {retest && unread && <span className="block text-xs">1 unread builder update</span>}
         {showTitle && <span className="block truncate text-xs font-normal">{thread.title}</span>}
       </span>

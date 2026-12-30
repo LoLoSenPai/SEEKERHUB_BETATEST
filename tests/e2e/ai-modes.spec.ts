@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { copyFile, mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
 import { expect, test } from "@playwright/test";
@@ -41,10 +41,8 @@ test("AI modes: direct private release, read-only access and single-use upload a
   const icon = await sharp({ create: { width: 512, height: 512, channels: 3, background: "#247680" } })
     .png().toBuffer();
   await mkdir(uploadDir, { recursive: true });
-  await writeFile(path.join(uploadDir, "modes.apk"), apk);
-  await writeFile(path.join(uploadDir, "icon.png"), icon);
-  const image = { filePath: "icon.png", kind: "ICON" };
-  const build = { filePath: "modes.apk", changelog: "Test offline route export.", visibility: "PRIVATE", maxUses: 2 };
+  const image = { kind: "ICON" };
+  const build = { changelog: "Test offline route export.", visibility: "PRIVATE", maxUses: 2 };
 
   const storage = new S3Client({
     endpoint: storageOrigin, forcePathStyle: true, region: S3_REGION,
@@ -96,7 +94,7 @@ test("AI modes: direct private release, read-only access and single-use upload a
     }
 
     const { mcp: full, id: fullId } = await connect("FULL", null);
-    const published = await test.step("FULL creates an app, uploads, publishes privately and invites without review", async () => {
+    const { published, iconPath, apkPath } = await test.step("FULL creates an app, uploads, publishes privately and invites without review", async () => {
       async function direct(tool: string, args: Result) {
         const result = await full.call(tool, args);
         const actionId = resultId(result, "actionId");
@@ -116,8 +114,10 @@ test("AI modes: direct private release, read-only access and single-use upload a
       });
       expect(appPath).toBe(`/builder/apps/${slug}`);
       expect(await direct("update_listing", { projectId, name, description: "Test new routes" })).toBe(appPath + "/profile");
-      await checkIcon(projectId, await full.call("upload_image", { projectId, ...image }));
-      const release = await checkDraft(projectId, await full.call("upload_build", { projectId, ...build }));
+      const iconPath = await full.stage(projectId, "ICON", "icon.png", icon);
+      await checkIcon(projectId, await full.call("upload_image", { projectId, ...image, filePath: iconPath }));
+      const apkPath = await full.stage(projectId, "APK", "modes.apk", apk);
+      const release = await checkDraft(projectId, await full.call("upload_build", { projectId, ...build, filePath: apkPath }));
       expect(await direct("publish_build", release)).toBe(`${appPath}/releases/${release.releaseId}`);
       expect(await direct("publish_build", release)).toBe(`${appPath}/releases/${release.releaseId}`);
       expect(await prisma.release.findUniqueOrThrow({
@@ -130,15 +130,16 @@ test("AI modes: direct private release, read-only access and single-use upload a
       expect(await direct("create_invite", invite)).toBe(`${appPath}/invites`);
       expect(await direct("create_invite", invite)).toBe(`${appPath}/invites`);
       expect(await prisma.inviteLink.count({ where: { ...invite, revokedAt: null } })).toBe(1);
-      return release;
+      return { published: release, iconPath, apkPath };
     });
 
     await test.step("READ_ONLY reads the published build but cannot upload or invite", async () => {
       const { mcp, id } = await connect("READ_ONLY", published.projectId);
       const { builds } = await mcp.call("list_builds", { projectId: published.projectId });
       expect(builds).toMatchObject([{ id: published.releaseId, status: "PUBLISHED" }]);
-      await mcp.expectDenied("upload_image", { projectId: published.projectId, ...image }, "READ_ONLY", "ACCESS_DENIED");
-      await mcp.expectDenied("upload_build", { projectId: published.projectId, ...build }, "READ_ONLY", "ACCESS_DENIED");
+      await mcp.expectDenied("reserve_upload", { projectId: published.projectId, ...image, fileName: "icon.png" }, "READ_ONLY");
+      await mcp.expectDenied("upload_image", { projectId: published.projectId, ...image, filePath: iconPath }, "READ_ONLY", "ACCESS_DENIED");
+      await mcp.expectDenied("upload_build", { projectId: published.projectId, ...build, filePath: apkPath }, "READ_ONLY", "ACCESS_DENIED");
       await mcp.expectDenied("create_invite", { ...published, label: "Not allowed" }, "READ_ONLY", "ACCESS_DENIED");
       // Successful reads are recorded in the same activity table as writes.
       expect(await prisma.aiAction.count({ where: { connectionId: id, tool: { not: "list_builds" } } })).toBe(0);
@@ -147,15 +148,31 @@ test("AI modes: direct private release, read-only access and single-use upload a
       expect(await prisma.inviteLink.count({ where: published })).toBe(2);
     });
 
+    await test.step("FULL isolates concurrent screenshots with the same basename", async () => {
+      const { projectId } = published;
+      const kind = "SCREENSHOT";
+      const dimensions = [{ width: 360, height: 640 }, { width: 640, height: 360 }];
+      const paths = await Promise.all(dimensions.map(async size => {
+        const bytes = await sharp({ create: { ...size, channels: 3, background: "#247680" } }).png().toBuffer();
+        return full.stage(projectId, kind, "screen.png", bytes);
+      }));
+      expect(path.dirname(paths[0])).not.toBe(path.dirname(paths[1]));
+      const results = await Promise.all(paths.map(filePath => full.call("upload_image", { projectId, kind, filePath })));
+      const ids = results.map(result => resultId(result, "mediaId"));
+      expect(ids[0]).not.toBe(ids[1]);
+      for (const [index, id] of ids.entries()) {
+        expect(await prisma.projectMedia.findUniqueOrThrow({ where: { id } }))
+          .toMatchObject({ projectId, kind, status: "READY", ...dimensions[index] });
+      }
+    });
+
     if (hasAndroidSigner) await test.step("FULL submits a signed public APK directly for moderation", async () => {
       const { id: projectId } = await prisma.appProject.create({ data: {
         ownerId: builder.id, name: "Signed public beta", publisherName: "Aster Labs", slug: "public-" + run,
       } });
-      await withAndroidSigner(async sign => {
-        await copyFile(sign(true).path, path.join(uploadDir, "public.apk"));
-      });
+      const filePath = await withAndroidSigner(sign => full.stage(projectId, "APK", "public.apk", sign(true).path));
       const draft = await full.call("upload_build", {
-        projectId, filePath: "public.apk", changelog: "Test offline route export.", visibility: "PUBLIC",
+        projectId, filePath, changelog: "Test offline route export.", visibility: "PUBLIC",
         category: "GAMES", testingFocus: "Test offline routes", requireVerifiedSeeker: true,
       });
       const releaseId = resultId(draft, "releaseId");
@@ -184,6 +201,7 @@ test("AI modes: direct private release, read-only access and single-use upload a
     await test.step("ASK cannot read or act on another app owned by the same builder", async () => {
       const { apps } = await ask.call("list_apps", {});
       expect(apps).toMatchObject([{ id: projectId }]);
+      await ask.expectDenied("reserve_upload", { projectId: published.projectId, kind: "APK", fileName: "modes.apk" }, "ACCESS_DENIED");
       await ask.expectDenied("list_builds", { projectId: published.projectId }, "NOT_FOUND");
       await ask.expectDenied("create_invite", { ...published, label: "Outside scope" }, "ACCESS_DENIED");
     });
@@ -199,7 +217,10 @@ test("AI modes: direct private release, read-only access and single-use upload a
     }
 
     async function approvedUpload(tool: "upload_image" | "upload_build", input: typeof image | typeof build, file: Buffer) {
-      const args = { projectId, ...input };
+      const filePath = tool === "upload_image"
+        ? await ask.stage(projectId, "ICON", "icon.png", file)
+        : await ask.stage(projectId, "APK", "modes.apk", file);
+      const args = { projectId, ...input, filePath };
       const proposal = await ask.call(tool, args);
       expect(proposal.requiresHumanApproval).toBe(true);
       const actionId = resultId(proposal, "actionId");
@@ -210,7 +231,8 @@ test("AI modes: direct private release, read-only access and single-use upload a
       await ask.expectDenied(tool, approved, "UPLOAD_APPROVAL_REQUIRED");
       await checkStorage();
       await confirmAction(page, origin, actionId, proposal.reviewUrl, async () => {
-        await expect(page.getByText(input.filePath, { exact: true })).toBeVisible();
+        await expect(page.getByText(path.basename(filePath), { exact: true })).toBeVisible();
+        await expect(page.locator("body")).not.toContainText(path.dirname(filePath));
         await expect(page.getByText(sha256(file), { exact: true })).toBeVisible();
       });
       await checkStatus("APPROVED");

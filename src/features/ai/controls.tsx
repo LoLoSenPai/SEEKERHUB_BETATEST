@@ -43,15 +43,20 @@ const cards = [
   { id: "FULL", icon: Zap, text: "Upload, publish, invite and reply without asking you again." },
 ] as const;
 
-export function ExistingSetup({ uploads }: { uploads: boolean }) {
+export function ExistingSetup({ uploads, storeEnabled, hasStore }: { uploads: boolean; storeEnabled: boolean; hasStore: boolean }) {
   const [assistant, setAssistant] = useState<Assistant>("Codex");
-  return <details className="mt-2 text-sm">
+  return <>
+    {storeEnabled && <p className="mt-2 rounded-lg bg-brand-soft px-3 py-2 text-sm leading-5">
+      {hasStore ? "Store feedback and screenshots included." : "No Store access. Recreate this token for Store feedback and use the latest connector."}
+    </p>}
+    <details className="mt-2 text-sm">
     <summary className="cursor-pointer font-semibold text-brand">Setup instructions</summary>
     <div className="mt-4 grid min-w-0 grid-cols-1 gap-4">
       <AssistantPicker value={assistant} onChange={setAssistant} />
-      <SetupGuide assistant={assistant} uploads={uploads} existing />
+      <SetupGuide assistant={assistant} uploads={uploads} existing store={storeEnabled && hasStore} />
     </div>
-  </details>;
+    </details>
+  </>;
 }
 
 function VerifyConnection({ id, onDone }: { id: string; onDone: () => void }) {
@@ -97,7 +102,13 @@ function VerifyConnection({ id, onDone }: { id: string; onDone: () => void }) {
   </div>;
 }
 
-export function NewConnection({ apps }: { apps: App[] }) {
+const storeWrites: Record<Mode, string> = {
+  READ_ONLY: "No replies or retest requests.",
+  ASK: "Store replies and retest requests need your approval.",
+  FULL: "Your assistant can reply and request Store retests without approval.",
+};
+
+export function NewConnection({ apps, storeEnabled }: { apps: App[]; storeEnabled: boolean }) {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const title = useRef<HTMLHeadingElement>(null);
@@ -128,6 +139,7 @@ export function NewConnection({ apps }: { apps: App[] }) {
       const result = await submit("connections", {
         name: name.trim() || assistant, days, projectId: all ? null : project, mode,
         ...(full && { confirmFull: true }),
+        ...(storeEnabled && { includeStore: true }),
       });
       setIssued({ token: result.token, id: result.id });
       go(2);
@@ -189,7 +201,8 @@ export function NewConnection({ apps }: { apps: App[] }) {
           </select></label>
         </div>
         <p className="text-xs leading-5 text-muted-foreground">
-          All modes share tester feedback and screenshots with your assistant. {all && mode !== "READ_ONLY" && "This also lets it create apps."}
+          {storeEnabled ? "All modes share beta and Store feedback and screenshots for the apps you select. " + storeWrites[mode]
+            : "All modes share tester feedback and screenshots with your assistant."} {all && mode !== "READ_ONLY" && "This also lets it create apps."}
         </p>
         <Button type="submit" className="sm:justify-self-end">Continue <ArrowRight size={16} /></Button>
       </form>}
@@ -201,6 +214,7 @@ export function NewConnection({ apps }: { apps: App[] }) {
         <div className={cn("grid gap-2 rounded-xl border p-4 leading-6 [overflow-wrap:anywhere]", full ? "border-brand bg-brand-soft" : "border-border bg-surface")}>
           <strong>{modes[mode]} · {days} {days === 1 ? "day" : "days"}</strong>
           <p><bdi>{label}</bdi></p>
+          {storeEnabled && <p>Includes Store feedback and screenshots. {storeWrites[mode]}</p>}
           <p>{full ? "Anyone with this token can use every builder tool, including uploads, publishing, invitations and replies, without asking you first."
             : mode === "ASK" ? "Each change or file upload needs your approval on SeekerHub. Requests expire after 30 minutes."
             : "Your assistant can read analytics, reports and screenshots. It cannot change anything."}</p>
@@ -222,7 +236,7 @@ export function NewConnection({ apps }: { apps: App[] }) {
             <CopyText value={issued.token} label="Copy token" />
           </div>
         </div>
-        <SetupGuide key={assistant} assistant={assistant} uploads={mode !== "READ_ONLY"} />
+        <SetupGuide key={assistant} assistant={assistant} uploads={mode !== "READ_ONLY"} store={storeEnabled} />
         <VerifyConnection id={issued.id} onDone={finish} />
       </>}
     </div>

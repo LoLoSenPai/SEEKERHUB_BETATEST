@@ -1,6 +1,8 @@
-import { ArrowUpRight } from "lucide-react";
+import { FlaskConical } from "lucide-react";
 import Link from "next/link";
 import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
+import { getLiveLinks } from "@/src/features/store-feedback/catalog";
+import { LiveLinks } from "@/src/features/store-feedback/live-links";
 import { ProjectFrame } from "@/src/components/layout/project-frame";
 import { buttonVariants } from "@/src/components/ui/button";
 import { EmptyState } from "@/src/components/ui/empty-state";
@@ -27,7 +29,9 @@ export default async function BuilderFeedbackPage({ searchParams }: { searchPara
   const release = first(query.release);
   const project = { ownerId: session.user.id, deletedAt: null, ...(app ? { slug: app } : {}) };
   const scope = { deletedAt: null, project, ...(release ? { id: release } : {}) };
-  const [builds, reports] = await Promise.all([getInboxBuilds(project), prisma.feedbackReport.findMany({
+  const [liveLinks, builds, reports] = await Promise.all([
+    release ? [] : getLiveLinks({ sessionId: session.session?.id, publisher: true, slug: app }),
+    getInboxBuilds(project), prisma.feedbackReport.findMany({
     where: {
       release: scope,
       ...(cursor && Number.isFinite(before) ? { OR: [
@@ -56,10 +60,13 @@ export default async function BuilderFeedbackPage({ searchParams }: { searchPara
     params.set("before", visible[visible.length - 1].updatedAt.toISOString());
   }
 
-  const header = <InboxHeader app={app} scope={scope} />;
+  const header = <InboxHeader app={app} scope={scope} mixed={!!liveLinks.length} />;
   const content = (
     <>
-      <FeedbackEmailToggle enabled={session.builderProfile?.feedbackEmails ?? false} />
+      <LiveLinks links={liveLinks} publisher />
+      {!!liveLinks.length && !!builds.length && <h2 className="mb-3 flex items-center gap-2 text-lg font-bold">
+        <FlaskConical size={18} className="text-brand" aria-hidden />Beta feedback
+      </h2>}
       {!visible.length && release && <div className="my-4"><InboxVersions builds={builds} project={project} release={release} /></div>}
       {visible.length ? (
         <FeedbackInbox key={JSON.stringify([app, release, cursor])} reports={visible} targets={targets} showApp={!app}
@@ -70,19 +77,16 @@ export default async function BuilderFeedbackPage({ searchParams }: { searchPara
         <EmptyState title={cursor ? "No older feedback" : "No feedback for this build"}
           description="Try another version or return to the latest reports."
           action={<Link href={cursor ? latest : allVersions} className={buttonVariants()}>{cursor ? "Latest feedback" : "All versions"}</Link>} />
-      ) : (
-        <EmptyState title="No feedback yet" description="Once testers try a build, their reports will appear here. Share an invite from your app to get started."
+      ) : liveLinks.length && !builds.length ? null : (
+        <EmptyState title="No beta feedback yet" description="Once testers try a beta build, their reports will appear here. Share an invite from your app to get started."
           action={<Link href="/builder" className={buttonVariants()}>Open my apps</Link>} />
       )}
       <footer className={styles.footer}>
-        <strong>Already on the Solana dApp Store?</strong>
-        <a href="https://dapport.app/publisher" rel="noreferrer" className="underline underline-offset-4">
-          Reach more Android users with Dapport <ArrowUpRight aria-hidden="true" className="inline size-4" />
-        </a>
+        <FeedbackEmailToggle enabled={session.builderProfile?.feedbackEmails ?? false} />
       </footer>
     </>
   );
   if (app) return <ProjectFrame slug={app}>{header}{content}</ProjectFrame>;
   return <DashboardFrame kind="builder" currentPath="/builder/feedback" title="Tester feedback"
-    customHeader={header} subtitle="" identityLabel="Publisher">{content}</DashboardFrame>;
+    customHeader={header} subtitle="" identityLabel={session.user.email} identityName={session.user.name}>{content}</DashboardFrame>;
 }

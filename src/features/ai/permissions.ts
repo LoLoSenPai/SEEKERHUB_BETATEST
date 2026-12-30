@@ -24,9 +24,20 @@ export function modeName(value: string) {
 export function modeScopes(mode: Mode): Permission[] {
   return mode === "READ_ONLY" ? ["feedback", "screenshots"] : Object.keys(permissions) as Permission[];
 }
-export const readTools = ["list_apps", "list_builds", "get_analytics", "get_feedback", "get_feedback_screenshot"];
+// Kept outside permissions: legacy custom scopes must never grant Store access.
+export const storeReads = ["list_store_apps", "get_store_feedback", "get_store_feedback_screenshot"];
+export const storeActions = {
+  reply_store_feedback: "Reply to Store feedback",
+  request_store_retest: "Request a Store retest",
+} as const;
+export type StoreAction = keyof typeof storeActions;
+export function isStoreAction(tool: string): tool is StoreAction {
+  return Object.hasOwn(storeActions, tool);
+}
+export const readTools = ["list_apps", "list_builds", "get_analytics", "get_feedback", "get_feedback_screenshot", ...storeReads];
 export const uploadTools = ["start_upload", "finalize_upload", "upload_image"];
 export const actions = {
+  ...storeActions,
   prepare_upload: "Approve file upload",
   create_app: "Create app",
   update_listing: "Update app profile",
@@ -39,6 +50,10 @@ export type Action = keyof typeof actions;
 
 export function allowed(tool: string, scopes: string[], projectId: string | null, open?: boolean) {
   const has = (permission: Permission) => scopes.includes(permission);
+  if (isStoreAction(tool) || storeReads.includes(tool)) {
+    return scopes.includes("store") && has("feedback") &&
+      (!isStoreAction(tool) || has("replies")) && (tool !== "get_store_feedback_screenshot" || has("screenshots"));
+  }
   switch (tool) {
     case "get_connection":
     case "list_apps":

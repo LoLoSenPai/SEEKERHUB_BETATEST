@@ -1,7 +1,7 @@
 import { AppError } from "@/src/lib/errors";
 
 // Bound both the actual stream (including chunked requests) and the wait for EOF.
-export async function readBoundedJson(request: Request, maxBytes: number): Promise<unknown> {
+export async function readBoundedJson(request: Request | Response, maxBytes: number): Promise<unknown> {
   const length = request.headers.get("content-length");
   const tooLarge = new AppError("Request too large. Please shorten it.", 413);
   if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxBytes)) throw tooLarge;

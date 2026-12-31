@@ -6,6 +6,8 @@ import type { AndroidManifest } from "@devicefarmer/adbkit-apkreader";
 
 export const APK_INSPECTION_TIMEOUT_MS = 10_000;
 
+export class ApkParseError extends Error {}
+
 type ApkWorkerResult = {
   manifest: AndroidManifest;
   hasV1SignatureFiles: boolean;
@@ -47,7 +49,8 @@ export async function readApkManifest(filePath: string, timeoutMs = APK_INSPECTI
     };
     const timer = setTimeout(() => finish(new Error("APK manifest inspection timed out.")), timeoutMs);
     worker.once("message", (message) => {
-      if (message.error) finish(new Error(message.error));
+      if (message.invalidApk) finish(new ApkParseError(message.error));
+      else if (message.error) finish(new Error(message.error));
       else if (message.result) finish(undefined, message.result);
       else finish(new Error("APK worker returned an invalid response."));
     });

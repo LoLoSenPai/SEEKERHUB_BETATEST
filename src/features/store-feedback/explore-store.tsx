@@ -1,5 +1,6 @@
 import Form from "next/form";
 import Link from "next/link";
+import { LinkProgress } from "@/src/components/layout/link-progress";
 import { ArrowLeft, ArrowRight, ArrowUpRight, FlaskConical, LockKeyhole, Search, SearchX, Store, X } from "lucide-react";
 import explore from "@/src/features/betas/explore.module.css";
 import catalogStyles from "@/src/features/betas/explore-catalog.module.css";
@@ -18,7 +19,7 @@ export function storeUrl(q = "", page = 1) {
 
 export function ExploreHeader({ current, showViews = true }: { current: "betas" | "store"; showViews?: boolean }) {
   const store = current === "store";
-  return <header className={styles.intro}>
+  return <header className={styles.intro} data-store={store}>
     {showViews && <nav aria-label="Explore views" className={styles.views}>
       <Link href="/explore" prefetch={false} aria-current={!store ? "page" : undefined}>
         <FlaskConical size={18} aria-hidden />Betas
@@ -29,11 +30,12 @@ export function ExploreHeader({ current, showViews = true }: { current: "betas" 
     </nav>}
     {store ? <div>
       <h1>Live <em>apps.</em></h1>
-      <p>Send private feedback to publishers on the Solana Mobile dApp Store.</p>
+      <p>Talk privately with the developers of apps on the Solana Mobile dApp Store.</p>
     </div> : <div>
       <h1>Join a <em>beta.</em></h1>
-      <p>Test an Android APK before release. Browse without signing in.</p>
+      <p>Try Android apps before launch. Browse without signing in.</p>
     </div>}
+    <span aria-hidden="true" className={styles.art}>{store && <span className={styles.bubble}><i /><i /><i /></span>}</span>
   </header>;
 }
 
@@ -55,7 +57,7 @@ function StoreCard({ app, wide }: { app: Catalog["cards"][number]; wide: boolean
         {app.listingDescription && <p className={explore.description} dir="auto">{app.listingDescription}</p>}
         <div className={catalogStyles.actions}>
           <span className={catalogStyles.feedback} id={"feedback-" + app.id}>
-            <LockKeyhole size={16} aria-hidden />Give private feedback<ArrowUpRight size={17} aria-hidden />
+            <LockKeyhole size={16} aria-hidden />Give private feedback<ArrowUpRight size={17} aria-hidden /><LinkProgress label={name} />
           </span>
         </div>
       </div>

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { WorkspaceArt } from "@/src/components/brand/workspace-art";
 import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
 import { buttonVariants } from "@/src/components/ui/button";
 import { buildLabel, hasUnreadReply, reportFollowUpSelect } from "@/src/features/feedback/feedback";
@@ -116,10 +117,11 @@ export default async function TesterFeedbackPage({ searchParams }: {
           })}
         </div>
       ) : liveLinks.length ? null : (
-        <div className="rounded-2xl border border-border bg-card p-6">
-          <h2 className="font-semibold">No beta feedback yet</h2>
+        <div className="rounded-2xl border border-border bg-card px-6 py-10 text-center">
+          <WorkspaceArt scene="mail" />
+          <h2 className="mt-4 text-xl font-bold">No beta feedback yet</h2>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">Open the build you tested in My betas to send feedback.</p>
-          <div className="mt-4 flex flex-wrap items-center gap-3">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
             {!releases.length && openBetasEnabled() && <Link href="/explore" className={buttonVariants()}>Explore betas</Link>}
             <Link href="/tester" className={buttonVariants({ variant: "secondary" })}>Go to My betas</Link>
           </div>

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRequest, postLive, threadRequest } from "./live-actions";
 import type { LivePage, LiveThread, StorePresentation } from "./live-types";
 import { LiveView } from "./live-view";
+import { afterLiveSave } from "./live-navigation";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 afterEach(() => vi.unstubAllGlobals());
@@ -17,12 +18,13 @@ const thread: LiveThread = {
 };
 
 function render(role: LivePage["role"], status = thread.status, isPublic = true, retestVersionName = thread.retestVersionName,
-  listing: StorePresentation & Pick<LivePage, "entry"> = {}) {
+  listing: StorePresentation & Pick<LivePage, "entry" | "before" | "inbox" | "focusedId"> = {}, count = 1) {
   return renderToStaticMarkup(createElement(LiveView, { data: {
     ...listing,
     id: "app", name: "Example", packageName: "com.example", versionName: "1.3", versionCode: 13,
     signInUrl: "/sign-in", backUrl: "/dashboard", role, isPublic, canSubmitFeedback: role === "tester" && isPublic, nextCursor: "a+b/=",
-    threads: [{ ...thread, status, retestVersionName }],
+    threads: [{ ...thread, status, retestVersionName, retestVersionCode: retestVersionName ? 12 : null,
+      messages: Array.from({ length: count }, (_, i) => ({ ...thread.messages[0], id: String(i) })) }],
   } }));
 }
 
@@ -37,11 +39,12 @@ describe("Live feedback controls", () => {
   it("keeps Store screenshots separate from private reports for visitors", () => {
     const html = render("visitor", thread.status, true, null, {
       listingIcon: "https://store.test/icon", listingBanner: "https://store.test/banner",
-      listingDescription: "<b>Example</b>", listingScreenshots: ["https://store.test/one", "https://store.test/two"],
+      listingDescription: "<b>Example</b>", listingScreenshots: ["https://r2.solanaappstore.com/one", "https://r2.solanaappstore.com/two"],
     });
     expect(html).toContain("&lt;b&gt;Example&lt;/b&gt;");
     expect(html).toContain("Store screenshots");
-    for (const asset of ["icon", "banner", "one", "two"]) expect(html).toContain(`src="https://store.test/${asset}"`);
+    for (const asset of ["icon", "banner"]) expect(html).toContain(`src="https://store.test/${asset}"`);
+    for (const asset of ["one", "two"]) expect(html).toContain(`src="https://r2.solanaappstore.com/${asset}"`);
     expect(html.match(/referrerpolicy="no-referrer"/gi)).toHaveLength(4);
     expect(html.match(/loading="lazy"/g)).toHaveLength(4);
     expect(html).not.toMatch(/_next\/image|\/api\/live|Private report|Private reply/);
@@ -50,14 +53,14 @@ describe("Live feedback controls", () => {
   it.each(["tester", "publisher"] as const)("keeps the %s header compact with direct access to Store screenshots", role => {
     const html = render(role, thread.status, true, "1.2", {
       listingIcon: "https://store.test/icon", listingBanner: "https://store.test/banner",
-      listingDescription: "Listing description", listingScreenshots: ["https://store.test/one"],
+      listingDescription: "Listing description", listingScreenshots: ["https://r2.solanaappstore.com/one"],
     });
     const header = html.slice(0, html.indexOf("</header>"));
     expect(header).toContain('src="https://store.test/icon"');
     expect(header).toContain("Version 1.3 (13)");
     expect(header).not.toContain("https://store.test/banner");
     expect(header).toMatch(/<details><summary>App details<\/summary>.*com\.example.*Listing description.*<\/details><details[^>]*><summary[^>]*>Store screenshots<\/summary>/);
-    expect(header).toContain('src="https://store.test/one"');
+    expect(header).toContain('src="https://r2.solanaappstore.com/one"');
     expect(header).not.toContain("AI assistant");
     expect(html).toContain(role === "tester" ? "AI assistant" : "Each tester sees only their own conversation.");
     expect(html).not.toContain("Sign in to give feedback");
@@ -122,6 +125,42 @@ describe("Live feedback controls", () => {
     expect(render("tester", "CLOSED")).not.toContain("Reopen thread");
     expect(render("publisher", "FIXED")).not.toMatch(/Request retest|Close thread|Reopen thread/);
   });
+
+  it("explains the reply limit and keeps only available decisions for each role", () => {
+    const publisher = render("publisher", "IN_PROGRESS", true, null, {}, 100);
+    expect(publisher).toContain("100-entry reply limit");
+    expect(publisher).toContain("Request retest");
+    expect(publisher).toContain("Close thread");
+    expect(publisher).not.toContain("Send reply");
+    const tester = render("tester", "READY_TO_RETEST", false, "1.2", {}, 102);
+    expect(tester).toMatch(/Store build #12.*Confirm fix.*Still broken.*99 earlier updates/);
+    expect(tester).not.toMatch(/New feedback to continue|Send reply|Close thread/);
+    const last = render("publisher", "IN_PROGRESS", true, null, {}, 103);
+    expect(last).toContain("Close thread");
+    expect(last).not.toMatch(/Send reply|Request retest/);
+    expect(render("publisher", "CLOSED", true, null, {}, 104)).not.toContain("Reopen thread");
+    expect(render("tester", "IN_PROGRESS", true, null, {}, 99)).toContain("Send reply");
+  });
+
+  it("keeps the active filter and cursor but drops the pin when leaving the result", () => {
+    const data = { id: "app", inbox: "unread", before: "a+b/=" } as const;
+    expect(afterLiveSave(data, "thread")).toBe("/live/app?before=a%2Bb%2F%3D&inbox=unread&thread=thread#thread-thread");
+    expect(afterLiveSave({ ...data, focusedId: "thread" }, "thread")).toBeUndefined();
+    expect(afterLiveSave(data)).toBe("/live/app#live-threads");
+    expect(afterLiveSave({ id: "app" }, "thread")).toBeUndefined();
+    for (const inbox of ["needsReply", "retests"] as const) {
+      expect(afterLiveSave({ id: "app", inbox }, "thread")).toBe("/live/app?inbox=" + inbox + "&thread=thread#thread-thread");
+    }
+    const html = render("tester", "READY_TO_RETEST", true, "1.2", {
+      inbox: "unread", focusedId: "thread", before: "previous",
+    });
+    expect(html).toContain('href="/live/app?before=previous&amp;inbox=unread"');
+    expect(html).toContain('href="/live/app?before=a%2Bb%2F%3D&amp;inbox=unread"');
+    expect(html).toContain('href="/live/app?inbox=retests"');
+    expect(html).toMatch(/aria-current="page"[^>]*>Unread only/);
+    expect(html).toMatch(/Back to results.*<details[^>]*id="thread-thread"[^>]*open=""[^>]*data-unread="true"/);
+    expect(html).toContain("Retest now");
+  });
 });
 
 function feedback() {
@@ -133,6 +172,15 @@ function feedback() {
 }
 
 describe("Live requests", () => {
+  it("reports a full thread without mislabeling it as a stale session", async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({
+      code: "LIVE_THREAD_FULL", error: "No more replies can be sent.",
+    }, { status: 409 }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(postLive("app", threadRequest(thread, 13, "reply", "Thanks"))).rejects.toThrow("No more replies can be sent.");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("posts trimmed JSON with the current Store version, without guessing the installed version", async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json({ ok: true }));
     vi.stubGlobal("fetch", fetch);

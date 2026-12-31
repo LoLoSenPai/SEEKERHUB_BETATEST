@@ -1,7 +1,7 @@
 import { crc32, deflateRawSync } from "node:zlib";
 
-export function binaryManifest() {
-  const strings = ["manifest", "package", "versionName", "versionCode", "com.example.beta", "1.2.3"];
+export function binaryManifest(packageName = "com.example.beta") {
+  const strings = ["manifest", "package", "versionName", "versionCode", packageName, "1.2.3"];
   const encoded = strings.map((value) => Buffer.concat([Buffer.from([value.length, value.length]), Buffer.from(value), Buffer.from([0])]));
   const stringsStart = 28 + strings.length * 4;
   const pool = Buffer.alloc(Math.ceil((stringsStart + encoded.reduce((sum, value) => sum + value.length, 0)) / 4) * 4);
@@ -48,8 +48,9 @@ export function binaryManifest() {
 
 // Reusable synthetic upload/parser fixture, not a third-party or installable signed APK.
 // A signature filename is only a marker, not a cryptographic signature.
-export function apkFixture(manifest = binaryManifest(), options: { declaredSize?: number; duplicate?: boolean } = {}) {
-  const entries = [{ name: "AndroidManifest.xml", data: manifest }, { name: "META-INF/TEST.RSA", data: Buffer.from("fixture") }];
+export function apkFixture(manifest = binaryManifest(), options: { declaredSize?: number; duplicate?: boolean; unsigned?: boolean } = {}) {
+  const entries = [{ name: "AndroidManifest.xml", data: manifest }];
+  if (!options.unsigned) entries.push({ name: "META-INF/TEST.RSA", data: Buffer.from("fixture") });
   if (options.duplicate) entries.push(entries[0]);
   const local: Buffer[] = [];
   const central: Buffer[] = [];

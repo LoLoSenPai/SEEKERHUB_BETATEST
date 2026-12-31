@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { PrivateMediaImage } from "./private-media-image";
 import type { ProjectMediaItem } from "./types";
 
-// The interactive demo supplies inline illustrations, not signed media.
+// Caller-rendered images (demo and Store) never use the private URL refresh path.
 export type Screenshot = ProjectMediaItem | { id: string; width: number; height: number; image: ReactNode };
 type Props = { items: Screenshot[]; initialIndex: number; onDismiss: () => void };
 const control = "absolute grid size-11 place-items-center rounded-full bg-white/10 hover:bg-white/20 focus-visible:outline-cyan-300";
@@ -20,8 +20,9 @@ export function ScreenshotImage({ item, index, lazy = false }: { item: Screensho
 export function ScreenshotViewer({ items, initialIndex, onDismiss }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const start = useRef<{ x: number; y: number } | null>(null);
-  const [current, setCurrent] = useState(initialIndex);
-  const index = Math.min(current, items.length - 1);
+  // A failed thumbnail may disappear while a different image is open.
+  const [current, setCurrent] = useState(items[initialIndex]?.id);
+  const index = Math.max(0, items.findIndex(item => item.id === current));
 
   useLayoutEffect(() => {
     const element = dialog.current!;
@@ -30,7 +31,7 @@ export function ScreenshotViewer({ items, initialIndex, onDismiss }: Props) {
   }, []);
 
   function move(direction: number) {
-    setCurrent((index + direction + items.length) % items.length);
+    setCurrent(items[(index + direction + items.length) % items.length].id);
   }
 
   return <dialog ref={dialog} aria-label="Screenshot viewer" onCancel={event => {

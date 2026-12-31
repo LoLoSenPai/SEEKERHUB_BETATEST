@@ -30,6 +30,23 @@ describe("bounded APK manifest inspection", () => {
     });
   });
 
+  it.each([
+    ["unreadable archive", Buffer.from("not an APK"), "INVALID_APK", "signed release APK"],
+    ["invalid XML", apkFixture(Buffer.alloc(12)), "INVALID_APK", "AndroidManifest.xml"],
+    ["empty package", apkFixture(binaryManifest(" ")), "INVALID_APK_MANIFEST", "package name"],
+    ["missing signature", apkFixture(binaryManifest(), { unsigned: true }), "UNSIGNED_APK", "release key"],
+  ] as const)("returns a safe file rejection for %s", async (_, bytes, code, hint) => {
+    const path = await file(bytes);
+    await expect(inspectApkFile(path)).rejects.toMatchObject({
+      status: 422, code, message: expect.stringContaining(hint),
+    });
+  });
+
+  it("does not mistake a missing local snapshot for bad APK bytes", async () => {
+    const path = await file(apkFixture());
+    await expect(inspectApkFile(path + ".missing")).rejects.toThrow("ENOENT");
+  });
+
   it("rejects the zero-size string-pool chunk that loops forever in the legacy parser", async () => {
     const manifest = Buffer.alloc(36);
     manifest.writeUInt16LE(3); manifest.writeUInt16LE(8, 2); manifest.writeUInt32LE(36, 4);

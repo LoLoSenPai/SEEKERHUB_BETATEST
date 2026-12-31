@@ -3,6 +3,8 @@ import type { PublishReleaseInput } from "./publish-input";
 export type Stage = "reserving" | "uploading" | "validating" | "publishing";
 type Progress = (stage: Stage, percent?: number) => void;
 
+export class ReplaceApkError extends Error {}
+
 export class VersionCodeConflict extends Error {
   constructor(message: string, readonly inTrash: boolean) {
     super(message);
@@ -78,12 +80,16 @@ export function createPublication(projectId: string, file: File, input: PublishR
           const { response, data, error } = await post(`/api/uploads/releases/${sessionId}/finalize`);
           const finalizedId: unknown = data?.releaseId;
           if (!response.ok || typeof finalizedId !== "string" || !finalizedId) {
-            if (data?.code === "VERSION_CODE_IN_TRASH" || data?.code === "VERSION_CODE_IN_USE") {
+            if (response.status === 409 && (data?.code === "VERSION_CODE_IN_TRASH" || data?.code === "VERSION_CODE_IN_USE")) {
               throw new VersionCodeConflict(error, data.code === "VERSION_CODE_IN_TRASH");
             }
-            if ([400, 404, 410, 413, 422].includes(response.status) || data?.code === "ANDROID_PACKAGE_MISMATCH") {
+            if (response.status === 422 ||
+                (response.status === 400 && ["INVALID_APK_TYPE", "UPLOAD_SIZE_MISMATCH"].includes(data?.code)) ||
+                (response.status === 409 && ["ANDROID_PACKAGE_MISMATCH", "UPLOAD_DIGEST_MISMATCH"].includes(data?.code))) {
               sessionId = null;
+              throw new ReplaceApkError(error ?? "This APK could not be validated. Choose another signed release APK.");
             }
+            if ([400, 404, 410, 413].includes(response.status)) sessionId = null;
             throw new Error(error ?? "APK validation could not finish. Please try again.");
           }
           releaseId = finalizedId;
@@ -91,7 +97,8 @@ export function createPublication(projectId: string, file: File, input: PublishR
         report("publishing");
         return await publishDraft(releaseId, input);
       } catch (error) {
-        locked = false;
+        // A rejected file must never start another reservation on this attempt.
+        locked = error instanceof ReplaceApkError;
         throw error;
       }
     },

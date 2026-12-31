@@ -1,21 +1,53 @@
-import { format } from "date-fns";
 import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src/components/ui/card";
-import { PendingSubmitButton } from "@/src/components/ui/pending-submit-button";
-import { restoreProjectAction } from "@/src/features/projects/actions";
-import { restoreReleaseAction } from "@/src/features/releases/actions";
+import { WorkspaceArt } from "@/src/components/brand/workspace-art";
+import { TrashList, type TrashItem } from "@/src/features/projects/trash-list";
 import { prisma } from "@/src/lib/db";
 import { requireBuilderSession } from "@/src/lib/session";
 
 export default async function BuilderTrashPage() {
-  const session = await requireBuilderSession();
+  const { user } = await requireBuilderSession();
+  const base = { id: true, deletedAt: true, purgeAfter: true } as const;
+  const buildAsset = { select: { fileSizeBytes: true } } as const;
   const [projects, releases] = await Promise.all([
-    prisma.appProject.findMany({ where: { ownerId: session.user.id, deletedAt: { not: null } }, orderBy: { deletedAt: "desc" } }),
+    prisma.appProject.findMany({
+      where: { ownerId: user.id, deletedAt: { not: null } },
+      select: {
+        ...base, name: true, androidPackageName: true, storeLink: { select: { projectId: true } },
+        releases: { select: { buildAsset, deletedAt: true } },
+        media: { select: { fileSizeBytes: true } },
+      },
+    }),
     prisma.release.findMany({
-      where: { deletedAt: { not: null }, project: { ownerId: session.user.id, deletedAt: null } },
-      include: { project: true },
-      orderBy: { deletedAt: "desc" },
+      where: { deletedAt: { not: null }, project: { ownerId: user.id, deletedAt: null } },
+      select: { ...base, versionName: true, versionCode: true, project: { select: { name: true } }, buildAsset },
     }),
   ]);
-  return <DashboardFrame kind="builder" currentPath="/builder/trash" title="Trash" subtitle="Items remain private and count against quota until R2 and database records are purged after seven days."><div className="grid gap-6 lg:grid-cols-2"><Card><CardHeader><CardTitle>Projects</CardTitle><CardDescription>Restoring a project also restores its releases while the purge window is open.</CardDescription></CardHeader><CardContent className="grid gap-3">{projects.length ? projects.map((project) => <div key={project.id} className="rounded-2xl border border-border bg-card p-4"><div className="font-semibold">{project.name}</div><div className="mt-1 text-sm text-muted-foreground">Purge after {project.purgeAfter ? format(project.purgeAfter, "PPP p") : "pending"}</div><form action={restoreProjectAction} className="mt-3"><input type="hidden" name="projectId" value={project.id} /><PendingSubmitButton variant="secondary" size="sm" idleLabel="Restore project" pendingLabel="Restoring..." /></form></div>) : <div className="text-sm text-muted-foreground">No projects in trash.</div>}</CardContent></Card><Card><CardHeader><CardTitle>Releases</CardTitle><CardDescription>Only releases deleted independently are listed here.</CardDescription></CardHeader><CardContent className="grid gap-3">{releases.length ? releases.map((release) => <div key={release.id} className="rounded-2xl border border-border bg-card p-4"><div className="font-semibold">{release.project.name} {release.versionName}</div><div className="mt-1 text-sm text-muted-foreground">Purge after {release.purgeAfter ? format(release.purgeAfter, "PPP p") : "pending"}</div><form action={restoreReleaseAction} className="mt-3"><input type="hidden" name="releaseId" value={release.id} /><PendingSubmitButton variant="secondary" size="sm" idleLabel="Restore release" pendingLabel="Restoring..." /></form></div>) : <div className="text-sm text-muted-foreground">No releases in trash.</div>}</CardContent></Card></div></DashboardFrame>;
+
+  const items: TrashItem[] = [
+    ...projects.map(p => ({
+      ref: { kind: "project" as const, id: p.id, deletedAt: p.deletedAt!.toISOString() },
+      name: p.name, detail: p.androidPackageName ?? "App draft", until: p.purgeAfter?.getTime() ?? 0,
+      bytes: p.releases.reduce((n, r) => n + Number(r.buildAsset?.fileSizeBytes ?? 0), 0)
+        + p.media.reduce((n, m) => n + Number(m.fileSizeBytes), 0),
+      builds: p.releases.length, store: !!p.storeLink,
+      excluded: p.releases.filter(r => r.deletedAt?.getTime() !== p.deletedAt?.getTime()).length,
+    })),
+    ...releases.map(r => ({
+      ref: { kind: "release" as const, id: r.id, deletedAt: r.deletedAt!.toISOString() },
+      name: r.project.name, detail: `v${r.versionName} (#${r.versionCode})`, until: r.purgeAfter?.getTime() ?? 0,
+      bytes: Number(r.buildAsset?.fileSizeBytes ?? 0), builds: 1, store: false, excluded: 0,
+    })),
+  ];
+  items.sort((a, b) => a.until - b.until);
+  const subtitle = "Restore apps and builds for 7 days. Space is freed once deletion finishes.";
+  return <DashboardFrame kind="builder" currentPath="/builder/trash" title="Trash" subtitle={subtitle}
+    customHeader={items.length ? <div className="mb-6 flex items-center justify-between gap-4">
+      <div>
+        <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Trash</h1>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">{subtitle}</p>
+      </div>
+      <div className="hidden sm:block"><WorkspaceArt scene="trash" /></div>
+    </div> : undefined}>
+    <TrashList items={items} initialTime={new Date().getTime()} />
+  </DashboardFrame>;
 }

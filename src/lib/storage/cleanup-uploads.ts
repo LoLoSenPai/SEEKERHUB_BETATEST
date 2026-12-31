@@ -102,7 +102,7 @@ export function uploadDeletionSafeAfter(
 
 export async function assertUploadDeletionAllowed(
   db: Pick<Prisma.TransactionClient, "releaseUploadSession" | "buildAsset">,
-  task: Pick<StorageDeletionTask, "resourceId" | "resourceType" | "storageKey">,
+  task: Pick<StorageDeletionTask, "resourceId" | "resourceType" | "storageKey" | "scheduledFor">,
   now: Date,
 ) {
   if (!uploadTaskTypes.includes(task.resourceType))
@@ -114,7 +114,9 @@ export async function assertUploadDeletionAllowed(
     throw new Error(
       "Upload session is missing; manual review required before storage deletion.",
     );
-  if (uploadDeletionSafeAfter(upload) > now) {
+  // An invalid APK closes its slot early, not the signed PUT replay window.
+  // Manual purge must respect the original cleanup schedule just like cron.
+  if (uploadDeletionSafeAfter(upload) > now || (!upload.completedAt && task.scheduledFor > now)) {
     throw new Error(
       "Upload is active or its replay/finalization window has not expired.",
     );

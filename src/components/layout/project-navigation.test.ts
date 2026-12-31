@@ -27,6 +27,17 @@ describe("project navigation", () => {
     ]);
   });
 
+  it("keeps Store-only navigation focused until the first build", () => {
+    const store = projectNavigation("notes", base, undefined, true);
+    expect(store.current).toBe("store");
+    expect(store.tabs.map(tab => tab.href)).toEqual([base, base + "/profile"]);
+    expect(projectNavigation("notes", base + "/profile", undefined, true).current).toBe("profile");
+    const upload = projectNavigation("notes", base + "/releases/new", undefined, true);
+    expect(upload.tabs.find(tab => tab.id === upload.current)?.href).toBe(base + "/releases/new");
+    const path = base + "/releases/first";
+    expect(projectNavigation("notes", path, "first", true)).toEqual(projectNavigation("notes", path, "first"));
+  });
+
   it("keeps an untrusted build query value in a single path or query parameter", () => {
     for (const { href } of projectNavigation("notes", base, "x/y&app=other#settings").tabs) {
       expect(href).toContain("x%2Fy%26app%3Dother%23settings");

@@ -104,9 +104,15 @@ export async function Builds({ slug, releaseId, invite, published }: {
   if (selected && !release) notFound();
   if (!releases.length && link) return <>
     {storePanel}
-    <h2 className="text-lg font-bold">Test a beta separately</h2>
-    <p className="my-3 text-sm text-muted-foreground">Want to test a different version? Upload a signed APK and choose its audience.</p>
-    <Link href={base + "/releases/new"} className={buttonVariants({ variant: "outline" })}>Upload beta APK<LinkProgress label="upload" /></Link>
+    <section className="flex flex-wrap items-center justify-between gap-3 border-t border-border py-4">
+      <div className="min-w-0 flex-[1_1_18rem]">
+        <h2 className="font-bold">Test a separate beta</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Upload a signed APK for testers without changing Store feedback.</p>
+      </div>
+      <Link href={base + "/releases/new"} className={buttonVariants({ variant: "outline", size: "sm" })}>
+        <PackageOpen aria-hidden size={16} />Add beta APK<LinkProgress label="upload" />
+      </Link>
+    </section>
   </>;
   if (!releases.length) {
     return <section className="max-w-xl py-5">

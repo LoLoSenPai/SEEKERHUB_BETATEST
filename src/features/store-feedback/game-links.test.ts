@@ -135,7 +135,10 @@ describe("Publisher feedback links", () => {
       expect(html).toContain(label);
     }
     expect(html.indexOf("Copy permanent link")).toBeLessThan(html.indexOf("Open conversations"));
-    expect(html.indexOf("Add to your game")).toBeLessThan(html.indexOf("Make private"));
+    expect(html.match(/Copy permanent link/g)).toHaveLength(1);
+    expect(html.match(/Open conversations/g)).toHaveLength(1);
+    expect(html.indexOf("Open conversations")).toBeLessThan(html.indexOf("Make private"));
+    expect(html.indexOf("Make private")).toBeLessThan(html.indexOf("Add to your game"));
     expect(html).toMatch(/<summary[^>]*>.*Add to your game.*Settings or the pause menu.*<\/summary>/);
     expect(html).toContain("Open URL action");
     expect(html).not.toMatch(/<details[^>]*\sopen[=>\s]/);
@@ -155,7 +158,8 @@ describe("Publisher feedback links", () => {
     expect(html).toContain("Existing conversations stay available and private");
     expect(html).toContain("never grants access to a beta APK");
     expect(html).toContain("Create invitation");
-    expect(html.indexOf("Create invitation")).toBeLessThan(html.indexOf("Make public"));
+    expect(html.indexOf("Open conversations")).toBeLessThan(html.indexOf("Make public"));
+    expect(html.indexOf("Make public")).toBeLessThan(html.indexOf("Create invitation"));
     expect(html).toMatch(/<input[^>]*required[^>]*maxlength="60"/i);
     expect(html).toContain("QA phone");
     expect(html).toContain("2030-01-08 10:12 UTC");

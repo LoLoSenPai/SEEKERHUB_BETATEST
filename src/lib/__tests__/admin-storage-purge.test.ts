@@ -44,6 +44,7 @@ let task: {
   storageKey: string;
   status: string;
   attempts: number;
+  scheduledFor: Date;
   updatedAt: Date;
   completedAt: Date | null;
 };
@@ -74,6 +75,7 @@ beforeEach(() => {
     storageKey: "staging.apk",
     status: "PENDING",
     attempts: 0,
+    scheduledFor: old,
     updatedAt: old,
     completedAt: null,
   };
@@ -128,6 +130,15 @@ describe("admin storage purge uses cleanup invariants", () => {
       expect(mocks.profile.updateMany).not.toHaveBeenCalled();
     },
   );
+
+  it("keeps a rejected APK reserved until the original cleanup schedule even if its slot expired early", async () => {
+    upload.completedAt = null;
+    upload.expiresAt = new Date(Date.now() - 65 * 60_000);
+    task.scheduledFor = new Date(Date.now() + 10 * 60_000);
+    await expect(purgeStorageTaskAction(form())).rejects.toThrow("window has not expired");
+    expect(mocks.deleteObject).not.toHaveBeenCalled();
+    expect(mocks.profile.updateMany).not.toHaveBeenCalled();
+  });
 
   it("rejects an active finalization lease even after presign grace", async () => {
     upload.finalizingAt = new Date();

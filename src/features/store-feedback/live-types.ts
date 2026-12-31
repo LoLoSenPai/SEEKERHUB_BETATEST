@@ -16,6 +16,7 @@ export type LiveThread = {
   needsReply: boolean;
   notifyByEmail?: boolean;
   status: FeedbackStatus;
+  retestVersionCode?: number | null;
   retestVersionName: string | null;
   messages: { id: string; author: FeedbackAuthor; body: string; createdAt: string }[];
 };
@@ -28,7 +29,9 @@ export type StorePresentation = {
 };
 
 export type LivePage = StorePresentation & {
-  inbox?: "unread" | "needsReply";
+  inbox?: "unread" | "needsReply" | "retests";
+  before?: string;
+  focusedId?: string;
   canNotify?: boolean;
   entry?: GameEntry;
   id: string;

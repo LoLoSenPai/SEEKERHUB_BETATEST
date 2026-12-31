@@ -4,7 +4,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import { fileTypeFromFile } from "file-type";
-import { readApkManifest } from "./apk-worker";
+import { ApkParseError, readApkManifest } from "./apk-worker";
+import { AppError } from "./errors";
 
 const APK_SIGNATURE_MAGIC = Buffer.from("APK Sig Block 42", "ascii");
 
@@ -13,7 +14,7 @@ export function sanitizeObjectName(fileName: string) {
 }
 
 export function assertApkName(fileName: string) {
-  if (extname(fileName).toLowerCase() !== ".apk") throw new Error("Only a single .apk file is accepted.");
+  if (extname(fileName).toLowerCase() !== ".apk") throw new AppError("Only a single .apk file is accepted.", 400, "INVALID_APK_TYPE");
 }
 
 async function hashAndDetectSignature(filePath: string) {
@@ -48,7 +49,13 @@ function integerOrNull(value: string | number | undefined) {
 }
 
 export async function inspectApkFile(filePath: string) {
-  const zip = await readApkManifest(filePath);
+  const zip = await readApkManifest(filePath).catch((error: unknown) => {
+    if (!(error instanceof ApkParseError)) throw error;
+    throw new AppError(
+      "We couldn't read this APK or its AndroidManifest.xml. Choose a complete, signed release APK, not an AAB or ZIP.",
+      422, "INVALID_APK",
+    );
+  });
   const checks = await Promise.allSettled([
     fileTypeFromFile(filePath),
     hashAndDetectSignature(filePath),
@@ -64,13 +71,16 @@ export async function inspectApkFile(filePath: string) {
   const packageName = typeof manifest.package === "string" ? manifest.package.trim() : "";
   const versionName = String(manifest.versionName ?? "").trim();
   const versionCode = integerOrNull(manifest.versionCode);
-  if (!packageName || !versionName || !versionCode || versionCode <= 0) {
-    throw new Error("The APK manifest is missing package, versionName, or versionCode metadata.");
+  if (!packageName || !versionName || !versionCode || versionCode <= 0 || versionCode > 2_147_483_647) {
+    throw new AppError(
+      "The APK manifest is missing or has invalid version details. Rebuild with a package name, versionName and positive versionCode.",
+      422, "INVALID_APK_MANIFEST",
+    );
   }
 
   const hasApkSignature = zip.hasV1SignatureFiles || hashResult.hasV2SignatureBlock;
   if (!hasApkSignature) {
-    throw new Error("No APK signature scheme marker was found. Build and sign a release APK before uploading.");
+    throw new AppError("No APK signature was detected. Sign the release APK with your release key before uploading.", 422, "UNSIGNED_APK");
   }
 
   return {

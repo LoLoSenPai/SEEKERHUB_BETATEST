@@ -1,4 +1,4 @@
-.intro, .toolbar {
+.toolbar {
   display: flex;
   flex-direction: row-reverse;
   align-items: center;
@@ -6,14 +6,65 @@
   gap: 1.25rem;
 }
 .intro {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  gap: 1.15rem;
+  justify-items: start;
   max-width: 76.625rem;
   margin-inline: auto;
-  padding-block: clamp(1.5rem, 3cqw, 2.5rem);
+  padding-block: 1.25rem 1.6rem;
   border-bottom: 1px solid var(--border);
   font-family: var(--font-body), sans-serif;
-  background: radial-gradient(ellipse 52% 100% at 85% 115%, var(--brand-soft), transparent);
 }
-.intro > div {margin-right: auto;}
+.intro > div {max-width: 50%;}
+.intro::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 40%;
+  z-index: -2;
+  background: radial-gradient(ellipse 41% 15% at 55% 100%, #42efdf9e, transparent),
+    radial-gradient(ellipse 50% 80% at 55% 105%, #0391b734, transparent);
+}
+:global([data-theme=dark]) .intro::before {
+  background: radial-gradient(ellipse 40% 14% at 55% 100%, #acfffa 0%, #18eceb 25%, transparent 98%),
+    radial-gradient(ellipse 50% 88% at 55% 105%, #06a8b7 8%, #004974 45%, transparent 98%);
+}
+.art {
+  position: absolute;
+  bottom: 0;
+  right: 2%;
+  width: 48%;
+  max-height: calc(100% - .65rem);
+  aspect-ratio: 1280/358;
+  z-index: -1;
+  pointer-events: none;
+}
+.art::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("/images/explore.webp") bottom center / contain no-repeat;
+  filter: grayscale(1) sepia(.75) hue-rotate(138deg) saturate(4) contrast(1.12) drop-shadow(0 -1px 1px #8dfbf9);
+}
+.intro[data-store=true] .art::before {background-image: url("/images/seeker-check.webp");}
+.bubble {
+  position: absolute;
+  top: 3%;
+  left: 20%;
+  width: 14%;
+  aspect-ratio: 1.7;
+  border-radius: 35% / 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8%;
+  transform: rotate(-9deg);
+  background: #64f6ef;
+  box-shadow: 0 0 30px #29e6ec50;
+}
+.bubble::after {content:""; position:absolute; bottom:-16%; right:19%; width:25%; height:33%; background:inherit; clip-path:polygon(0 0,85% 0,100% 100%);}
+.bubble i {background: #001c29; border-radius: 50%; width: 12%; aspect-ratio: 1;}
 .intro h1 {
   font: 800 clamp(2.1rem, 4.6cqw, 3.5rem)/1.08 var(--font-display), sans-serif;
   letter-spacing: -.04em;
@@ -59,12 +110,20 @@
 .toolbar h2[id] {margin-bottom: 0;}
 .clear {flex: none; width: 2.2rem; height: 2.2rem;}
 @container collection (max-width: 44rem) {
-  .intro, .toolbar {flex-direction: column; align-items: stretch;}
-  .intro {padding-block: 1rem 1.25rem;}
+  .toolbar {flex-direction: column; align-items: stretch;}
+  .intro {padding-block: .9rem; gap: .8rem;}
+  .intro > div {max-width: 61%;}
+  .intro::before {inset: auto 0 0 58%; height: 55%;}
+  .intro h1 {font-size: clamp(1.48rem, 7.5cqw, 2rem);}
+  .intro p {font-size: .86rem; line-height: 1.42; margin-top: .35rem;}
+  .art {right: 0; width: 39%;}
   .toolbar form {width: 100%;}
   .views {align-self: flex-start;}
 }
 @container collection (max-width: 32rem) {
-  .views {align-self: stretch;}
+  .views {justify-self: stretch;}
   .views a {flex: 1; padding-inline: .35rem;}
+  .art {aspect-ratio: 1.7; overflow: hidden;}
+  .art::before {inset: 0 -43%;}
+  .bubble {left: 3%; width: 22%;}
 }

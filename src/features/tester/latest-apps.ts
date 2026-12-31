@@ -1,10 +1,19 @@
-export function latestApps<T extends { projectId: string }>(releases: T[]): T[] {
-  const seen = new Set<string>();
-  return releases.filter((release) => {
-    if (seen.has(release.projectId)) return false;
-    seen.add(release.projectId);
-    return true;
-  });
+type LibraryRelease = {
+  projectId: string;
+  decision: { canViewMetadata: boolean; canDownload: boolean };
+};
+
+// Newest first. Replacing a locked build keeps the project's original position.
+export function latestApps<T extends LibraryRelease>(releases: T[]): T[] {
+  const selected = new Map<string, T>();
+  for (const release of releases) {
+    if (!release.decision.canViewMetadata) continue;
+    const current = selected.get(release.projectId);
+    if (!current || (!current.decision.canDownload && release.decision.canDownload)) {
+      selected.set(release.projectId, release);
+    }
+  }
+  return [...selected.values()];
 }
 
 // A signed link request is not evidence that the APK was installed.

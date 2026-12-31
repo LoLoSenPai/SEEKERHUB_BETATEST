@@ -19,7 +19,7 @@ import {
   betaPolicy, initialDistribution, needsConfirmation, policyFor, prepareBetaPublication, preparePublication,
   type AppWideCounts, type Audience, type BetaDraft, type Group, type Limits, type Policy, type PreviousRelease,
 } from "./release-wizard";
-import { createPublication, publishDraft, type Stage, VersionCodeConflict } from "./upload-publication";
+import { createPublication, publishDraft, ReplaceApkError, type Stage, VersionCodeConflict } from "./upload-publication";
 import type { PublishReleaseInput } from "./publish-input";
 
 const steps = ["APK", "Release notes", "Audience", "Review"];
@@ -95,8 +95,7 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
     setError(multiple ? "Choose one APK at a time." : "");
   }
 
-  function replaceConflictingApk() {
-    if (busy || !conflict || retry !== "validation") return;
+  function replaceApk(message = "") {
     const input = form.current?.elements.namedItem("apk");
     if (input instanceof HTMLInputElement) input.value = "";
     attempt.current = null;
@@ -104,6 +103,8 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
     setConflict(null);
     setRetry(null);
     moveTo(0);
+    setError(message);
+    router.refresh();
   }
 
   function moveTo(next: number) {
@@ -200,13 +201,17 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
       });
       if (destination) router.push(destination);
     } catch (cause) {
+      setStage(null);
+      if (cause instanceof ReplaceApkError) {
+        replaceApk(cause.message);
+        return;
+      }
       if (draft) {
         draftInFlight.current = false;
         router.refresh();
       }
       setError(cause instanceof Error ? cause.message : "Publication failed. Please try again.");
       setConflict(cause instanceof VersionCodeConflict ? cause : null);
-      setStage(null);
       if (attempt.current?.releaseId) {
         setSavedId(attempt.current.releaseId);
         setRetry("publication");
@@ -251,6 +256,10 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
         </div>}
       </div>}
       {limits ? <fieldset hidden={step !== 0} disabled={busy || Boolean(retry)} className="min-w-0 space-y-4">
+        {step === 0 && error ? <div role="alert" className="space-y-1 rounded-2xl border border-danger/30 p-4 text-sm">
+          <p className="text-danger">{error}</p>
+          {notes && <p>Choose another APK. Your notes and distribution settings are still here.</p>}
+        </div> : null}
         <FileDropZone className="grid min-w-0 gap-3 rounded-2xl border border-dashed border-brand/40 bg-brand/5 p-4 sm:p-6"
           disabled={apkDisabled} onFiles={files => {
             const input = form.current?.elements.namedItem("apk");
@@ -348,7 +357,7 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
         <p>{stage === "verifying" ? "Verifying the saved APK..." : stage === "reserving" ? "Reserving storage..." : stage === "uploading" ? `Uploading APK: ${progress}%` : stage === "validating" ? "Checking the APK and reading its version..." : submittingForReview ? "Submitting for admin review..." : "Publishing your release..."} Keep this page open.</p>
         <progress className="w-full accent-brand" max={100} value={stage === "uploading" ? progress : undefined} aria-label={stage === "verifying" ? "APK verification progress" : "APK upload progress"} />
       </div> : null}
-      {error ? <div role="alert" className="space-y-2 rounded-2xl border border-danger/30 p-4 text-sm">
+      {step !== 0 && error ? <div role="alert" className="space-y-2 rounded-2xl border border-danger/30 p-4 text-sm">
         <p className="text-danger">{error}</p>
         {conflict && <Link className="font-semibold underline" target="_blank" rel="noopener noreferrer"
           href={conflict.inTrash ? "/builder/trash" : `/builder/apps/${projectSlug}`}>
@@ -357,7 +366,7 @@ export function ReleaseUploadForm({ projectId, projectSlug, projectName, package
         {savedId ? <Link className="font-semibold underline" href={`/builder/apps/${projectSlug}/releases/${savedId}`}>Open saved release</Link> : null}
       </div> : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        {conflict ? <Button type="button" variant={conflict.inTrash ? "secondary" : "primary"} disabled={busy} onClick={replaceConflictingApk}>
+        {conflict ? <Button type="button" variant={conflict.inTrash ? "secondary" : "primary"} disabled={busy} onClick={() => replaceApk()}>
           Choose another APK
         </Button> : step > (draft ? 1 : 0) && !retry ? <Button type="button" variant="secondary" disabled={busy} onClick={() => moveTo(step - 1)}>
           <ArrowLeft className="size-4" />Back

@@ -8,6 +8,8 @@ import { Label } from "@/src/components/ui/label";
 import { Select } from "@/src/components/ui/select";
 import { Textarea } from "@/src/components/ui/textarea";
 import type { LivePage, LiveThread } from "./live-types";
+import { fullCode, repliesFull, threadCapacity } from "./live-capacity";
+import { afterLiveSave } from "./live-navigation";
 import { feedbackTypes as types } from "./game-links";
 
 const screenshots = ["image/jpeg", "image/png", "image/webp"];
@@ -69,6 +71,9 @@ export async function postLive(id: string, { payload, screenshot }: Request) {
     body,
   });
   const result = await response.json().catch(() => null);
+  if (response.status === 409 && result?.code === fullCode) {
+    throw new Error(result.error || repliesFull);
+  }
   if (response.status === 409 && result?.code !== "ATTACHMENT_LIMIT") {
     throw new Conflict("This page has changed. Check that you're still signed in and refresh before trying again.");
   }
@@ -81,7 +86,7 @@ export async function postLive(id: string, { payload, screenshot }: Request) {
   }
 }
 
-function useLiveAction(id: string, revision: string | number) {
+function useLiveAction(data: LivePage, revision: string | number, threadId?: string) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const locked = useRef(false);
@@ -106,11 +111,13 @@ function useLiveAction(id: string, revision: string | number) {
     setSaved("");
     start(async () => {
       try {
-        await postLive(id, request());
+        await postLive(data.id, request());
         form?.reset();
         if (form) setDraftRevision(undefined);
         setSaved(message);
-        router.refresh();
+        const destination = afterLiveSave(data, threadId);
+        if (destination) router.replace(destination);
+        else router.refresh();
       } catch (reason) {
         setError(reason instanceof Error && !(reason instanceof TypeError) ? reason :
           new Error("Check your connection and refresh to see if the change was saved."));
@@ -140,7 +147,7 @@ export function NewFeedback({ data }: { data: LivePage }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [attached, setAttached] = useState<File>();
   const [fileError, setFileError] = useState("");
-  const { send, edit, disabled, pending, notice } = useLiveAction(data.id, data.versionCode);
+  const { send, edit, disabled, pending, notice } = useLiveAction(data, data.versionCode);
   function attach(files: FileList | null) {
     if (!files?.length) return;
     const file = files[0];
@@ -219,17 +226,18 @@ export function NewFeedback({ data }: { data: LivePage }) {
 
 export function ThreadActions({ data, thread, children }: { data: LivePage; thread: LiveThread; children: React.ReactNode }) {
   const id = useId();
-  const { send, edit, disabled, pending, notice } = useLiveAction(data.id, thread.updatedAt);
+  const { send, edit, disabled, pending, notice } = useLiveAction(data, thread.updatedAt, thread.id);
   const [noticeAtRetest, setNoticeAtRetest] = useState(false);
   const [subscribed, setSubscribed] = useOptimistic(!!thread.notifyByEmail);
   const publisher = data.role === "publisher";
   const open = thread.status !== "CLOSED" && thread.status !== "FIXED";
   const ready = thread.status === "READY_TO_RETEST";
+  const capacity = threadCapacity(thread.messages.length);
   function button(action: Action) {
     return <Button type="button" variant={action === "confirm" ? "primary" : "outline"} disabled={disabled}
-      className="px-4"
+      className="min-w-0 px-3 sm:px-4"
       onClick={() => {
-        setNoticeAtRetest(action === "confirm" || action === "still_broken");
+        setNoticeAtRetest(action === "confirm" || action === "still_broken" || action === "retest");
         send(() => threadRequest(thread, data.versionCode, action), "Thread updated.");
       }}>
       {actions[action]}
@@ -237,18 +245,32 @@ export function ThreadActions({ data, thread, children }: { data: LivePage; thre
   }
 
   return <>
+    {!capacity.reply && <p className="rounded-xl border bg-muted p-3 text-sm" role="note">
+      {repliesFull}{" "}
+      {publisher && open && !ready && !capacity.retest && capacity.close && "Only closing this thread is still possible."}
+      {publisher && thread.status === "CLOSED" && !capacity.reopen && "This thread cannot be reopened."}
+      {!publisher && data.canSubmitFeedback && "Use New feedback to continue in a new thread."}
+    </p>}
+    {publisher && open && !ready && capacity.retest && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-brand-soft p-3 text-sm sm:px-4">
+      <p>Ready to test on <strong>{data.versionName} (#{data.versionCode})</strong>?</p>
+      {button("retest")}
+    </div>}
     {ready && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-brand-soft p-3 text-sm sm:px-4">
       {thread.retestVersionName ? <>
         <div className="flex min-w-0 items-center gap-2">
           <RotateCw size={17} aria-hidden className="shrink-0 text-brand" />
-          <p>{publisher ? "Retest requested for" : "Have you tested"} <strong>{thread.retestVersionName}</strong>{publisher ? "." : "?"}</p>
+          <p>{publisher ? "Retest requested for" : "Have you tested"} <strong>{thread.retestVersionName}</strong>{publisher ? "." : "?"}
+            {thread.retestVersionCode && <span className="block text-xs text-muted-foreground">Store build #{thread.retestVersionCode}</span>}
+          </p>
         </div>
-        {!publisher && <div className="flex flex-wrap gap-2">{button("confirm")}{button("still_broken")}</div>}
+        {!publisher && <div className="grid w-full grid-cols-1 gap-2 min-[375px]:grid-cols-2 sm:w-auto">
+          {capacity.confirm && button("confirm")}{capacity.still_broken && button("still_broken")}
+        </div>}
       </> : <p>Retest version unavailable. Refresh before confirming.</p>}
     </div>}
     {noticeAtRetest && notice}
     {children}
-    {open && <form method="post" className="grid grid-cols-1 gap-2" onChange={() => {
+    {open && capacity.reply && <form method="post" className="grid grid-cols-1 gap-2" onChange={() => {
       setNoticeAtRetest(false);
       edit();
     }} onSubmit={event => {
@@ -262,17 +284,14 @@ export function ThreadActions({ data, thread, children }: { data: LivePage; thre
         className="min-h-20 rounded-2xl text-base" aria-describedby={id + "help"} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span id={id + "help"} className="text-xs text-muted-foreground">Up to 2,000 characters</span>
-        <Button type="submit" disabled={disabled}>Send reply</Button>
+        <Button type="submit" className="w-full sm:w-auto" disabled={disabled}>Send reply</Button>
       </div>
     </form>}
-    {publisher && open && <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
-      {!ready && <>
-        <span className="w-full text-sm text-muted-foreground sm:order-1 sm:w-auto">Store version: {data.versionName} ({data.versionCode})</span>
-        {button("retest")}
-      </>}
-      <div className="ml-auto sm:order-2">{button("close")}</div>
+    {publisher && open && capacity.close && <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+      <span className="text-sm text-muted-foreground">End without a confirmed fix</span>
+      {button("close")}
     </div>}
-    {publisher && thread.status === "CLOSED" && button("reopen")}
+    {publisher && thread.status === "CLOSED" && capacity.reopen && button("reopen")}
     {!publisher && (data.canNotify || thread.notifyByEmail) && <label className="flex min-h-11 items-center gap-2 border-t pt-3 text-sm text-muted-foreground">
       <input type="checkbox" className="size-4 shrink-0 accent-brand" checked={subscribed}
         disabled={disabled} onChange={event => {

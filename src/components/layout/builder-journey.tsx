@@ -8,9 +8,10 @@ import { LinkProgress } from "./link-progress";
 import { projectNavigation } from "./project-navigation";
 import styles from "./project-header.module.css";
 
-export function BuilderJourney({ projectSlug, latestId, children }: {
+export function BuilderJourney({ projectSlug, latestId, storeOnly, children }: {
   projectSlug: string;
   latestId?: string;
+  storeOnly: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -21,7 +22,7 @@ export function BuilderJourney({ projectSlug, latestId, children }: {
   const requested = query.get(pathname === "/builder/feedback" ? "release" : "releaseId");
   // The shared layout can predate an upload. Follow the open build, not a cached set of IDs.
   const selected = pathname === base ? latestId : params.releaseId || requested || undefined;
-  const { current, tabs } = projectNavigation(projectSlug, pathname, selected);
+  const { current, tabs } = projectNavigation(projectSlug, pathname, selected, storeOnly);
 
   // The old project screen linked directly to these two sections.
   useEffect(() => {
@@ -34,9 +35,9 @@ export function BuilderJourney({ projectSlug, latestId, children }: {
     <header className={styles.hero}>
       <div className={styles.content}>
         {children}
-        {pathname !== `${base}/releases/new` &&
+        {current !== "store" && pathname !== `${base}/releases/new` &&
           <Link className={styles.upload} href={`${base}/releases/new${selected ? `?releaseId=${encodeURIComponent(selected)}` : ""}`}>
-            <Plus aria-hidden="true" size={18} />Upload build<LinkProgress label="upload" />
+            <Plus aria-hidden="true" size={18} />{storeOnly && !selected ? "Add beta" : "Upload build"}<LinkProgress label="upload" />
           </Link>}
       </div>
     </header>

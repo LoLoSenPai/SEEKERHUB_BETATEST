@@ -42,57 +42,18 @@
   overflow-wrap: anywhere;
 }
 .publicPage .shell {min-height: calc(100svh - 11.5rem);}
-.intro, .tools, .results {
+.tools, .results {
   max-width: 76.625rem;
   margin-inline: auto;
   font-family: var(--font-body), sans-serif;
 }
-.intro {
-  position: relative;
-  padding-block: clamp(2rem, 3.8cqw, 3rem);
-  border-bottom: 1px solid var(--border);
-  isolation: isolate;
-}
-.intro::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 0 40%;
-  z-index: -2;
-  background: radial-gradient(ellipse 40% 15% at 55% 100%, #42efdf9e, transparent),
-    radial-gradient(ellipse 50% 80% at 55% 105%, #0391b734, transparent);
-}
-:global([data-theme=dark]) .intro::before {
-  background: radial-gradient(ellipse 40% 14% at 55% 100%, #acfffa 0%, #18eceb 25%, transparent 98%),
-    radial-gradient(ellipse 50% 88% at 55% 105%, #06a8b7 8%, #004974 45%, transparent 98%);
-}
-.intro h1, .results h2, .card h3, .empty h3 {
+.results h2, .card h3, .empty h3 {
   font-family: var(--font-display), sans-serif;
   letter-spacing: -.035em;
   font-weight: 800;
   line-height: 1.1;
 }
-.intro h1 {font-size: clamp(2.5rem, 5.3cqw, 4rem);}
-.intro em {font-style: normal; color: var(--brand);}
-.intro p {
-  margin-top: .8rem;
-  max-width: min(48%, 47ch);
-  color: var(--muted-foreground);
-  font-size: clamp(1rem, 1.5cqw, 1.125rem);
-  line-height: 1.5;
-  text-wrap: pretty;
-}
-.intro img {
-  position: absolute;
-  bottom: 0;
-  right: 2%;
-  width: 48%;
-  height: auto;
-  z-index: -1;
-  filter: grayscale(1) sepia(.75) hue-rotate(138deg) saturate(4) contrast(1.12);
-}
-:global([data-theme=dark]) .intro img {
-  filter: grayscale(1) sepia(.75) hue-rotate(138deg) saturate(4) contrast(1.12) drop-shadow(0 -1px 1px #8dfbf9);
-}
+.toggle {display: none;}
 .tools {
   display: grid;
   grid-template-columns: 1fr minmax(13.5rem, 17.5rem) auto;
@@ -248,11 +209,6 @@
   .grid {grid-template-columns: repeat(2, minmax(0, 1fr));}
 }
 @container collection (max-width: 44rem) {
-  .intro {padding: 1.65rem 0 0;}
-  .intro::before {inset: auto 0 0; height: 36cqw;}
-  .intro h1 {font-size: clamp(2rem, 8.5cqw, 3rem);}
-  .intro p {font-size: 1rem; max-width: 48ch; margin-top: .6rem;}
-  .intro img {position: relative; right: auto; width: min(85%, 22rem); margin: 1rem auto 0;}
   .categories button {font-size: .9rem; padding: .45rem .72rem;}
   .tools {padding-top: 1rem;}
   .access select {font-size: 1rem; padding: 0 1.9rem 0 .85rem;}
@@ -272,9 +228,31 @@
   .pagination a {padding-inline: .65rem;}
 }
 @container collection (max-width: 27rem) {
-  .tools {grid-template-columns: minmax(0, 1fr);}
+  .tools {grid-template-columns: minmax(0, 1fr) auto;}
   .access select {width: 100%; padding-left: 2.45rem;}
   .access svg:first-child {display: block;}
+}
+@container collection (max-width: 44rem) {
+  .toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .35rem;
+    min-height: 2.8rem;
+    padding-inline: .75rem;
+    font-size: .875rem;
+    font-weight: 650;
+    border-radius: .625rem;
+    border: 1px solid var(--input);
+    background: var(--card);
+    grid-area: 1/2;
+  }
+  .toggle[aria-expanded=true] {border-color: var(--brand); color: var(--brand); background: var(--brand-soft);}
+  .toggle[aria-expanded=false] ~ :is(.access, .categories) {display: none;}
+  .tools .search {grid-area: 1/1; min-width: 0;}
+  .tools .access {grid-column: 1/-1;}
+  .access select {width: 100%;}
+  .results {padding-block-start: 1.15rem;}
 }
 @media (max-width: 42rem) {
   .header {padding-block: .7rem;}

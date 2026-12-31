@@ -36,6 +36,7 @@ export function EmailAuthForm({
   const publishing = /^\/builder(?:[/?#]|$)/.test(returnTo);
   const testing = /^\/(tester|invite)(?:[/?#]|$)/.test(returnTo);
   const limited = "Too many attempts. Wait a few minutes before trying again.";
+  const liveFeedback = returnTo.startsWith("/live/");
 
   return (
     <Card className={publicEntry ? "border-0 bg-transparent" : "w-full max-w-lg rounded-3xl shadow-sm"}>
@@ -44,6 +45,7 @@ export function EmailAuthForm({
           {mode === "sign-up" ? "One account for testing and publishing."
             : publishing ? "Publishing requires a verified email. A wallet can help you sign in, but it does not verify your email."
             : testing ? "Use the same email or wallet you tested with."
+            : liveFeedback ? "Sign in to message the developer privately and follow their replies."
             : isMagicLink ? "Sign in or create an account with an email link."
             : "Enter your account email and password."}
         </CardDescription>
@@ -135,7 +137,7 @@ export function EmailAuthForm({
           </div>
           {publicEntry && (isMagicLink || mode === "sign-up") && (
             <p className="text-sm leading-5 text-muted-foreground">
-              {isMagicLink ? "Open the link in this browser to keep guest access." : "Use at least 8 characters. Check your email after signing up to confirm your address."}
+              {isMagicLink ? (liveFeedback ? "Open the email link to return to the app." : "Open the link in this browser to keep guest access.") : "Use at least 8 characters. Check your email after signing up to confirm your address."}
             </p>
           )}
           <Button type="submit" disabled={loading}>

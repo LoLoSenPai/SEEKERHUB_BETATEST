@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { ArrowRight, Check, ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
 import { audiences, categories, exploreUrl, type ExploreFilters } from "./catalog";
 import styles from "./explore.module.css";
@@ -9,6 +9,8 @@ import styles from "./explore.module.css";
 export function ExploreTools({ filters }: { filters: ExploreFilters }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const [expanded, setExpanded] = useState(Boolean(filters.category || filters.access));
+  const active = Number(!!filters.category) + Number(!!filters.access);
   function filter(form: HTMLFormElement, category = filters.category, resetSearch = false) {
     const data = new FormData(form);
     const q = resetSearch ? "" : String(data.get("q") || "").trim();
@@ -21,7 +23,11 @@ export function ExploreTools({ filters }: { filters: ExploreFilters }) {
       event.preventDefault();
       filter(event.currentTarget);
     }}>
-    <div className={styles.categories} role="group" aria-label="Categories">
+    <button className={styles.toggle} type="button" aria-controls="beta-categories beta-access"
+      aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      <SlidersHorizontal size={16} aria-hidden />Filters{active > 0 && " (" + active + ")"}
+    </button>
+    <div id="beta-categories" className={styles.categories} role="group" aria-label="Categories">
       {([null, ...Object.keys(categories)] as ExploreFilters["category"][]).map(key =>
         <button type="button" key={key ?? "all"} aria-pressed={filters.category === key}
           onClick={event => filter(event.currentTarget.form!, key)}>
@@ -37,7 +43,7 @@ export function ExploreTools({ filters }: { filters: ExploreFilters }) {
       </button>}
       <button type="submit" aria-label="Search"><ArrowRight size={18} aria-hidden="true" /></button>
     </div>
-    <div className={styles.access}>
+    <div id="beta-access" className={styles.access}>
       <SlidersHorizontal size={17} aria-hidden="true" />
       <select aria-label="Access requirements" name="access" defaultValue={filters.access ?? ""} onChange={event => filter(event.currentTarget.form!)}>
         <option value="">All access types</option>

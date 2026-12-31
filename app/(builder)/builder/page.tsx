@@ -1,10 +1,10 @@
 import Link from "next/link";
-import { ArrowUpRight, Plus, Upload, MessageSquare, Store, ChartNoAxesColumn, HardDrive, ChevronDown } from "lucide-react";
+import { ArrowUpRight, Plus, Upload, MessageSquare, Store, ChartNoAxesColumn, HardDrive, ChevronDown, Trash2 } from "lucide-react";
 import { isStoreImportEnabled } from "@/src/features/store-feedback/enabled";
 import { getLiveLinks } from "@/src/features/store-feedback/catalog";
 import { StoreActivity } from "@/src/features/store-feedback/live-links";
+import { CopyPermanentLink } from "@/src/features/store-feedback/live-visibility";
 import { InboxRefresh } from "@/src/features/store-feedback/inbox-refresh";
-import { compareStoreActivity } from "@/src/features/tester/library-by-project";
 import { ListingIcon } from "@/src/features/store-feedback/listing-media";
 import { storeLabel, storeSummaries } from "@/src/features/store-feedback/summaries";
 import { LinkProgress } from "@/src/components/layout/link-progress";
@@ -33,9 +33,16 @@ export default async function BuilderDashboardPage() {
     getLiveLinks({ sessionId: session.session?.id, publisher: true }),
   ]);
   const byProject = new Map(links.map(link => [link.projectId, link]));
-  const orderedProjects = projects.toSorted((a, b) => compareStoreActivity(byProject.get(a.id), byProject.get(b.id)));
+  const orderedProjects = projects.toSorted((a, b) => {
+    const left = byProject.get(a.id);
+    const right = byProject.get(b.id);
+    return (right?.needsReply ?? 0) - (left?.needsReply ?? 0)
+      || (summaries.get(b.id)?.critical ?? 0) - (summaries.get(a.id)?.critical ?? 0)
+      || (right?.unread ?? 0) - (left?.unread ?? 0);
+  });
   const capacity = uploadCapacity(session.builderProfile);
   const atProjectQuota = stats.retainedProjectCount >= session.builderProfile.maxProjects;
+  const trashed = Math.max(0, stats.retainedProjectCount - projects.length);
   const canImport = isStoreImportEnabled();
   const used = session.builderProfile.usedStorageBytes + session.builderProfile.reservedStorageBytes;
   const limit = session.builderProfile.maxStorageBytes;
@@ -46,12 +53,24 @@ export default async function BuilderDashboardPage() {
     <div className="space-y-7">
       <section aria-labelledby="projects-heading">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 id="projects-heading" className="text-lg font-bold">Projects <span className="ml-1 text-sm font-medium text-muted-foreground">{stats.retainedProjectCount} / {session.builderProfile.maxProjects}</span></h2>
+          <div>
+            <h2 id="projects-heading" className="text-lg font-bold">Projects</h2>
+            <div className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground tabular-nums">
+              <strong className="text-foreground">{stats.retainedProjectCount} / {session.builderProfile.maxProjects} slots used</strong>
+              <span>{projects.length} active</span>
+              <Link href="/builder/trash" className="inline-flex min-h-10 items-center gap-1.5 font-semibold text-brand hover:underline">
+                <Trash2 size={15} aria-hidden />{trashed} in trash<LinkProgress label="trash" />
+              </Link>
+            </div>
+            {atProjectQuota && <p className="text-sm font-medium">Project limit reached.{trashed > 0 && " Apps in trash still use a slot."}</p>}
+          </div>
           <div className="flex flex-wrap gap-2">
             {canImport && (projects.length > 0 || atProjectQuota) && <Link href="/builder/import" className={buttonVariants({ variant: "outline", size: "sm" })}>
               <Store size={16} />Import from Store<LinkProgress label="Store import" />
             </Link>}
-            {projects.length > 0 && <Link href={atProjectQuota ? "/builder/trash" : "/builder/apps/new"} className={buttonVariants({ variant: atProjectQuota ? "outline" : "primary", size:"sm" })}>{atProjectQuota ? "Review quota" : <><Plus className="size-4" aria-hidden="true" />New app</>}<LinkProgress label={atProjectQuota ? "quota" : "new app"} /></Link>}
+            {projects.length > 0 && !atProjectQuota && <Link href="/builder/apps/new" className={buttonVariants({ size: "sm" })}>
+              <Plus className="size-4" aria-hidden />New app<LinkProgress label="new app" />
+            </Link>}
           </div>
         </div>
         {projects.length ? <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">{orderedProjects.map(project => {
@@ -59,30 +78,34 @@ export default async function BuilderDashboardPage() {
           const progress = summaries.get(project.id);
           const link = store.get(project.id);
           const activity = byProject.get(project.id);
+          const storeOnly = link && !project.releases.length;
+          const publicStore = storeOnly && link.status === "ACTIVE" && link.isPublic && !link.stale
+            && activity?.visibility === "PUBLIC" && !activity.stale && activity.liveId === link.liveId;
           const icon = media.get(project.id) ?? [];
           const action = nextStep(progress);
           const latest = project.releases.find(release => release.status === "PUBLISHED");
           const draft = project.releases.find(release => release.status === "DRAFT");
           const sharing = releaseSharing(latest, project.inviteLinks);
           const feedback = project.releases.reduce((count, item) => count + item._count.feedbackReports, 0);
-          return <article key={project.id} className="flex min-w-0 flex-col rounded-xl border border-border bg-card px-4 transition-colors focus-within:border-brand/50 hover:border-brand/40 sm:px-5">
-            <Link href={base} className="group flex min-w-0 items-center gap-4 py-5 has-[.link-progress]:[&>svg]:hidden">
+          return <article key={project.id} className={`flex min-w-0 flex-col rounded-xl border bg-card px-4 transition-colors focus-within:border-brand/70 hover:border-brand/60 sm:px-5 ${activity?.needsReply ? "border-brand/60 bg-linear-to-br from-brand-soft to-card" : "border-border"}`}>
+            <Link href={base} className="group flex min-w-0 items-center gap-3 py-4 has-[.link-progress]:[&>svg]:hidden">
               {activity && !icon.length ? <ListingIcon src={activity.icon} name={activity.name} /> :
                 <AppIcon media={icon} name={project.name} className="size-14" />}
               <div className="min-w-0 flex-1">
                 <h3 className="break-words text-lg font-bold group-hover:text-brand">{project.name}</h3>
-                {(latest || draft || !link) && <p className="mt-1 truncate text-sm text-muted-foreground">
-                  {latest ? <>{link && "Beta "}{/^\d/.test(latest.versionName) ? "v" : ""}{latest.versionName}
-                    {latest._count.downloadEvents > 0 && ` · ${latest._count.downloadEvents} APK ${latest._count.downloadEvents === 1 ? "request" : "requests"}`}
-                  </> : draft ? "Draft ready to review" : "No published builds"}
+                {!storeOnly && <p className="mt-1 truncate text-sm text-muted-foreground">
+                  {latest ? <>{link && "Beta "}{/^\d/.test(latest.versionName) ? "v" : ""}{latest.versionName}</>
+                    : draft ? "Draft ready to review" : "No published builds"}
                 </p>}
                 {link && !activity && <p className="mt-1 break-words text-sm text-brand">Store · {storeLabel(link)}</p>}
-                {activity && !latest && !draft && <p className="mt-1 text-sm text-muted-foreground">Solana dApp Store</p>}
+                {storeOnly && activity && <p className="mt-1 text-sm font-semibold text-brand">
+                  {activity.visibility === "PRIVATE" ? "Invitations & visibility" : "Link & visibility"}
+                </p>}
               </div>
               <ArrowUpRight className="size-5 shrink-0 text-muted-foreground group-hover:text-brand" aria-hidden="true" /><LinkProgress label={project.name} />
             </Link>
             {activity && <StoreActivity link={activity} publisher compact />}
-            {(latest || feedback > 0) && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-2 text-sm">
+            {(latest || feedback > 0) && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-1.5 text-sm">
               <Link href={`/builder/feedback?app=${encodeURIComponent(project.slug)}`} className="inline-flex min-h-10 items-center gap-3 font-semibold hover:text-brand">
                 <MessageSquare className="size-4 shrink-0 text-brand" />
                 <span>{link ? "Beta feedback" : "Feedback"} ({feedback})
@@ -91,25 +114,24 @@ export default async function BuilderDashboardPage() {
               </Link>
               {latest && <Link href={`${base}/releases/${latest.id}`} className="inline-flex min-h-10 items-center gap-2 font-semibold text-brand hover:underline">Manage build<LinkProgress label="build" /></Link>}
             </div>}
-            <div className="mt-auto space-y-3 border-t border-border py-4">
+            {publicStore && <div className="mt-auto flex min-w-0 flex-wrap gap-2 pb-4 empty:hidden">
+              <CopyPermanentLink liveId={link.liveId} />
+            </div>}
+            {!storeOnly && <div className="mt-auto space-y-2 pb-4">
               {latest?.betaListing && <PublisherSummary listing={latest.betaListing} taken={latest._count.enrollments}
-                suspendedAt={project.betaSuspendedAt} href={`${base}/releases/${latest.id}`} />}
-              {sharing.kind === "invite" && <p className="break-words text-xs font-medium text-muted-foreground">{sharing.label} · {sharing.scope}{sharing.remaining !== null ? ` · ${sharing.remaining} places left` : ""}</p>}
-              {sharing.kind === "direct" && <p className="text-xs text-muted-foreground">Direct link · Eligible accounts only</p>}
-              <div className="flex flex-wrap items-center justify-between gap-2">
+                suspendedAt={project.betaSuspendedAt} />}
+              {sharing.kind === "invite" && <p className="break-words text-xs font-medium">{sharing.label} · {sharing.scope}{sharing.remaining !== null ? ` · ${sharing.remaining} places left` : ""}</p>}
+              <div className="flex flex-wrap items-center gap-2 empty:hidden [&_button[aria-label^=Copy]]:border-brand/50 [&_button[aria-label^=Copy]]:text-brand">
                 {"url" in sharing && sharing.url && <ShareControls key={sharing.url} url={sharing.url} direct={sharing.kind === "direct"} />}
                 {latest && sharing.kind === "needs-link" && <Link href={`${base}/invites?releaseId=${latest.id}`} className={buttonVariants({variant:"outline", size:"sm"})}>Create invite link<LinkProgress label="invite" /></Link>}
-                {link && !latest && !draft ? <Link className={buttonVariants({ size: "sm", variant: "outline" })} href={base}>
-                  <Store size={16} />Store connection<LinkProgress label="Store connection" />
-                </Link> : <Link href={draft ? `${base}/releases/${draft.id}` : `${base}/releases/new`} className={buttonVariants({ size: "sm" })}>
-                  <Upload className="size-4" />{draft ? "Resume draft" : latest ? "Upload build" : "Upload APK"}<LinkProgress label="build" />
+                {(draft || !latest) && <Link href={draft ? `${base}/releases/${draft.id}` : `${base}/releases/new`} className={buttonVariants({ size: "sm", variant: latest ? "outline" : "primary" })}>
+                  <Upload className="size-4" />{draft ? "Resume draft" : "Upload APK"}<LinkProgress label="build" />
                 </Link>}
               </div>
-            </div>
+            </div>}
           </article>;
-        })}</div> : atProjectQuota ? <EmptyState title="No active projects"
-          description="Apps in trash still count toward your limit. Restore one or free up a place."
-          action={<Link href="/builder/trash" className={buttonVariants()}>Review trash<LinkProgress label="trash" /></Link>} />
+        })}</div> : atProjectQuota ? <EmptyState title="No active projects" scene="package"
+          description="Open trash above to restore an app or free up a place." />
           : <div className={canImport ? "grid gap-4 md:grid-cols-2" : ""}>
             <div className="rounded-xl border border-border bg-card p-6">
               <Upload className="mb-5 text-brand" aria-hidden />

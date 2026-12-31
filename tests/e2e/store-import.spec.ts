@@ -295,6 +295,11 @@ test("a verified publisher opens feedback explicitly and only the tester confirm
     await expect(visitor.getByText("Play the latest version of Orchid Run.")).toBeVisible();
     await visitor.getByText("Store screenshots", { exact: true }).click();
     await expect(visitor.locator('img[src*="/landscape.png"]').first()).toBeVisible();
+    await visitor.getByRole("button", { name: "View screenshot 1 full screen" }).click();
+    const viewer = visitor.getByRole("dialog", { name: "Screenshot viewer" });
+    await expect(viewer.getByRole("img", { name: "Store screenshot 1" })).toBeVisible();
+    await visitor.keyboard.press("Escape");
+    await expect(viewer).toBeHidden();
     expect(await visitor.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await expect(visitor.getByRole("link", { name: "Get it on Dapport" })).toHaveAttribute("href", "https://dapport.app/apps/orchid-run");
     await visitor.screenshot({ path: info.outputPath("dapport-link.png") });

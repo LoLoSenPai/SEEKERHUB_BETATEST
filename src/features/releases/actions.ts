@@ -8,6 +8,7 @@ import { prisma } from "@/src/lib/db";
 import { reconcilePendingInviteGrants } from "@/src/lib/invite-access";
 import { requireBuilderSession } from "@/src/lib/session";
 import { accessPolicyInputSchema } from "@/src/lib/validation";
+import { moveToTrash } from "@/src/features/projects/trash";
 import { privateRelease } from "@/src/features/betas/policy";
 
 function bool(formData: FormData, name: string) {
@@ -158,49 +159,10 @@ export async function trashReleaseAction(formData: FormData) {
   const projectSlug = String(formData.get("projectSlug"));
   const release = await prisma.release.findFirst({
     where: { id: releaseId, deletedAt: null, project: { ownerId: session.user.id, deletedAt: null } },
-    include: { buildAsset: true },
+    select: { id: true, projectId: true },
   });
   if (!release) throw new Error("Release not found.");
-  const deletedAt = new Date();
-  const purgeAfter = new Date(deletedAt.getTime() + 7 * 24 * 60 * 60_000);
-  await prisma.$transaction(async (tx) => {
-    await tx.release.update({ where: { id: release.id }, data: { deletedAt, purgeAfter } });
-    if (release.buildAsset) {
-      await tx.storageDeletionTask.upsert({
-        where: { storageKey: release.buildAsset.storageKey },
-        create: { storageKey: release.buildAsset.storageKey, resourceType: "Release", resourceId: release.id, scheduledFor: purgeAfter },
-        update: { status: "PENDING", scheduledFor: purgeAfter, lastError: null },
-      });
-    }
-    await tx.auditLog.create({
-      data: { actorUserId: session.user.id, action: "release.trashed", targetType: "Release", targetId: release.id },
-    });
-  });
-  redirect(`/builder/apps/${projectSlug}`);
-}
-
-export async function restoreReleaseAction(formData: FormData) {
-  const session = await requireBuilderSession();
-  const releaseId = String(formData.get("releaseId"));
-  const release = await prisma.release.findFirst({
-    where: { id: releaseId, deletedAt: { not: null }, project: { ownerId: session.user.id, deletedAt: null } },
-    include: { buildAsset: true },
-  });
-  if (!release) throw new Error("Release not found in trash.");
-  if (release.purgeAfter && release.purgeAfter <= new Date()) {
-    throw new Error("This release is already eligible for permanent purge.");
-  }
-  await prisma.$transaction(async (tx) => {
-    if (release.buildAsset) {
-      const removedTask = await tx.storageDeletionTask.deleteMany({
-        where: { storageKey: release.buildAsset.storageKey, status: { in: ["PENDING", "FAILED"] } },
-      });
-      if (!removedTask.count) throw new Error("Cleanup has already started; this release can no longer be restored.");
-    }
-    await tx.release.update({ where: { id: release.id }, data: { deletedAt: null, purgeAfter: null } });
-    await tx.auditLog.create({
-      data: { actorUserId: session.user.id, action: "release.restored", targetType: "Release", targetId: release.id },
-    });
-  });
+  await moveToTrash(session.user.id, release.projectId, release.id);
   revalidatePath("/builder/trash");
+  redirect(`/builder/apps/${projectSlug}`);
 }

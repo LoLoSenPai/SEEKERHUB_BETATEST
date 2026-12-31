@@ -23,13 +23,10 @@ function ListingStatus({ listing, status, taken }: {
   </div>;
 }
 
-export function PublisherSummary({ listing, taken, suspendedAt, href }: {
-  listing: ShareListing; taken: number; suspendedAt: Date | null; href: string;
+export function PublisherSummary({ listing, taken, suspendedAt }: {
+  listing: ShareListing; taken: number; suspendedAt: Date | null;
 }) {
-  return <div className="flex flex-wrap items-center justify-between gap-3">
-    <ListingStatus listing={listing} taken={taken} status={betaStatus(listing, taken, suspendedAt)} />
-    <Link href={href} className="text-sm font-bold text-brand hover:underline">Manage beta</Link>
-  </div>;
+  return <ListingStatus listing={listing} taken={taken} status={betaStatus(listing, taken, suspendedAt)} />;
 }
 
 export type ListingProfile = Pick<BetaListing, "name" | "description" | "mediaIds">;

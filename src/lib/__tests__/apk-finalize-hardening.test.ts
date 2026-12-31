@@ -1,5 +1,6 @@
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { describe, beforeEach, expect, it, vi } from "vitest";
+import { AppError } from "@/src/lib/errors";
 import { apkFixture } from "@/tests/fixtures/apk";
 
 const assetFields = vi.hoisted(() => ({} as { signerSha256?: string }));
@@ -85,6 +86,55 @@ beforeEach(() => {
 });
 
 describe("APK finalize security contract", () => {
+  it("closes only the rejected upload slot and keeps both copies charged through the original cleanup window", async () => {
+    const cleanupAt = new Date((upload.expiresAt as Date).getTime() + 60 * 60_000);
+    upload.reservedBytes = expectedSize * 2n;
+    const { inspectApkFile } = await vi.importActual<typeof import("@/src/lib/apk")>("@/src/lib/apk");
+    mocks.inspect.mockImplementationOnce(inspectApkFile);
+    mocks.download.mockImplementationOnce(async (_key, path) => {
+      localPath = path;
+      await writeFile(path, Buffer.alloc(bytes.length));
+    });
+    const response = await invoke();
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ code: "INVALID_APK", error: expect.stringContaining("signed release APK") });
+    const lease = mocks.upload.updateMany.mock.calls[0][0].data.finalizingAt;
+    expect(mocks.upload.updateMany).toHaveBeenLastCalledWith({
+      where: expect.objectContaining({ id: "upload", userId: "builder", finalizingAt: lease, completedAt: null }),
+      data: { finalizingAt: null, expiresAt: lease },
+    });
+    expect(upload).toMatchObject({ reservedBytes: expectedSize * 2n, reservationReleasedAt: null, completedAt: null });
+    expect(mocks.task.upsert).toHaveBeenCalledTimes(2);
+    for (const [{ create }] of mocks.task.upsert.mock.calls) expect(create.scheduledFor).toEqual(cleanupAt);
+    expect(mocks.task.deleteMany).not.toHaveBeenCalled();
+    expect(mocks.profile.update).not.toHaveBeenCalled();
+    expect(mocks.profile.updateMany).not.toHaveBeenCalled();
+    expect(mocks.put).not.toHaveBeenCalled();
+    expect(mocks.release.create).not.toHaveBeenCalled();
+    await expect(stat(localPath)).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await invoke()).status).toBe(410);
+    expect(mocks.inspect).toHaveBeenCalledOnce();
+  });
+  it("does not discard a newer lease when the old inspection rejects its APK", async () => {
+    mocks.inspect.mockRejectedValueOnce(new AppError("Unsigned", 422, "UNSIGNED_APK"));
+    mocks.upload.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    const response = await invoke();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "UPLOAD_LEASE_LOST" });
+    expect(mocks.task.deleteMany).not.toHaveBeenCalled();
+  });
+  it("retries an inspection outage on the same reservation without disclosing worker details", async () => {
+    const expiresAt = upload.expiresAt;
+    mocks.inspect.mockRejectedValueOnce(new Error("worker failed at /internal/path"));
+    const response = await invoke();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ code: "APK_INSPECTION_FAILED", error: expect.stringContaining("Retry validation") });
+    expect(upload).toMatchObject({ expiresAt, finalizingAt: null, reservedBytes: expectedSize * 2n });
+    expect((await invoke()).status).toBe(200);
+    expect(mocks.profile.updateMany).toHaveBeenCalledOnce();
+    expect(mocks.release.create).toHaveBeenCalledOnce();
+    expect(mocks.put).toHaveBeenCalledOnce();
+  });
   it.each([
     [new Date(), "VERSION_CODE_IN_TRASH", "Trash"],
     [null, "VERSION_CODE_IN_USE", "Builds"],

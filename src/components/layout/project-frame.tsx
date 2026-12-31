@@ -8,10 +8,11 @@ import { LinkProgress } from "./link-progress";
 import styles from "./project-header.module.css";
 
 export async function ProjectFrame({ slug, children }: { slug: string; children: React.ReactNode }) {
-  const { project, session, latest, media, useStoreIcon } = await getProjectWorkspace(slug);
+  const { project, session, latest, releases, media, useStoreIcon } = await getProjectWorkspace(slug);
   return <DashboardFrame kind="builder" currentPath={`/builder/apps/${project.slug}`}
     title={project.name} subtitle="" projectHeader compactHeader identityLabel={session.user.email} identityName={session.user.name}>
-    <BuilderJourney projectSlug={project.slug} latestId={latest?.id}>
+    <BuilderJourney projectSlug={project.slug} latestId={latest?.id}
+      storeOnly={!releases.length && project.storeLink?.ownerId === session.user.id}>
       <div className={styles.breadcrumb}>
         <Link href="/builder">My apps<LinkProgress label="My apps" /></Link>
         <span aria-hidden="true">/</span><span>{project.name}</span>

@@ -10,6 +10,8 @@ vi.mock("@/src/components/theme/theme-toggle", () => ({ ThemeToggle: () => null 
 vi.mock("@/src/components/auth/email-auth-form", () => ({ EmailAuthForm: () => "Email entry" }));
 vi.mock("@/src/components/auth/sign-in-wallet", () => ({ SignInWallet: () => null }));
 vi.mock("@/src/features/betas/policy", () => ({ openBetasEnabled: () => true }));
+const flag = vi.hoisted(() => ({ store: false }));
+vi.mock("@/src/features/store-feedback/enabled", () => ({ isStoreImportEnabled: () => flag.store }));
 vi.mock("@/src/features/betas/beta-frame", () => ({ BetaFrame: ({ children }: { children: unknown }) => children }));
 vi.mock("@/src/features/betas/explore-tools", () => ({ ExploreTools: () => null }));
 vi.mock("@/src/features/betas/queries", () => ({
@@ -31,6 +33,17 @@ it("shows publishing defaults and expandable storage rules before registration",
   expect(html).toMatch(/data-traffic="publish"[^>]*>Start a beta/);
   expect(html).toMatch(/<button[^>]*data-traffic="demo"/);
   expect(html.match(/data-traffic="explore"/g)).toHaveLength(3);
+});
+
+it("offers both journeys only when Store imports are enabled", async () => {
+  expect(renderToStaticMarkup(await Home())).not.toContain("Import from Store");
+  flag.store = true;
+  try {
+    const html = renderToStaticMarkup(await Home());
+    expect(html).toContain("/sign-in?returnTo=%2Fbuilder%2Fimport");
+    expect(html).toContain("/explore?view=store");
+    expect(html).toContain("Start a beta");
+  } finally { flag.store = false; }
 });
 
 it("distinguishes local builds from MCP access and explains all three modes", async () => {

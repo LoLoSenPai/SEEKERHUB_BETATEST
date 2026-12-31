@@ -1,4 +1,5 @@
 import { Prisma, type FeedbackAuthor, type FeedbackStatus } from "@prisma/client";
+import type { LivePage } from "./live-types";
 
 type Activity = { status: FeedbackStatus; lastAuthor: FeedbackAuthor; unreadAt: Date | null };
 const finished: FeedbackStatus[] = ["FIXED", "CLOSED"];
@@ -17,12 +18,13 @@ export function threadActivity(row: Activity, publisher: boolean) {
   };
 }
 
-export function inboxFilters(publisher: boolean): Record<"unread" | "needsReply", Prisma.StoreThreadWhereInput> {
+export function inboxFilters(publisher: boolean): Record<NonNullable<LivePage["inbox"]>, Prisma.StoreThreadWhereInput> {
   const lastAuthor = otherParty(publisher);
   const turn = { lastAuthor, status: { notIn: finished } };
   return {
     unread: { lastAuthor, unreadAt: { not: null } },
     needsReply: publisher ? turn : { OR: [turn, { status: "READY_TO_RETEST" }] },
+    retests: { status: "READY_TO_RETEST" },
   };
 }
 

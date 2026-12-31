@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowUpRight, History, Plug, Terminal } from "lucide-react";
 import { DashboardFrame } from "@/src/components/layout/dashboard-frame";
-import { ExistingSetup, NewConnection, Refresh, Revoke } from "@/src/features/ai/controls";
+import { CopyText, ExistingSetup, NewConnection, Refresh, Revoke } from "@/src/features/ai/controls";
 import { actions, modeName, permissions, type Action, type Permission } from "@/src/features/ai/permissions";
 import { activeConnection } from "@/src/features/ai/connections";
 import { isStoreImportEnabled } from "@/src/features/store-feedback/enabled";
@@ -92,8 +92,16 @@ export default async function ConnectionsPage() {
           </ul>
         </section>}
         <section className="grid min-w-0 gap-3 rounded-2xl border border-border bg-gradient-to-br from-brand-soft to-card p-4 leading-6 sm:p-6">
-          <h2 className="flex items-center gap-2 text-lg font-bold"><Terminal size={19} />Try a first prompt</h2>
-          <blockquote className="border-l-2 border-brand pl-3">Which bugs did testers report most often on my latest build? Group duplicates and suggest what to fix first.</blockquote>
+          <h2 className="flex items-center gap-2 text-lg font-bold"><Terminal size={19} />Try these prompts</h2>
+          {[
+            ["Find recurring bugs", "Group duplicate reports on my latest beta. Which bugs should I fix first and why?"],
+            ...(storeEnabled ? [["Catch up on Store feedback", "List unread Store conversations by app. Draft replies here without sending them or marking anything as read."]] : []),
+            ["Plan the next build", "Use my beta feedback to write a short retest checklist for my next release. Don't publish anything."],
+          ].map(([label, prompt]) => <details key={label} className="border-b border-border pb-2">
+            <summary className="cursor-pointer py-2 font-semibold">{label}</summary>
+            <blockquote className="mb-3 border-l-2 border-brand pl-3">{prompt}</blockquote>
+            <CopyText label="Copy prompt" value={prompt} />
+          </details>)}
           <p className="text-muted-foreground">The local connector uses the SeekerHub API. You don’t need to clone the site or share your source code.</p>
           <div className="flex flex-wrap gap-x-5 gap-y-1 font-semibold text-brand underline underline-offset-4">
             <a download="SKILL.md" href="/skills/seekerhub/SKILL.md">Download the optional skill</a>

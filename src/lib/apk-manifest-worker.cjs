@@ -110,7 +110,7 @@ function validateBinaryXml(buffer) {
 async function inspect(filePath) {
   return new Promise((resolve, reject) => {
     yauzl.open(filePath, { lazyEntries: true, autoClose: false }, (error, zip) => {
-      if (error || !zip) return reject(new Error("Invalid APK archive."));
+      if (error || !zip) return reject(error || new Error("Invalid APK archive."));
       let count = 0;
       let manifest;
       let signature = false;
@@ -179,7 +179,14 @@ async function inspect(filePath) {
 async function inspectSnapshot(filePath) {
   // Lambda can disable require(ESM) on Node 24. Load the native module in the worker.
   const { readApkSignerDetails } = await import("./apk-signer.mjs");
-  const manifest = await inspect(filePath);
+  const manifest = await inspect(filePath).catch((error) => {
+    // Only ZIP/XML parsing can reject the file. Leave filesystem and runtime
+    // failures, dependency loading and signer errors retryable.
+    if (!error.code || ["Z_DATA_ERROR", "Z_BUF_ERROR", "ERR_OUT_OF_RANGE", "ERR_BUFFER_OUT_OF_BOUNDS"].includes(error.code)) {
+      error.invalidApk = true;
+    }
+    throw error;
+  });
   const signer = await readApkSignerDetails(filePath);
   return {
     ...manifest,
@@ -191,7 +198,7 @@ async function inspectSnapshot(filePath) {
 if (parentPort && workerData?.apkManifestWorker === true) {
   inspectSnapshot(workerData.filePath).then(
     (result) => parentPort.postMessage({ result }),
-    (error) => parentPort.postMessage({ error: error.message }),
+    (error) => parentPort.postMessage({ error: error.message, invalidApk: error.invalidApk === true }),
   );
 }
 

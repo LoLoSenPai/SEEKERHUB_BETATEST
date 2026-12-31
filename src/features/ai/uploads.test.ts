@@ -370,6 +370,19 @@ async function started() {
 }
 
 describe("ASK upload execution", () => {
+  it("keeps the approved binding on a worker outage but consumes it on a definitive rejection", async () => {
+    const { action } = await started();
+    mocks.inspect.mockRejectedValueOnce(new Error("worker timeout"))
+      .mockRejectedValueOnce(new AppError("Sign your APK.", 422, "UNSIGNED_APK"));
+    expect((await finish()).status).toBe(503);
+    expect(action.status).toBe("PROCESSING");
+    expect((await finish()).status).toBe(422);
+    expect(action).toMatchObject({ status: "FAILED", payload: {} });
+    expect((await finish()).status).toBe(403);
+    expect(mocks.put).not.toHaveBeenCalled();
+    expect(db.release.create).not.toHaveBeenCalled();
+  });
+
   it("denies missing, foreign, pending, expired and mismatched approvals before reservation", async () => {
     const action = await approve(apk);
     expect((await apkRequest(start, {})).status).toBe(403);

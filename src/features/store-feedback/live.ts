@@ -9,6 +9,7 @@ import { isStoreImportEnabled } from "./enabled";
 import { inboxFilters, threadActivity } from "./inbox";
 import { refreshStoreLink } from "./links";
 import { feedbackPath, type GameEntry } from "./game-links";
+import { entryLimit, fullCode, repliesFull, threadCapacity } from "./live-capacity";
 import type { LivePage } from "./live-types";
 import { storeContext } from "./policy";
 
@@ -89,7 +90,8 @@ function participant(ctx: LiveContext) {
 
 const pageSize = 10;
 export const screenshotCutoff = () => new Date(Date.now() - 30 * 86400_000);
-export function getLivePage(id: string, sessionId: string | null, before?: string, entry?: GameEntry, inbox?: LivePage["inbox"]) {
+export function getLivePage(id: string, sessionId: string | null, before?: string, entry?: GameEntry,
+  inbox?: LivePage["inbox"], focus?: string) {
   return withLive<LivePage & { publicMint?: string }>(id, sessionId, async (tx, ctx) => {
     const { link, version, userId, publisher } = ctx;
     const where = userId ? participant(ctx) : null;
@@ -98,6 +100,17 @@ export function getLivePage(id: string, sessionId: string | null, before?: strin
       ? await tx.storeThread.findFirst({ where: { ...where, id: before }, select: { id: true, updatedAt: true } })
       : null;
     if (before && !cursor) throw missing();
+    const select = {
+      id: true, title: true, type: true, installedVersion: true, description: true, status: true,
+      unreadAt: true, lastAuthor: true, notifyByEmail: !publisher,
+      versionCode: true, createdAt: true, updatedAt: true, observed: { select: { versionName: true } },
+      retestVersionCode: true, retest: { select: { versionName: true } }, screenshot: { select: { createdAt: true } },
+      messages: {
+        take: entryLimit,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, author: true, createdAt: true, body: true },
+      },
+    } satisfies Prisma.StoreThreadSelect;
     const rows = !where ? [] : await tx.storeThread.findMany({
       where: {
         ...where,
@@ -107,17 +120,15 @@ export function getLivePage(id: string, sessionId: string | null, before?: strin
         ] }),
       },
       take: pageSize + 1, orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-      select: {
-        id: true, title: true, type: true, installedVersion: true, description: true, status: true,
-        unreadAt: true, lastAuthor: true, notifyByEmail: !publisher,
-        versionCode: true, createdAt: true, updatedAt: true, observed: { select: { versionName: true } },
-        retest: { select: { versionName: true } }, screenshot: { select: { createdAt: true } },
-        messages: {
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          select: { id: true, author: true, createdAt: true, body: true },
-        },
-      },
+      select,
     });
+    // A reply can leave the inbox or move before its cursor. Keep one
+    // authorized thread in view without changing the filtered page boundary.
+    const page = rows.slice(0, pageSize);
+    const focused = focus && where && idSchema.safeParse(focus).success
+      ? page.find(row => row.id === focus) ?? await tx.storeThread.findFirst({ where: { ...where, id: focus }, select })
+      : null;
+    const visible = focused ? [focused, ...page.filter(row => row.id !== focused.id)] : page;
     return {
       id, name: link.listingName ?? link.packageName, packageName: link.packageName, isPublic: link.isPublic,
       canSubmitFeedback: ctx.canSubmitFeedback,
@@ -126,12 +137,12 @@ export function getLivePage(id: string, sessionId: string | null, before?: strin
       publicMint: link.isPublic ? link.appMint : undefined,
       versionName: version.versionName, versionCode: version.versionCode,
       role: publisher ? "publisher" : userId ? "tester" : "visitor",
-      entry, inbox,
+      entry, inbox, before: cursor?.id, focusedId: focused?.id,
       canNotify: !!userId && !publisher && await canEmailTester(tx, userId),
       signInUrl: "/sign-in?returnTo=" + encodeURIComponent(feedbackPath(id, entry)),
       backUrl: publisher ? "/builder/apps/" + link.project.slug : userId ? "/tester/feedback" : "/",
       nextCursor: rows.length > pageSize ? rows[pageSize - 1].id : null,
-      threads: rows.slice(0, pageSize).map(({ observed, retest, screenshot, unreadAt, lastAuthor, notifyByEmail, ...r }) => ({
+      threads: visible.map(({ observed, retest, screenshot, unreadAt, lastAuthor, notifyByEmail, ...r }) => ({
         ...threadActivity({ status: r.status, lastAuthor, unreadAt }, publisher),
         ...(!publisher && { notifyByEmail }),
         ...r, versionName: observed.versionName, retestVersionName: retest?.versionName ?? null,
@@ -256,7 +267,12 @@ export async function planThreadChange(tx: Prisma.TransactionClient, ctx: LiveCo
       body = "Reopened this conversation.";
       break;
   }
-  if (row._count.messages >= 100) throw new AppError("This conversation is full. Start a new report.", 409);
+  if (!threadCapacity(row._count.messages)[input.action]) {
+    const message = input.action === "reply" ? repliesFull
+      : input.action === "retest" ? "Not enough space for another retest and its result. Close this thread instead."
+      : "This thread is full. No more entries can be added.";
+    throw new AppError(message, 409, fullCode);
+  }
   const apply = async () => {
     const updatedAt = new Date(Math.max(Date.now(), row.updatedAt.getTime() + 1));
     const author = publisher ? "BUILDER" : "TESTER";

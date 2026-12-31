@@ -26,7 +26,9 @@ function DeferredShot({ item, index }: { item: Screenshot; index: number }) {
 
 export type ScreenshotLoading = "eager" | "lazy" | "visible";
 
-export function ScreenshotRail({ items, loading = "lazy" }: { items: Screenshot[]; loading?: ScreenshotLoading }) {
+export function ScreenshotRail({ items, loading = "lazy", compactLabel }: {
+  items: Screenshot[]; loading?: ScreenshotLoading; compactLabel?: string;
+}) {
   const rail = useRef<HTMLDivElement>(null);
   const id = useId();
   const [selected, setSelected] = useState<number | null>(null);
@@ -56,10 +58,11 @@ export function ScreenshotRail({ items, loading = "lazy" }: { items: Screenshot[
 
   const scrollable = edges.previous || edges.next;
   const control = "grid size-10 place-items-center rounded-full border border-border hover:bg-surface disabled:opacity-40 enabled:cursor-pointer";
-  return <section className="min-w-0 border-t border-border py-4 [container-type:inline-size]" aria-labelledby={id}>
-    <div className="mb-2 flex min-h-10 items-center justify-between gap-2">
-      <h2 id={id} className="text-lg font-bold">App screenshots</h2>
-      {scrollable && <div className="flex gap-2">
+  return <section className={`min-w-0 [container-type:inline-size] ${compactLabel ? "pb-2" : "border-t border-border py-4"}`} aria-labelledby={id}>
+    <div className={compactLabel ? "flex justify-end" : "mb-2 flex min-h-10 items-center justify-between gap-2"}>
+      {compactLabel ? <span id={id} className="sr-only">{compactLabel}</span> :
+        <h2 id={id} className="text-lg font-bold">App screenshots</h2>}
+      {scrollable && <div className={compactLabel ? "mb-2 flex gap-2" : "flex gap-2"}>
         <button className={control} type="button" aria-label="Previous screenshots" disabled={!edges.previous} onClick={() => move(-1)}>
           <ChevronLeft className="size-5" aria-hidden="true" />
         </button>

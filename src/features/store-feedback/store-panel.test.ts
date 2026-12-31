@@ -13,7 +13,7 @@ function render(status: StoreSummary["status"], stale = true) {
     projectId: "project", revision: "r1", liveId: "live", status, stale, reason: null,
     isPublic: false, packageName: "test.paper", version: "3.2", listingName: "Paper Kite",
     listingDescription: "Fold paper", listingIcon: "https://store.test/icon",
-    listingBanner: "https://store.test/banner", listingScreenshots: ["https://store.test/shot"],
+    listingBanner: "https://store.test/banner", listingScreenshots: ["https://r2.solanaappstore.com/shot.webp"],
   } }));
 }
 
@@ -25,7 +25,7 @@ it.each([true, false])("keeps refresh, visibility and conversations on active pr
   expect(html).toContain("Refresh metadata");
   expect(html).toContain("Make public");
   expect(html).toContain('href="/live/live"');
-  expect(html).toContain("Disconnect Store");
+  expect(html).toMatch(/Refresh metadata.*role="group" aria-label="Store disconnection"[^>]*><button[^>]*>Disconnect Store<\/button>/);
   expect(html).toContain("Store details");
   expect(html).toContain("Private feedback page");
   expect(html.indexOf("Private feedback page")).toBeLessThan(html.indexOf("Store details"));
@@ -38,4 +38,5 @@ it.each(["PENDING", "SUSPENDED", "REVOKED"] as const)("never mounts refresh on %
   const html = render(status);
   expect(html).not.toMatch(/Refresh metadata|Make public|Open conversations|<img/);
   expect(html).toContain(status === "PENDING" ? "Withdraw request" : "Reconnect app");
+  expect(html).not.toContain("Store disconnection");
 });

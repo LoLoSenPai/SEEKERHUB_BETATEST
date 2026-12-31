@@ -6,6 +6,8 @@ import { ArrowLeft, ArrowRight, ChevronDown, ImageIcon, LockKeyhole, MessageSqua
 import { buttonVariants } from "@/src/components/ui/button";
 import { NewFeedback, postLive, ThreadActions } from "./live-actions";
 import { feedbackTypes as types } from "./game-links";
+import { inboxPath } from "./live-navigation";
+import { threadCapacity } from "./live-capacity";
 import type { LivePage, LiveThread } from "./live-types";
 import { ListingBanner, ListingDetails, ListingIcon } from "./listing-media";
 import styles from "./live-view.module.css";
@@ -41,7 +43,7 @@ function VisitorListing({ data, children }: ViewProps) {
     {data.listingBanner && <ListingBanner src={data.listingBanner} />}
     <div className="space-y-2">
       <AppIdentity data={data} />
-      <p className="font-mono text-xs text-muted-foreground">{data.packageName}</p>
+      <p className="mt-4 text-sm leading-6 text-muted-foreground">Send a private message to the developer. It won’t appear as a public Store review.</p>
     </div>
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
       <a className={buttonVariants({ className: "w-full sm:w-auto" })} href={data.signInUrl}>Sign in to give feedback</a>
@@ -49,6 +51,10 @@ function VisitorListing({ data, children }: ViewProps) {
     </div>
     <div className={styles.listing}>
       <ListingDetails description={data.listingDescription} screenshots={data.listingScreenshots} />
+      <details>
+        <summary>Android package</summary>
+        <p className="pb-2 font-mono text-xs text-muted-foreground">{data.packageName}</p>
+      </details>
     </div>
   </header>;
 }
@@ -119,20 +125,24 @@ function Thread({ data, thread, first }: { data: LivePage; thread: LiveThread; f
   const count = thread.messages.length;
   const receipt = useReadReceipt(data.id, thread);
   const retest = thread.status === "READY_TO_RETEST" && data.role === "tester";
-  return <details className={styles.card} open={first}>
+  const capacity = threadCapacity(count);
+  const focused = data.focusedId === thread.id;
+  return <details id={"thread-" + thread.id} className={styles.card} open={first || focused}
+    data-unread={receipt.pending || undefined} data-focused={focused || undefined}>
     <summary>
       <span className="grid min-w-0 flex-1 gap-1.5">
-        <span className="flex flex-wrap items-center gap-2 text-xs">
-          <span className={styles.status} data-status={thread.status}>{statuses[thread.status]}</span>
-          {receipt.pending && <span className="flex items-center gap-1 font-bold text-brand">
-            <span className="size-1.5 rounded-full bg-current" />Unread
-          </span>}
-          {thread.needsReply && !retest && <span className="font-semibold">Your turn</span>}
-          <span className="font-semibold text-muted-foreground">{types[thread.type]}</span>
-        </span>
         <strong className="text-lg leading-snug" dir="auto">{thread.title}</strong>
+        <span className="flex flex-wrap items-center gap-2 text-xs">
+          {receipt.pending && <span className={styles.unread}>Unread</span>}
+          <span className={styles.status} data-status={thread.status}>
+            {retest ? "Retest now" : thread.status === "READY_TO_RETEST" ? "Awaiting retest" : statuses[thread.status]}
+          </span>
+          {thread.needsReply && !retest && (capacity.reply || data.role === "publisher") && <span className="font-semibold">Your turn</span>}
+          {!capacity.reply && <span className="font-semibold">Reply limit reached</span>}
+        </span>
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span>{count} {count === 1 ? "reply" : "replies"}</span>
+          <span className="font-semibold">{types[thread.type]}</span>
+          <span>{count} {count === 1 ? "update" : "updates"}</span>
           <Timestamp value={thread.updatedAt} />
           {thread.hasScreenshot && <ImageIcon aria-label="Screenshot attached" size={15} />}
         </span>
@@ -149,6 +159,7 @@ function Thread({ data, thread, first }: { data: LivePage; thread: LiveThread; f
 
 function Conversation({ data, thread, end }: { data: LivePage; thread: LiveThread; end: React.Ref<HTMLSpanElement> }) {
   const marker = <span aria-hidden ref={end} className="inline-block h-px w-px" />;
+  const earlier = thread.messages.length > 5 ? thread.messages.length - 3 : 0;
   return <>
     <div className="space-y-2">
       <div className={styles.meta}>
@@ -166,16 +177,24 @@ function Conversation({ data, thread, end }: { data: LivePage; thread: LiveThrea
         <ImageIcon size={16} aria-hidden />View screenshot<span className="sr-only"> (opens in a new tab)</span>
       </a>}
     </div>
-    {thread.messages.length > 0 && <ol aria-label="Replies" className="grid min-w-0 grid-cols-1 gap-3">
-      {thread.messages.map(message => <li key={message.id} className={styles.message} data-author={message.author}>
-        <div className={styles.meta}>
-          <strong>{message.author === "BUILDER" ? "Publisher" : "Tester"}</strong>
-          <Timestamp value={message.createdAt} />
-        </div>
-        <p dir="auto" className="mt-1 whitespace-pre-wrap text-sm leading-6">{message.body}{message === thread.messages.at(-1) && marker}</p>
-      </li>)}
-    </ol>}
+    {earlier > 0 && <details className={styles.history}>
+      <summary>Show {earlier} earlier updates</summary>
+      <Messages items={thread.messages.slice(0, earlier)} />
+    </details>}
+    {thread.messages.length > 0 && <Messages items={thread.messages.slice(earlier)} marker={marker} />}
   </>;
+}
+
+function Messages({ items, marker }: { items: LiveThread["messages"]; marker?: React.ReactNode }) {
+  return <ol aria-label={marker ? "Replies" : "Earlier updates"} className="grid min-w-0 grid-cols-1 gap-3">
+    {items.map(message => <li key={message.id} className={styles.message} data-author={message.author}>
+      <div className={styles.meta}>
+        <strong>{message.author === "BUILDER" ? "Publisher" : "Tester"}</strong>
+        <Timestamp value={message.createdAt} />
+      </div>
+      <p dir="auto" className="mt-1 whitespace-pre-wrap text-sm leading-6">{message.body}{message === items.at(-1) && marker}</p>
+    </li>)}
+  </ol>;
 }
 
 export function LiveView({ data, children }: ViewProps) {
@@ -185,15 +204,18 @@ export function LiveView({ data, children }: ViewProps) {
 
   const canCreate = data.role === "tester" && data.canSubmitFeedback;
   const filters = [
-    [undefined, "All"], ["unread", "Unread"], ["needsReply", data.role === "publisher" ? "To reply" : "Your turn"],
+    [undefined, "All"], ["unread", "Unread only"], ["needsReply", data.role === "publisher" ? "To reply" : "Your turn"],
+    ["retests", "Retests"],
   ] as const;
   return <div key={data.id + ":" + data.role} className="mx-auto max-w-3xl space-y-4 px-4 pt-1 pb-10 [overflow-wrap:anywhere] sm:px-6 sm:pt-3">
     <ParticipantHeader data={data}>{children}</ParticipantHeader>
     <div className="space-y-3">
       <p className="flex items-start gap-2 text-sm leading-5 text-muted-foreground">
         <LockKeyhole size={15} aria-hidden className="mt-0.5 shrink-0 text-brand" />
-        {data.role === "publisher" ? "Each tester sees only their own conversation." :
-          "Private feedback, not a Store review. The publisher may use an AI assistant to read messages and screenshots and reply."}
+        <span><strong className="text-foreground">Private, not a Store review. </strong>
+          {data.role === "publisher" ? "Each tester sees only their own conversation. You and your authorized AI assistant can read messages and screenshots." :
+            "You and the publisher can read this thread. The publisher may use an AI assistant to read messages and screenshots and reply."}
+        </span>
       </p>
       {canCreate && <details className={`${styles.card} ${styles.composer}`} open={!!data.entry || (!data.inbox && !data.threads.length)}>
         <summary>
@@ -206,24 +228,29 @@ export function LiveView({ data, children }: ViewProps) {
       {(!canCreate || data.inbox || data.threads.length > 0) && <section aria-labelledby="live-threads" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
           <h2 id="live-threads" className="text-xl font-bold">{data.role === "publisher" ? "Feedback threads" : "Your threads"}</h2>
-          {(data.inbox || data.threads.length > 1) && <nav aria-label="Filter threads" className="flex gap-1 text-sm font-semibold">
+          <nav aria-label="Filter threads" className={styles.filters}>
             {filters.map(([filter, title]) => <Link key={title} prefetch={false}
-              href={"/live/" + data.id + (filter ? "?inbox=" + filter : "")}
-              aria-current={filter === data.inbox ? "page" : undefined}
-              className="flex min-h-10 items-center rounded-xl px-3 text-muted-foreground hover:text-brand aria-current:bg-brand-soft aria-current:text-brand">
+              href={inboxPath({ id: data.id, inbox: filter })}
+              aria-current={filter === data.inbox ? "page" : undefined}>
               {title}
             </Link>)}
-          </nav>}
+          </nav>
         </div>
         {data.role === "tester" && !canCreate && <p className="text-sm text-muted-foreground">
-          New feedback is paused here. You can still reply below. To start a new thread, ask the publisher for a current link.
+          New feedback is paused here. To start a new thread, ask the publisher for a current link.
         </p>}
+        {data.focusedId && <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm">
+          <span role="status">Keeping this conversation open</span>
+          <Link className="inline-flex min-h-11 items-center font-semibold text-brand hover:underline" prefetch={false}
+            href={inboxPath(data)}>Back to results</Link>
+        </div>}
         {data.threads.length === 0 && <p className="rounded-2xl border border-dashed p-5 text-sm text-muted-foreground">
-          {data.inbox === "unread" ? "No unread conversations." : data.inbox ? "You’re all caught up." : "No threads to show."}
+          {data.inbox === "unread" ? "No unread conversations." : data.inbox === "retests" ? "No pending retests." :
+            data.inbox ? "You’re all caught up." : "No threads to show."}
         </p>}
         {data.threads.map((thread, index) => <Thread key={thread.id} data={data} thread={thread} first={index === 0} />)}
         {data.nextCursor && <Link className={buttonVariants({ variant: "outline" })} prefetch={false}
-          href={`/live/${encodeURIComponent(data.id)}?before=${encodeURIComponent(data.nextCursor)}` + (data.inbox ? "&inbox=" + data.inbox : "")}>
+          href={inboxPath({ ...data, before: data.nextCursor })}>
           Older threads<ArrowRight size={16} aria-hidden />
         </Link>}
       </section>}

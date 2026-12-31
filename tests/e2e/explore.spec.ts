@@ -192,6 +192,11 @@ test("moderators control Explore, visitors browse before joining and reports sto
       await expect(guest.getByRole("heading", { name: "No matching betas" })).toBeVisible();
       await guest.getByRole("link", { name: "Clear filters" }).click();
       await expect(card).toBeVisible();
+      const filters = guest.getByRole("button", { name: "Filters", exact: true });
+      if (await filters.isVisible()) {
+        await expect(filters).toHaveAttribute("aria-expanded", "false");
+        await filters.click();
+      }
       await guest.getByRole("button", { name: "Games", exact: true }).click();
       await expect(guest).toHaveURL(/category=GAMES/);
       await expect(guest.getByRole("link", { name: "View Drift Journal beta" })).toHaveCount(0);

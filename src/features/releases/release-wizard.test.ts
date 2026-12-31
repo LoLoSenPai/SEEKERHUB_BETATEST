@@ -9,7 +9,7 @@ import {
   initialDistribution, linkFromInvitation, localExpiry, needsConfirmation, policyFor, prepareBetaPublication,
   preparePublication, selectPreset, type Distribution,
 } from "./release-wizard";
-import { createPublication, publishDraft } from "./upload-publication";
+import { createPublication, publishDraft, ReplaceApkError, VersionCodeConflict } from "./upload-publication";
 import { previousRelease, readInvitationDraft } from "./publication-context";
 import { ReleaseAudience } from "./release-audience";
 import { ReleaseUploadForm } from "./release-upload-form";
@@ -296,6 +296,65 @@ describe("open beta distribution", () => {
 
 describe("confirmed publication", () => {
   afterEach(() => vi.unstubAllGlobals());
+  function stubUpload() {
+    const send = vi.fn();
+    vi.stubGlobal("XMLHttpRequest", class {
+      upload = {};
+      status = 200;
+      open = vi.fn();
+      setRequestHeader = vi.fn();
+      onload = vi.fn();
+      send(file: File) { send(file); this.onload(); }
+    });
+    return send;
+  }
+  it.each([
+    [422, "INVALID_APK"], [422, "INVALID_APK_MANIFEST"], [422, "UNSIGNED_APK"],
+    [409, "ANDROID_PACKAGE_MISMATCH"], [400, "UPLOAD_SIZE_MISMATCH"],
+  ] as const)("requires a new file after %s %s without publishing the rejected APK", async (status, code) => {
+    const send = stubUpload();
+    const post = vi.fn()
+      .mockResolvedValueOnce(Response.json({ sessionId: "bad", uploadUrl: "/put" }))
+      .mockResolvedValueOnce(Response.json({ code, error: "Choose a signed APK." }, { status }))
+      .mockResolvedValueOnce(Response.json({ sessionId: "good", uploadUrl: "/put" }))
+      .mockResolvedValueOnce(Response.json({ releaseId: "draft" }))
+      .mockResolvedValueOnce(Response.json({ redirectTo: "/published" }));
+    vi.stubGlobal("fetch", post);
+    const input = preparePublication("Test login", audienceFromPolicy(previous.policy),
+      { scope: "project", limit: "2", expiry: "2099-01-01T14:00" }, groups);
+    const attempt = createPublication(projectId, new File(["bad"], "bad.apk"), input);
+    const rejected = attempt.run(vi.fn());
+    await expect(rejected).rejects.toBeInstanceOf(ReplaceApkError);
+    await expect(rejected).rejects.toThrow("Choose a signed APK.");
+    expect(attempt.sessionId).toBeNull();
+    expect(attempt.releaseId).toBeNull();
+    expect(await attempt.run(vi.fn())).toBeUndefined();
+    expect(post).toHaveBeenCalledTimes(2);
+    const replacement = new File(["good"], "replacement.apk");
+    expect(await createPublication(projectId, replacement, input).run(vi.fn())).toBe("/published");
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenLastCalledWith(replacement);
+    expect(JSON.parse(post.mock.calls[2][1].body).draft).toEqual(JSON.parse(post.mock.calls[0][1].body).draft);
+    expect(post.mock.calls[3][0]).toBe("/api/uploads/releases/good/finalize");
+  });
+  it("keeps the validation checkpoint across a lost lease and distinguishes both version conflicts", async () => {
+    const send = stubUpload();
+    const post = vi.fn().mockResolvedValueOnce(Response.json({ sessionId: "session", uploadUrl: "/put" }));
+    for (const code of ["UPLOAD_LEASE_LOST", "VERSION_CODE_IN_TRASH", "VERSION_CODE_IN_USE"]) {
+      post.mockResolvedValueOnce(Response.json({ code, error: code }, { status: 409 }));
+    }
+    vi.stubGlobal("fetch", post);
+    const attempt = createPublication(projectId, new File(["apk"], "build.apk"),
+      preparePublication("Notes", audienceFromPolicy(), initialLink, []));
+    await expect(attempt.run(vi.fn())).rejects.toThrow("UPLOAD_LEASE_LOST");
+    for (const inTrash of [true, false]) {
+      const conflict = attempt.run(vi.fn());
+      await expect(conflict).rejects.toBeInstanceOf(VersionCodeConflict);
+      await expect(conflict).rejects.toMatchObject({ inTrash });
+      expect(attempt.sessionId).toBe("session");
+    }
+    expect(send).toHaveBeenCalledOnce();
+  });
   it("passes the same unlisted beta to upload and publish, with consent only for publication", async () => {
     const input = {
       ...prepareBetaPublication("Notes", { ...initialDistribution("Studio"), mode: "UNLISTED", testingFocus: "Test swaps", category: "DEFI" }),
@@ -306,14 +365,7 @@ describe("confirmed publication", () => {
       .mockResolvedValueOnce(Response.json({ releaseId: "draft" }))
       .mockResolvedValueOnce(Response.json({ redirectTo: "/published" }));
     vi.stubGlobal("fetch", post);
-    vi.stubGlobal("XMLHttpRequest", class {
-      upload = {};
-      status = 200;
-      open = vi.fn();
-      setRequestHeader = vi.fn();
-      onload = vi.fn();
-      send() { this.onload(); }
-    });
+    stubUpload();
     const attempt = createPublication(projectId, new File(["apk"], "test.apk"), input);
     expect(await attempt.run(vi.fn())).toBe("/published");
     const upload = JSON.parse(post.mock.calls[0][1].body);
@@ -334,15 +386,7 @@ describe("confirmed publication", () => {
     expect(publishReleaseInputSchema.safeParse({ ...input, confirmEmptyAudience: "true" }).success).toBe(false);
   });
   it("locks duplicates and retries validation, not upload, after a failed or malformed finalize response", async () => {
-    const send = vi.fn();
-    vi.stubGlobal("XMLHttpRequest", class {
-      upload = {};
-      status = 200;
-      open = vi.fn();
-      setRequestHeader = vi.fn();
-      onload = vi.fn();
-      send(file: File) { send(file); this.onload(); }
-    });
+    const send = stubUpload();
     const post = vi.fn()
       .mockResolvedValueOnce(Response.json({ sessionId: "session", uploadUrl: "/put" }))
       .mockResolvedValueOnce(Response.json({ error: "Try validation again" }, { status: 503 }))

@@ -29,7 +29,7 @@ export function StorePanel({ link, hideIdentity = false }: { link: StoreSummary;
         : link.reason === "DECLINED" ? "Request declined. Check the app and publisher wallet before resubmitting."
         : link.status === "SUSPENDED" ? "Verification changed. Check the publisher and Store listing before reconnecting."
         : "Store feedback is disconnected. Your beta builds are unchanged."}</p>}
-    <div className="flex flex-wrap items-start gap-x-2 gap-y-1 border-t border-border pt-2">
+    <div className="flex flex-wrap items-start gap-x-3 gap-y-2 border-t border-border pt-2">
       {active && <details className="group mr-auto min-w-0 text-sm open:basis-full">
         <summary className="flex min-h-10 w-fit cursor-pointer items-center gap-2 font-semibold text-brand hover:underline focus-visible:outline-brand">
           Store details <ChevronDown size={16} aria-hidden className="group-open:rotate-180" />
@@ -42,8 +42,9 @@ export function StorePanel({ link, hideIdentity = false }: { link: StoreSummary;
           <ListingDetails description={link.listingDescription} screenshots={link.listingScreenshots} />
         </div>
       </details>}
-      {active || pending ? <div className="flex min-w-0 flex-wrap items-start gap-2 [&_button]:px-2 [&_button]:text-xs sm:[&_button]:px-3">
-        {active && <RefreshMetadata key={link.projectId} projectId={link.projectId} revision={link.revision} stale={link.stale} />}
+      {active && <RefreshMetadata key={link.projectId} projectId={link.projectId} revision={link.revision} stale={link.stale} />}
+      {active || pending ? <div role="group" aria-label={pending ? "Store request" : "Store disconnection"}
+        className="min-w-0 border-danger/30 max-sm:basis-full max-sm:border-t max-sm:pt-2 sm:border-l sm:pl-3 [&>button]:border-danger/50 [&>button]:text-danger [&>button:hover]:bg-danger/10 [&_button]:px-3 [&_div.flex]:flex-wrap">
         <DisconnectStore projectId={link.projectId} revision={link.revision} pending={pending} />
       </div> :
         <Link href="/builder/import" className="font-semibold text-brand hover:underline">Reconnect app</Link>}

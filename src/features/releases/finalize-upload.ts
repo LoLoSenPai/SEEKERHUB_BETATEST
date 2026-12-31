@@ -166,7 +166,11 @@ export async function finalizeReleaseUpload(userId: string, sessionId: string, p
     // Recover the immutable snapshot after a lost response, not a replaced staging object.
     const recoverFinal = await finalObjectExists(finalKey);
     await downloadObjectToFile(recoverFinal ? finalKey : upload.storageKey, filePath, expectedSize);
-    const metadata = await inspectApkFile(filePath);
+    const metadata = await inspectApkFile(filePath).catch((error: unknown) => {
+      if (error instanceof AppError) throw error;
+      logger.error("upload.inspection_failed", { sessionId, error });
+      throw new AppError("APK inspection is temporarily unavailable. Retry validation without uploading again.", 503, "APK_INSPECTION_FAILED");
+    });
     // Keep retries consistent while a pre-migration Prisma client is still serving uploads.
     const signerFields = "signerSha256" in Prisma.BuildAssetScalarFieldEnum
       ? { signerSha256: metadata.signerSha256 ?? null }
@@ -301,10 +305,13 @@ export async function finalizeReleaseUpload(userId: string, sessionId: string, p
     return result(release.id, { ...metadata, signerSha256: signerFields.signerSha256 ?? null });
   } catch (error) {
     if (lease) {
-      // Retain quota and durable cleanup intents; recoverable failures can be retried.
+      // Close the logical slot only. The signed PUT can still be replayed, so
+      // keep both reservations and the original delayed cleanup tasks intact.
+      const rejectedApk = error instanceof AppError && (error.status === 422 ||
+        ["UPLOAD_SIZE_MISMATCH", "INVALID_APK_TYPE", "UPLOAD_DIGEST_MISMATCH", "ANDROID_PACKAGE_MISMATCH"].includes(error.code));
       const releaseLease = {
         where: { id: sessionId, userId, projectId, completedAt: null, finalizingAt: lease },
-        data: { finalizingAt: null },
+        data: { finalizingAt: null, ...(rejectedApk ? { expiresAt: lease } : {}) },
       };
       const terminal = approvalId && error instanceof AppError && error.status < 500 &&
         !["UPLOAD_LEASE_LOST", "QUOTA_CONFLICT"].includes(error.code);
@@ -315,8 +322,16 @@ export async function finalizeReleaseUpload(userId: string, sessionId: string, p
           where: { id: approvalId, uploadSessionId: sessionId, status: "PROCESSING" },
           data: { status: "FAILED", payload: {} },
         });
+        return released;
       }) : prisma.releaseUploadSession.updateMany(releaseLease);
-      await cleanup.catch((cleanupError) => logger.error("upload.lease_cleanup_failed", { sessionId, error: cleanupError }));
+      const released = await cleanup.catch((cleanupError) => {
+        logger.error("upload.lease_cleanup_failed", { sessionId, error: cleanupError });
+        return null;
+      });
+      if (rejectedApk && !released?.count) {
+        // A newer lease may already have finalized different staging bytes.
+        throw new AppError("Could not confirm the upload status. Retry APK validation.", 409, "UPLOAD_LEASE_LOST");
+      }
     }
     throw error;
   } finally {

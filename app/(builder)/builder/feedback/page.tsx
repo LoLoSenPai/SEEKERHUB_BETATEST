@@ -78,7 +78,7 @@ export default async function BuilderFeedbackPage({ searchParams }: { searchPara
           description="Try another version or return to the latest reports."
           action={<Link href={cursor ? latest : allVersions} className={buttonVariants()}>{cursor ? "Latest feedback" : "All versions"}</Link>} />
       ) : liveLinks.length && !builds.length ? null : (
-        <EmptyState title="No beta feedback yet" description="Once testers try a beta build, their reports will appear here. Share an invite from your app to get started."
+        <EmptyState scene="mail" title="No beta feedback yet" description="Share a beta link to start a conversation. Reports and replies will appear here."
           action={<Link href="/builder" className={buttonVariants()}>Open my apps</Link>} />
       )}
       <footer className={styles.footer}>

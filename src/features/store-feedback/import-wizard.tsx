@@ -13,7 +13,11 @@ import { destinations, type Candidate, type TargetProject } from "./destinations
 import type { StoreVisibility } from "./visibility";
 import { VisibilityOptions, visibilityOptions } from "./visibility-options";
 
-type Props = { projects: TargetProject[]; full: boolean; allowPublic: boolean; handoff?: Pick<Candidate, "appMint" | "packageName"> | null };
+type Props = {
+  projects: TargetProject[]; full: boolean; allowPublic: boolean;
+  fixedProject?: TargetProject;
+  handoff?: Pick<Candidate, "appMint" | "packageName"> | null;
+};
 type SearchResult = { apps: Candidate[]; partial: boolean };
 type Review = { message: string; nonce: string; name?: string; description?: string | null };
 type ImportResult = { slug: string; status: "ACTIVE" | "PENDING"; visibility: StoreVisibility; isPublic: boolean };
@@ -26,7 +30,7 @@ export function ImportWizard(props: Props) {
   return <Wizard key={wallet ? selected?.adapter.name + ":" + wallet : "offline"} {...props} wallet={wallet} />;
 }
 
-function Wizard({ projects, full, wallet, handoff, allowPublic }: Props & { wallet?: string }) {
+function Wizard({ projects, full, wallet, handoff, fixedProject, allowPublic }: Props & { wallet?: string }) {
   const { signMessage, wallet: selected } = useWallet();
   const [results, setResults] = useState<SearchResult>();
   const [app, setApp] = useState<Candidate>();
@@ -39,8 +43,10 @@ function Wizard({ projects, full, wallet, handoff, allowPublic }: Props & { wall
   const [error, setError] = useState("");
   const submitting = useRef(false);
   const mounted = useRef(false);
-  const destination = app && destinations(projects, app, full);
-  const project = destination?.choices.find(p => p.id === target);
+  const destination = app && destinations(projects, app, full, fixedProject?.id);
+  const project = destination?.choices.find(p => p.id === (fixedProject?.id ?? target));
+  // Only an explicit creation choice can send null to the import API.
+  const projectId = project?.id ?? (target === "new" && destination?.canCreate ? null : undefined);
   const step = completed ? 3 : !results ? 0 : review ? 2 : 1;
 
   useLayoutEffect(() => {
@@ -71,8 +77,10 @@ function Wizard({ projects, full, wallet, handoff, allowPublic }: Props & { wall
   }
 
   function choose(candidate: Candidate) {
-    const { choices, canCreate, hasMatch } = destinations(projects, candidate, full);
-    setTarget(hasMatch && choices.length === 1 ? choices[0].id : canCreate ? "new" : "");
+    if (!fixedProject) {
+      const { choices, canCreate, hasMatch } = destinations(projects, candidate, full);
+      setTarget(hasMatch && choices.length === 1 ? choices[0].id : canCreate ? "new" : "");
+    }
     setSelection("PRIVATE");
     setError("");
     setApp(candidate);
@@ -89,7 +97,8 @@ function Wizard({ projects, full, wallet, handoff, allowPublic }: Props & { wall
         choose(match);
         return;
       }
-      setResults(result);
+      const pkg = fixedProject?.androidPackageName;
+      setResults(pkg ? { ...result, apps: result.apps.filter(item => item.packageName === pkg) } : result);
     });
   }
 
@@ -102,9 +111,9 @@ function Wizard({ projects, full, wallet, handoff, allowPublic }: Props & { wall
   }, [wallet]);
 
   function prepare() {
-    if (!app || !(project || (target === "new" && destination?.canCreate))) return;
+    if (!app || projectId === undefined) return;
     return run("Checking app details...", async () => {
-      const choice = { projectId: project?.id ?? null, visibility };
+      const choice = { projectId, visibility };
       const prepared = await storeRequest<Review>({
         action: "prepare", ...choice, wallet, appMint: app.appMint, packageName: app.packageName,
       });
@@ -113,7 +122,7 @@ function Wizard({ projects, full, wallet, handoff, allowPublic }: Props & { wall
   }
 
   function submit() {
-    if (!review || !app || !signMessage || review.visibility !== visibility) return;
+    if (!review || !app || !signMessage || review.visibility !== visibility || review.projectId !== projectId) return;
     return run("Waiting for signature...", async () => {
       let signature: Uint8Array;
       try {
@@ -151,6 +160,13 @@ function Wizard({ projects, full, wallet, handoff, allowPublic }: Props & { wall
           </li>)}
       </ol>
       <div className="space-y-5 p-5 sm:p-7">
+        {fixedProject && !completed && <div className="space-y-1 rounded-xl bg-brand-soft p-4 text-sm">
+          <p className="break-words">Link to <strong>{fixedProject.name}</strong></p>
+          {fixedProject.androidPackageName && <p className="break-all font-mono text-xs">{fixedProject.androidPackageName}</p>}
+          <p>Public visibility activates your in-app feedback button.</p>
+          <Link className="inline-block font-semibold text-brand hover:underline"
+            href={"/builder/apps/" + encodeURIComponent(fixedProject.slug)}>Back to project</Link>
+        </div>}
         {results && !completed && <button type="button" disabled={!!busy} className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
           onClick={() => {
             setError("");
@@ -176,9 +192,9 @@ function Wizard({ projects, full, wallet, handoff, allowPublic }: Props & { wall
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Link className={buttonVariants()} href={"/builder/apps/" + encodeURIComponent(completed.slug)}>Open project <ArrowRight size={16} /></Link>
+            <Link className={buttonVariants()} href={"/builder/apps/" + encodeURIComponent(fixedProject?.slug ?? completed.slug)}>Open project <ArrowRight size={16} /></Link>
             {/* Reload project slots and links, even when already on /builder/import. */}
-            <a className={buttonVariants({ variant: "outline" })} href="/builder/import">Import another app</a>
+            {!fixedProject && <a className={buttonVariants({ variant: "outline" })} href="/builder/import">Import another app</a>}
           </div>
           <Link href="/builder" className="inline-flex items-center gap-2 text-sm font-semibold text-brand hover:underline">Back to My apps</Link>
         </> : !results ? <>
@@ -195,7 +211,9 @@ function Wizard({ projects, full, wallet, handoff, allowPublic }: Props & { wall
         </> : !app ? <>
           <h2 className="text-xl font-bold">{results.apps.length ? "Choose an app" : "No apps found"}</h2>
           <p className="text-sm text-muted-foreground">Publisher wallet <span className="font-mono">{short(wallet!)}</span></p>
-          {!results.apps.length && <p className="text-sm leading-6">Check your wallet or use More options to find an app.</p>}
+          {!results.apps.length && <p className="text-sm leading-6">
+            {fixedProject?.androidPackageName && "No app matches this project's package. "}
+            Check your wallet or use More options to find an app.</p>}
           <div className="grid gap-3">
             {results.apps.map(item => <button key={item.appMint} type="button" disabled={!!busy} onClick={() => choose(item)}
               className="flex min-w-0 items-center gap-4 rounded-xl border border-border p-4 text-left hover:border-brand hover:bg-brand-soft">
@@ -228,7 +246,7 @@ function Wizard({ projects, full, wallet, handoff, allowPublic }: Props & { wall
             <p className="break-all font-mono text-xs text-brand">{app.packageName}</p>
             {(app.description || review?.description) && <p className="text-sm leading-6 text-muted-foreground">{review?.name ? review.description : app.description}</p>}
           </div>
-          {review ? <>
+          {destination?.issue ? <p role="alert" className="text-sm">{destination.issue}</p> : review ? <>
             <div className="space-y-3 rounded-xl bg-muted/60 p-4 text-sm">
               <p>{project ? <>Link to <strong>{project.name}</strong>. Your profile and beta builds stay unchanged.</> :
                 "Create one project with the Store name, description and package."}</p>
@@ -241,12 +259,12 @@ function Wizard({ projects, full, wallet, handoff, allowPublic }: Props & { wall
             </div>
             <p className="text-sm leading-6">Sign a message to verify you manage this app and import its Store listing.</p>
             {review.visibility !== visibility && <p role="alert">Explore is no longer available. Go back to Destination to review visibility.</p>}
-            <Button disabled={!!busy || !signMessage || review.visibility !== visibility} onClick={submit}><Fingerprint size={18} />Sign and submit</Button>
+            <Button disabled={!!busy || !signMessage || review.visibility !== visibility || review.projectId !== projectId} onClick={submit}><Fingerprint size={18} />Sign and submit</Button>
           </> : destination?.linked ? <>
             <p>This app is already {destination.linked.storeLink?.status === "PENDING" ? "in review" : "linked"}.</p>
             <Link className={buttonVariants()} href={"/builder/apps/" + destination.linked.slug}>Open project</Link>
           </> : destination && (destination.canCreate || destination.choices.length) ? <>
-            <fieldset disabled={!!busy} className="grid gap-2">
+            {!fixedProject && <fieldset disabled={!!busy} className="grid gap-2">
               <legend className="mb-3 text-sm font-bold">Where should this app go?</legend>
               {[...(destination.canCreate ? [{ id: "new", name: "Create a new project" }] : []), ...destination.choices].map(item =>
                 <label key={item.id} className="flex cursor-pointer items-center gap-3 rounded-xl border border-border p-4 text-sm has-checked:border-brand has-checked:bg-brand-soft">
@@ -254,9 +272,9 @@ function Wizard({ projects, full, wallet, handoff, allowPublic }: Props & { wall
                   <span className="min-w-0 break-words"><strong>{item.name}</strong>
                     <span className="mt-1 block text-xs text-muted-foreground">{item.id === "new" ? "Uses one project slot." : "Keeps the profile and builds."}</span></span>
                 </label>)}
-            </fieldset>
+            </fieldset>}
             <VisibilityOptions allowPublic={allowPublic} disabled={!!busy} value={visibility} onChange={setSelection} />
-            <Button onClick={prepare} disabled={!!busy || !target || !signMessage}>Review import <ArrowRight size={16} /></Button>
+            <Button onClick={prepare} disabled={!!busy || projectId === undefined || !signMessage}>Review import <ArrowRight size={16} /></Button>
           </> : <p className="text-sm">{destination?.inTrash ? "Restore this project from trash first." :
             destination?.hasMatch ? "Your matching project cannot accept this link. Check its current Store connection." : "Your project quota is full."}
             {" "}<Link href={destination?.inTrash || !destination?.hasMatch ? "/builder/trash" : "/builder"} className="text-brand underline">Review projects</Link></p>}

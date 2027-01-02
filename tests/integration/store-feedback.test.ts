@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { reservedLiveId } from "@/src/features/store-feedback/reserved-link";
 import bs58 from "bs58";
 import nacl from "tweetnacl";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -391,6 +392,25 @@ integration("Store feedback is a separate, revocable channel", () => {
     versionCode: 14, installedVersion: "1.2.0" } as const;
   const verified = () => Object.assign(manifest, { verifiedListing: true, listingName: "Official name" });
   const latest = () => db.storeLink.findUniqueOrThrow({ where: { projectId } });
+  it("reserves without creating a Store record or granting access, and preserves legacy IDs on reconnect", async () => {
+    const id = reservedLiveId(projectId);
+    await expect(live.getLivePage(id, null)).rejects.toMatchObject({ status: 404 });
+    await expect(live.changeLive(id, tester.session, report)).rejects.toMatchObject({ status: 404 });
+    expect(await db.storeLink.count({ where: { projectId } })).toBe(0);
+    verified();
+    const first = await links.submitStoreLink(owner.session, await proof(projectId, "PRIVATE"));
+    expect(first.liveId).toBe(id);
+    await expect(live.getLivePage(id, null)).rejects.toMatchObject({ status: 404 });
+    await expect(live.changeLive(id, tester.session, report)).rejects.toMatchObject({ status: 404 });
+    const legacy = randomUUID();
+    await db.storeLink.update({ where: { projectId }, data: { liveId: legacy } });
+    await links.revokeStoreLink(owner.session, projectId, first.revision);
+    const reconnected = await links.submitStoreLink(owner.session, await proof(projectId, "PUBLIC"));
+    expect(reconnected.liveId).toBe(legacy);
+    await expect(live.getLivePage(legacy, null)).resolves.toMatchObject({ isPublic: true });
+    await expect(live.getLivePage(id, null)).rejects.toMatchObject({ status: 404 });
+  });
+
   it("does not bypass a decline by withdrawing and signing a fresh public request", async () => {
     const pending = await submit();
     const { declineStoreLink } = await import("@/src/features/store-feedback/admin");

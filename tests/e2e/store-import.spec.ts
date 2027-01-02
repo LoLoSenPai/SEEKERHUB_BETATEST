@@ -22,6 +22,90 @@ function observeImports(page: Page, origin: string) {
   return { searches, choices };
 }
 
+test("the button reserved before the first APK opens the same project after Store launch", async ({ baseURL, browser, page }, info) => {
+  test.setTimeout(100_000);
+  const { databaseUrl, origin } = localEnvironment(baseURL);
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
+  const other = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });
+  try {
+    await localBrowser(page.context(), origin);
+    await localBrowser(other, origin);
+    const builder = await createBuilder(db, "Unreleased game");
+    await db.builderProfile.update({ where: { userId: builder.id }, data: { maxProjects: 1 } });
+    const key = nacl.sign.keyPair();
+    const { signedMessages } = await installWallet(page.context(), key);
+    await builder.signIn(page);
+    const open = async () => {
+      await page.getByText("In-game feedback", { exact: true }).click();
+      await expect(page.getByRole("button", { name: "Copy permanent link" })).toBeVisible();
+      const link = page.getByRole("link", { name: /^https:.*\/live\// });
+      const path = await link.getAttribute("href");
+      if (!path?.startsWith("/live/")) throw new Error("Missing reservation");
+      await expect(page.locator("pre[aria-label='Feedback button code']")).toContainText(path);
+      return path;
+    };
+    const path = await open();
+    await page.screenshot({ path: info.outputPath("reserved-desktop.png"), fullPage: true });
+    // The first beta can set the package after the developer has embedded the URL.
+    const discovery = await page.request.post("/api/builder/store-import", {
+      headers: { origin }, data: { action: "search", wallet: bs58.encode(key.publicKey) },
+    });
+    const { packageName } = (await discovery.json()).apps.find((app: { name: string }) => app.name === "Prelaunch Fixture");
+    await db.appProject.update({ where: { id: builder.projectId }, data: { androidPackageName: packageName } });
+    const beta = await db.release.create({ data: {
+      projectId: builder.projectId, createdById: builder.id, versionCode: 1, versionName: "1.0.0", changelog: "Private beta",
+      accessPolicy: { create: { requireInviteAcceptance: true } },
+      buildAsset: { create: { storageKey: crypto.randomUUID(), bucket: "test", originalFileName: "private.apk",
+        contentType: "application/vnd.android.package-archive", fileSizeBytes: 123n, sha256Checksum: "f".repeat(64) } },
+    } });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    expect(await open()).toBe(path);
+    await page.screenshot({ path: info.outputPath("reserved-mobile.png"), fullPage: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const visitor = await other.newPage();
+    const buttonUrl = path + "?version=1.0.0&type=GENERAL";
+    await visitor.goto(buttonUrl);
+    await expect(visitor.getByRole("heading", { name: "Feedback is not open" })).toBeVisible();
+    await expect(visitor.locator("body")).not.toContainText("Unreleased game");
+    await visitor.screenshot({ path: info.outputPath("waiting.png") });
+    expect(await db.storeLink.findUnique({ where: { projectId: builder.projectId } })).toBeNull();
+    await page.getByRole("link", { name: "Connect Store app" }).click();
+    await expect(page).toHaveURL(origin + "/builder/import?project=" + builder.slug);
+    const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+    await click("Connect wallet");
+    await click(walletName + " Detected");
+    await expect(page.getByRole("button", { name: /Prelaunch Fixture/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Orchid Run/ })).toHaveCount(0);
+    await page.getByRole("button", { name: /Prelaunch Fixture/ }).click();
+    await expect(page.getByRole("radio", { name: "Private", exact: true })).toBeChecked();
+    await page.getByRole("radio", { name: "Public in Explore" }).check();
+    await click("Review import");
+    expect(signedMessages).toHaveLength(0);
+    await click("Sign and submit");
+    await expect(page.getByRole("heading", { name: "Public in Explore" })).toBeVisible({ timeout: 12_000 });
+    expect(signedMessages).toHaveLength(1);
+    expect(await db.appProject.count({ where: { ownerId: builder.id } })).toBe(1);
+    expect(await db.storeLink.findUnique({ where: { projectId: builder.projectId } })).toMatchObject({
+      liveId: path.slice(6), isPublic: true, status: "ACTIVE",
+    });
+    await visitor.reload();
+    await expect(visitor.getByRole("heading", { name: "Prelaunch Fixture" })).toBeVisible();
+    await expect(visitor.locator("body")).not.toContainText("Private beta");
+    expect(await db.release.findUnique({ where: { id: beta.id } })).toEqual(beta);
+    await page.getByRole("link", { name: "Open project" }).click();
+    await expect(page.getByRole("link", { name: "Open conversations" })).toHaveAttribute("href", path);
+    await click("Make private");
+    await click("Confirm private");
+    await expect(page.getByRole("region", { name: "Store connection" })).toContainText("Private feedback page");
+    await visitor.reload();
+    await expect(visitor.getByRole("heading", { name: "Feedback is not open" })).toBeVisible();
+  } finally {
+    await other.close();
+    await db.$disconnect();
+  }
+});
+
 test("disconnecting while signing discards the signature", async ({ baseURL, page }) => {
   const { databaseUrl, origin } = localEnvironment(baseURL);
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });

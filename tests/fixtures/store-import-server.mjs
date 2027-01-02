@@ -15,7 +15,7 @@ process.env.SEEKERHUB_VERIFICATION_SECRET = secret;
 process.env.STORE_IMPORT_ENABLED = "true";
 process.env.DAPPORT_BRIDGE_ENABLED = "true";
 const pkg = "test.pilot.app" + randomBytes(6).toString("hex");
-const projects = ["DegenMerge", "Seeker Quiet", "Orchid Run"].map((name, i) => ({
+const projects = ["DegenMerge", "Seeker Quiet", "Orchid Run", "Prelaunch Fixture"].map((name, i) => ({
   name, packageName: pkg + i, appMint: bs58.encode(randomBytes(32)), description: "Synthetic " + name + " test listing.",
 }));
 const paired = process.env.REVIEW_STORE_PAIR === "true";
@@ -52,14 +52,15 @@ globalThis.fetch = async (input, init) => {
   }
   const item = projects.find(p => p.appMint === appMint);
   if (!item || url.pathname !== "/api/v1/integrations/seekerhub/verify") throw new Error("Unexpected test request");
+  const verified = paired || projects.indexOf(item) >= 2;
   return Response.json({
     ...common, appMint, listingMint, authority: "metadata_update_authority", packageName: item.packageName,
     // The first two standalone fixtures exercise legacy review decisions only.
-    ...(item === projects[2] || paired ? { verifiedListing: true, listing: {
+    ...(verified ? { verifiedListing: true, listing: {
       description: "Play the latest version of " + item.name + ".", icon: "https://r2.solanaappstore.com/icon.png",
       banner: "https://r2.solanaappstore.com/banner.png", screenshots: ["https://r2.solanaappstore.com/landscape.png"],
     } } : {}),
-    ...(item === projects[2] || paired ? { listingName: item.name } : {}),
+    ...(verified ? { listingName: item.name } : {}),
     checkedAt: new Date().toISOString(), versionName: item === projects[0] ? "1.1.0" : "1.3.1",
     versionCode: item === projects[0] ? 2 : 14, apkSha256: "a".repeat(64), certificateSha256: "b".repeat(64),
   });

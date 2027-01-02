@@ -5,6 +5,7 @@ import nacl from "tweetnacl";
 import { openBetasEnabled } from "@/src/features/betas/policy";
 import { prisma } from "@/src/lib/db";
 import { getServerEnv } from "@/src/lib/env";
+import { reservedLiveId } from "./reserved-link";
 import { AppError } from "@/src/lib/errors";
 import { createProjectWithinQuota } from "@/src/lib/project-quota";
 import { discoverStoreApps } from "./discovery";
@@ -160,7 +161,11 @@ async function recordRequest(tx: Prisma.TransactionClient, projectId: string, ow
     approvedBy: prior?.approvedBy ?? null, approvedAt: prior?.approvedAt ?? (active ? new Date() : null),
     reason: needsReview ? "REVIEW_REQUIRED" : null,
   };
-  const link = await tx.storeLink.upsert({ where: { projectId }, create: { projectId, ...fields }, update: fields });
+  const link = await tx.storeLink.upsert({
+    where: { projectId },
+    create: { projectId, liveId: reservedLiveId(projectId), ...fields },
+    update: fields, // Preserve previously issued URLs, including legacy UUIDv4 links.
+  });
   await observe(tx, projectId, data);
   await tx.auditLog.create({ data: {
     actorUserId: ownerId, action: active ? "store.link.verified" : "store.link.requested",

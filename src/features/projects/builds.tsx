@@ -22,6 +22,9 @@ import { BuildDetail, type OwnerBuild, TestNotes, AudienceDescription } from "./
 import { TesterPreview } from "./tester-preview";
 import styles from "./builds.module.css";
 import { StorePanel } from "@/src/features/store-feedback/store-panel";
+import { isStoreImportEnabled } from "@/src/features/store-feedback/enabled";
+import { ReservedGameLink } from "@/src/features/store-feedback/game-links-panel";
+import { reservedLiveId } from "@/src/features/store-feedback/reserved-link";
 import { storeSummaries } from "@/src/features/store-feedback/summaries";
 
 function versionInfo(build: ProjectWorkspace["releases"][number]) {
@@ -100,7 +103,10 @@ export async function Builds({ slug, releaseId, invite, published }: {
     storeSummaries(session.user.id, project.id),
   ]);
   const link = store.get(project.id);
-  const storePanel = link && <StorePanel link={link} hideIdentity={workspace.useStoreIcon && link.listingName === project.name} />;
+  const storePanel = link
+    ? <StorePanel link={link} hideIdentity={workspace.useStoreIcon && link.listingName === project.name} />
+    : isStoreImportEnabled() && openBetasEnabled() && !project.storeLink && !project.betaSuspendedAt &&
+      <ReservedGameLink liveId={reservedLiveId(project.id)} slug={project.slug} />;
   if (selected && !release) notFound();
   if (!releases.length && link) return <>
     {storePanel}
@@ -115,13 +121,13 @@ export async function Builds({ slug, releaseId, invite, published }: {
     </section>
   </>;
   if (!releases.length) {
-    return <section className="max-w-xl py-5">
+    return <>{storePanel}<section className="max-w-xl py-5">
       <PackageOpen aria-hidden="true" className="mb-4 size-8 text-brand" />
       <h2 className="text-2xl font-bold">No builds yet</h2>
       <p className="mt-2 mb-5 leading-6 text-muted-foreground">Start with a signed APK. You’ll choose who can join before you publish.</p>
       <Link className={buttonVariants()} href={`${base}/releases/new`}>Upload your first APK <LinkProgress label="upload" /></Link>
       <Link className="ml-4 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-brand hover:underline" href={`${base}/profile`}>Edit app profile <LinkProgress label="profile" /></Link>
-    </section>;
+    </section></>;
   }
   const versions = releases.map(build => {
     const { label, icon } = versionInfo(build);

@@ -15,7 +15,7 @@ export const getProjectOverview = cache(async (slug: string) => {
   const project = await prisma.appProject.findFirst({
     where: { ownerId: session.user.id, slug, deletedAt: null },
     select: {
-      id: true, slug: true, name: true, description: true, publisherName: true, androidPackageName: true,
+      id: true, slug: true, name: true, description: true, publisherName: true, androidPackageName: true, betaSuspendedAt: true,
       ...(isStoreImportEnabled() && {
         storeLink: { select: { status: true, listingIcon: true, ownerId: true } },
       }),
